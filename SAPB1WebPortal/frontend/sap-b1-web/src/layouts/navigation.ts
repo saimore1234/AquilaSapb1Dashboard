@@ -188,6 +188,12 @@ export const navItems: NavItem[] = [
         label: 'Email Configuration',
         permissionModule: 'EmailConfiguration',
         actions: ['View', 'Edit', 'SendTest', 'ManageMappings']
+      },
+      {
+        to: '/administration/email-notifications',
+        label: 'Email Notifications',
+        permissionModule: 'Notification',
+        actions: ['View', 'Create', 'Edit', 'Activate', 'Delete', 'Test', 'QueueView', 'QueueRetry', 'HistoryView', 'LogsView', 'SettingsManage', 'ExternalEnable']
       }
     ]
   }

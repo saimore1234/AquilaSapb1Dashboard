@@ -24,16 +24,20 @@ public class NotificationService
 {
     public const int MaxRecipients = 20;
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
-    private static readonly string[] ValueRecipients = { "UsersWithRole", "SelectedUser", "SelectedAddress" };
+    private static readonly string[] ValueRecipients = { "UsersWithRole", "SelectedUser", "SelectedAddress", "Salesperson" };
 
     private readonly NotificationStore _store;
     private readonly INotificationCatalog _catalog;
     private readonly ICompanyContext _company;
     private readonly IAdminService _admin;
+    private readonly ISapEmailDirectory _sap;
+    private readonly RecipientStore _settings;
+    private readonly RecipientResolver _resolver;
 
-    public NotificationService(NotificationStore store, INotificationCatalog catalog, ICompanyContext company, IAdminService admin)
+    public NotificationService(NotificationStore store, INotificationCatalog catalog, ICompanyContext company, IAdminService admin,
+        ISapEmailDirectory sap, RecipientStore settings, RecipientResolver resolver)
     {
-        _store = store; _catalog = catalog; _company = company; _admin = admin;
+        _store = store; _catalog = catalog; _company = company; _admin = admin; _sap = sap; _settings = settings; _resolver = resolver;
     }
 
     private string Company => _company.CompanyCode;
@@ -122,33 +126,7 @@ public class NotificationService
             if (template.EventId != ev.Id) throw new ArgumentException("The template was written for a different event.");
         }
 
-        var recipients = input.Recipients ?? new();
-        if (recipients.Count > MaxRecipients) throw new ArgumentException($"At most {MaxRecipients} recipient entries are allowed.");
-        var records = new List<RecipientRecord>();
-        List<RoleListItemDto>? roles = null;
-        List<UserListItemDto>? users = null;
-        foreach (var r in recipients)
-        {
-            if (r is null || r.Kind is not ("To" or "Cc" or "Bcc")) throw new ArgumentException("Each recipient must be To, Cc or Bcc.");
-            if (!ev.RecipientTypes.Contains(r.Type)) throw new ArgumentException($"'{r.Type}' is not a recipient available for {ev.Name}.");
-            var value = string.IsNullOrWhiteSpace(r.Value) ? null : r.Value.Trim();
-            if (ValueRecipients.Contains(r.Type) != (value is not null)) throw new ArgumentException($"{r.Type}: {(value is null ? "choose a value." : "takes no value.")}");
-            if (r.Type == "UsersWithRole")
-            {
-                roles ??= await _admin.GetRolesAsync(ct);
-                if (!roles.Any(x => x.Name.Equals(value, StringComparison.OrdinalIgnoreCase))) throw new ArgumentException($"The role '{value}' does not exist.");
-            }
-            if (r.Type == "SelectedUser")
-            {
-                users ??= await _admin.GetUsersAsync(ct);
-                if (!users.Any(x => x.Username.Trim().Equals(value, StringComparison.OrdinalIgnoreCase))) throw new ArgumentException($"The user '{value}' does not exist.");
-            }
-            if (r.Type == "SelectedAddress" && !EmailValidation.IsAddress(value!)) throw new ArgumentException($"'{value}' is not one valid email address.");
-            ThrowIf(Conditions.Validate(r.Conditions, ev));
-            records.Add(new RecipientRecord { Kind = r.Kind, RecipientType = r.Type, Value = value, ConditionsJson = ToJson(r.Conditions) });
-        }
-        if (records.GroupBy(x => (x.Kind, x.RecipientType, x.Value?.ToLowerInvariant(), x.ConditionsJson)).Any(g => g.Count() > 1))
-            throw new ArgumentException("The same recipient is listed twice.");
+        var records = await ValidateRecipientsAsync(ev, input.Recipients ?? new(), ct);
 
         ScheduleRecord? schedule = null;
         if (scheduled)
@@ -172,6 +150,46 @@ public class NotificationService
         };
     }
 
+    /// <summary>Recipient entries as they may be stored. Whether each address may actually receive is decided later by RecipientResolver.</summary>
+    public async Task<List<RecipientRecord>> ValidateRecipientsAsync(NotificationEvent ev, List<NotificationRecipientDto> recipients, CancellationToken ct)
+    {
+        if (recipients.Count > MaxRecipients) throw new ArgumentException($"At most {MaxRecipients} recipient entries are allowed.");
+        var records = new List<RecipientRecord>();
+        List<RoleListItemDto>? roles = null;
+        List<UserListItemDto>? users = null;
+        List<SapSalesperson>? salespersons = null;
+        foreach (var r in recipients)
+        {
+            if (r is null || r.Kind is not ("To" or "Cc" or "Bcc")) throw new ArgumentException("Each recipient must be To, Cc or Bcc.");
+            if (!ev.RecipientTypes.Contains(r.Type)) throw new ArgumentException($"'{r.Type}' is not a recipient available for {ev.Name}.");
+            var value = string.IsNullOrWhiteSpace(r.Value) ? null : r.Value.Trim();
+            if (ValueRecipients.Contains(r.Type) != (value is not null)) throw new ArgumentException($"{r.Type}: {(value is null ? "choose a value." : "takes no value.")}");
+            if (r.Type == "UsersWithRole")
+            {
+                roles ??= await _admin.GetRolesAsync(ct);
+                if (!roles.Any(x => x.Name.Equals(value, StringComparison.OrdinalIgnoreCase))) throw new ArgumentException($"The role '{value}' does not exist.");
+            }
+            if (r.Type == "SelectedUser")
+            {
+                users ??= await _admin.GetUsersAsync(ct);
+                if (!users.Any(x => x.Username.Trim().Equals(value, StringComparison.OrdinalIgnoreCase))) throw new ArgumentException($"The user '{value}' does not exist.");
+            }
+            if (r.Type == "Salesperson")
+            {
+                salespersons ??= await _sap.GetSalespersonsAsync(ct);
+                var person = int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var code) ? salespersons.FirstOrDefault(s => s.SlpCode == code) : null;
+                if (person is null) throw new ArgumentException("Choose a salesperson from the list.");
+                if (!person.Active) throw new ArgumentException($"{person.Name} is inactive in SAP and can never receive notifications.");
+            }
+            if (r.Type == "SelectedAddress" && !EmailValidation.IsAddress(value!)) throw new ArgumentException($"'{value}' is not one valid email address.");
+            ThrowIf(Conditions.Validate(r.Conditions, ev));
+            records.Add(new RecipientRecord { Kind = r.Kind, RecipientType = r.Type, Value = value, ConditionsJson = ToJson(r.Conditions) });
+        }
+        if (records.GroupBy(x => (x.Kind, x.RecipientType, x.Value?.ToLowerInvariant(), x.ConditionsJson)).Any(g => g.Count() > 1))
+            throw new ArgumentException("The same recipient is listed twice.");
+        return records;
+    }
+
     /// <summary>Everything that must be true before a rule may run. Re-checked at activation, not taken from the screen.</summary>
     private async Task<List<string>> BlockersAsync(RuleRecord rule, CancellationToken ct)
     {
@@ -186,9 +204,15 @@ public class NotificationService
             if (template is null || !template.IsEnabled || template.EventId != ev.Id) blockers.Add("The template is missing, disabled or for another event.");
         }
         if (!rule.Recipients.Any(r => r.Kind == "To")) blockers.Add("Add at least one To recipient.");
-        // until the recipient safeguards exist (next increment) nothing that could reach an outside address may be switched on
-        if (rule.Recipients.Any(r => r.RecipientType is "Customer" or "Supplier")) blockers.Add("Sending to customers or suppliers is not available.");
-        if (rule.Recipients.Any(r => r.RecipientType == "SelectedAddress")) blockers.Add("Typed email addresses cannot be used until the recipient safeguards are built.");
+        var settings = await _settings.GetSettingsAsync(Company, ct);
+        if (!settings.AllowCustomerEmails && rule.Recipients.Any(r => r.RecipientType == "Customer")) blockers.Add("Sending to customers is switched off.");
+        if (!settings.AllowSupplierEmails && rule.Recipients.Any(r => r.RecipientType == "Supplier")) blockers.Add("Sending to suppliers is switched off.");
+        // entries whose address is already known are put through the same safeguards a real run would apply
+        var fixedEntries = rule.Recipients.Where(r => r.RecipientType is "SelectedAddress" or "Salesperson").Select(r => new RecipientEntry(r.Kind, r.RecipientType, r.Value, null)).ToList();
+        if (fixedEntries.Count > 0)
+            foreach (var refused in (await _resolver.ResolveAsync(Company, ev, fixedEntries, new RecipientContext(), DateOnly.FromDateTime(DateTime.UtcNow.AddMinutes(330)), ct))
+                         .Where(x => !x.Eligible && x.Reason?.StartsWith("Duplicate", StringComparison.Ordinal) != true))
+                blockers.Add($"{refused.Source}{(refused.Name is null ? "" : " " + refused.Name)}: {refused.Reason}");
         if (rule.TriggerType is "Scheduled" or "Recurring")
         {
             if (rule.Schedule is null) blockers.Add("Set the schedule.");
@@ -294,7 +318,7 @@ public class NotificationService
     };
 
     private static string? ToJson(ConditionNode? node) => node is null ? null : JsonSerializer.Serialize(node, Json);
-    private static ConditionNode? FromJson(string? json) => string.IsNullOrWhiteSpace(json) ? null : JsonSerializer.Deserialize<ConditionNode>(json, Json);
+    internal static ConditionNode? FromJson(string? json) => string.IsNullOrWhiteSpace(json) ? null : JsonSerializer.Deserialize<ConditionNode>(json, Json);
 
     private static void ThrowIf(IReadOnlyList<string> errors)
     {

@@ -105,4 +105,5 @@ public class NotificationAuditDto
     public string Username { get; set; } = "";
     public string Action { get; set; } = "";
     public string? Detail { get; set; }
+    public string? EntityId { get; set; }
 }

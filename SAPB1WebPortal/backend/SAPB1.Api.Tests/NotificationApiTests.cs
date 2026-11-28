@@ -42,12 +42,22 @@ public sealed class TempNotificationSchema : IDisposable, IPortalConnectionFacto
     private string Rewrite(string sql)
     {
         sql = sql.Replace("USE [SAPB1PortalAdmin];", "");
-        sql = System.Text.RegularExpressions.Regex.Replace(sql, @"dbo\.(Notification\w+|Permissions|Roles|RolePermissions)\b", Prefix + "$1");
-        return System.Text.RegularExpressions.Regex.Replace(sql, $@"OBJECT_ID\('({Prefix}\w+)'", "OBJECT_ID('tempdb..$1'");
+        sql = System.Text.RegularExpressions.Regex.Replace(sql, @"dbo\.(Notification\w+|EmailConfiguration|SalespersonEmailMapping|Permissions|Roles|RolePermissions)\b", Prefix + "$1");
+        sql = sql.Replace("FROM sys.indexes", "FROM tempdb.sys.indexes").Replace("FROM sys.default_constraints", "FROM tempdb.sys.default_constraints")
+            .Replace("JOIN sys.columns", "JOIN tempdb.sys.columns").Replace("sys.sp_executesql", "tempdb.sys.sp_executesql")
+            .Replace("QUOTENAME(OBJECT_SCHEMA_NAME(d.parent_object_id))", "N'tempdb.dbo'").Replace("QUOTENAME(OBJECT_NAME(d.parent_object_id))", "QUOTENAME(OBJECT_NAME(d.parent_object_id, DB_ID('tempdb')))");
+        return System.Text.RegularExpressions.Regex.Replace(sql, $@"(OBJECT_ID|COL_LENGTH)\('({Prefix}\w+)'", "$1('tempdb..$2'");
     }
 
-    public void RunMigration([System.Runtime.CompilerServices.CallerFilePath] string here = "") =>
-        _holder.Execute(Rewrite(File.ReadAllText(Path.Combine(Path.GetDirectoryName(here)!, "..", "SAPB1.Api", "db", "011_Notifications.sql"))));
+    public void RunScript(string name, [System.Runtime.CompilerServices.CallerFilePath] string here = "") =>
+        _holder.Execute(Rewrite(File.ReadAllText(Path.Combine(Path.GetDirectoryName(here)!, "..", "SAPB1.Api", "db", name))));
+
+    public void RunMigration()
+    {
+        RunScript("010_EmailConfiguration.sql");
+        RunScript("011_Notifications.sql");
+        RunScript("012_NotificationRecipients.sql");
+    }
 
     public T Scalar<T>(string sql) => _holder.ExecuteScalar<T>(Rewrite(sql))!;
     public void Execute(string sql) => _holder.Execute(Rewrite(sql));
@@ -94,6 +104,10 @@ public sealed class NotificationApi : IDisposable
         {
             s.RemoveAll<IHostedService>();
             s.AddScoped(_ => new NotificationStore(Db, Db.Prefix));
+            s.AddScoped(_ => new RecipientStore(Db, Db.Prefix));
+            s.AddScoped<IEmailStore>(_ => new SAPB1.Api.Services.Email.SqlEmailStore(Db, Db.Prefix));
+            s.AddScoped<ISapEmailDirectory, FakeSapDirectory>();
+            s.AddSingleton<IAuditLogService>(new CapturingAudit());
             s.AddSingleton<INotificationCatalog, TestCatalog>();
             s.AddScoped(_ => Fake.Of<ISecurityService>((m, _) => m.Name == "AuditAsync" ? Task.CompletedTask : throw new NotSupportedException(m.Name)));
             s.AddScoped(sp => Fake.Of<ISalesScope>((_, _) => sp.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>().HttpContext?.User.IsInRole("Sales") == true
@@ -102,8 +116,9 @@ public sealed class NotificationApi : IDisposable
             {
                 "GetRoleAccessAsync" => Task.FromResult(Role((string)args[0]!)),
                 "GetUserByUsernameAsync" => Task.FromResult(_accounts.GetValueOrDefault((string)args[0]!)),
-                "GetRolesAsync" => Task.FromResult(new List<RoleListItemDto> { new() { Id = 1, Name = "Manager" } }),
-                "GetUsersAsync" => Task.FromResult(new List<UserListItemDto> { new() { Id = 1, Username = "someone" } }),
+                "GetRolesAsync" => Task.FromResult(new List<RoleListItemDto> { new() { Id = 1, Name = "Manager" }, new() { Id = 2, Name = "Sales" } }),
+                "GetUsersAsync" => Task.FromResult(Users.ToList()),
+                "GetSalespersonLinksAsync" => Task.FromResult(Links),
                 _ => throw new NotSupportedException(m.Name)
             }));
         }));
@@ -118,9 +133,15 @@ public sealed class NotificationApi : IDisposable
         "Viewer" => new RoleAccess(false, N("View")),
         "Mapper" => new RoleAccess(false, N("View", "Create", "Edit")),
         "UserDesk" => new RoleAccess(false, N("View", "Create", "Edit", "Activate", "Delete", "LogsView")),
+        "Tester" => new RoleAccess(false, N("View", "Test")),
+        "SettingsOnly" => new RoleAccess(false, N("View", "SettingsManage")),
         "Sales" => new RoleAccess(false, N("View", "Create", "Edit", "Activate", "Delete", "LogsView")), // granted by mistake: must still be refused
         _ => new RoleAccess(false)
     };
+
+    public List<UserListItemDto> Users { get; } = new() { new() { Id = 1, Username = "someone", RoleName = "Manager", IsActive = true } };
+    public Dictionary<int, List<int>> Links { get; } = new();
+    public FakeSmtpServer Smtp { get; } = new();
 
     public HttpClient Client(string? role, string company = "AOPL")
     {
@@ -137,6 +158,7 @@ public sealed class NotificationApi : IDisposable
     public void Dispose()
     {
         Factory.Dispose();
+        Smtp.Dispose();
         Db.Dispose();
     }
 }
@@ -240,7 +262,7 @@ public sealed class NotificationApiTests : IDisposable
         var created = await Ok(admin.PostAsJsonAsync(Root + "/rules", Rule(eventId: "sales.invoice.created",
             recipients: new[] { Recipient("Customer"), Recipient("SelectedAddress", "x@company-example.com", "Cc") })));
         var blockers = string.Join(" | ", created.GetProperty("activationBlockers").EnumerateArray().Select(b => b.GetString()));
-        foreach (var expected in new[] { "not available yet", "Choose a template", "customers or suppliers", "Typed email addresses" }) Assert.Contains(expected, blockers);
+        foreach (var expected in new[] { "not available yet", "Choose a template", "customers is switched off", "External address" }) Assert.Contains(expected, blockers);
         var activate = await Read(admin.PostAsJsonAsync($"{Root}/rules/{Key(created).Id}/activate", new { version = Key(created).Version }));
         Assert.Equal(HttpStatusCode.BadRequest, activate.Status);
         Assert.Equal("Draft", _api.Db.Scalar<string>("SELECT Status FROM dbo.NotificationRule"));

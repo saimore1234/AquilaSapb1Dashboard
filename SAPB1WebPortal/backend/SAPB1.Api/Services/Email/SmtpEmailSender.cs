@@ -19,13 +19,19 @@ public class SmtpEmailSender : ISmtpSender
     public Task<SmtpResult> TestConnectionAsync(SmtpSettings s, CancellationToken ct = default) =>
         RunAsync(s, null, s.UseAuthentication ? "Connected and signed in to the SMTP server." : "Connected to the SMTP server.", ct);
 
-    public Task<SmtpResult> SendAsync(SmtpSettings s, string recipient, string subject, string body, CancellationToken ct = default)
+    public Task<SmtpResult> SendAsync(SmtpSettings s, string recipient, string subject, string body, CancellationToken ct = default) =>
+        SendMessageAsync(s, recipient, subject, new TextPart("plain") { Text = body }, ct);
+
+    public Task<SmtpResult> SendHtmlAsync(SmtpSettings s, string recipient, string subject, string text, string html, CancellationToken ct = default) =>
+        SendMessageAsync(s, recipient, subject, new MultipartAlternative { new TextPart("plain") { Text = text }, new TextPart("html") { Text = html } }, ct);
+
+    private static Task<SmtpResult> SendMessageAsync(SmtpSettings s, string recipient, string subject, MimeEntity body, CancellationToken ct)
     {
         var message = new MimeMessage();
         message.From.Add(new MailboxAddress(s.SenderName ?? "", s.SenderEmail));
         message.To.Add(new MailboxAddress("", recipient));
         message.Subject = subject;
-        message.Body = new TextPart("plain") { Text = body };
+        message.Body = body;
         return RunAsync(s, message, "The SMTP server accepted the message. Check the inbox (and spam folder) to confirm delivery.", ct);
     }
 

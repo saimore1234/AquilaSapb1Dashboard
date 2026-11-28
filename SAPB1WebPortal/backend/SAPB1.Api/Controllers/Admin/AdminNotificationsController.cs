@@ -79,7 +79,15 @@ public class AdminNotificationsController : ControllerBase
 
     [HttpGet("rules/{id:int}")]
     [RequirePermission("Notification.View")]
-    public async Task<ActionResult<ApiResponse<object>>> Rule(int id, CancellationToken ct) => Done(await _service.GetRuleAsync(id, ct));
+    public async Task<ActionResult<ApiResponse<object>>> Rule(int id, CancellationToken ct)
+    {
+        var rule = await _service.GetRuleAsync(id, ct);
+        // typed addresses are shown to those who write rules or manage recipients; a view-only login sees them masked
+        var access = await RoleAccessResolver.ResolveAsync(HttpContext);
+        if (access is null || !new[] { "Create", "Edit", "SettingsManage" }.Any(a => access.Allows("Notification", null, a)))
+            foreach (var r in rule.Recipients.Where(r => r.Type == "SelectedAddress")) r.Value = RecipientResolver.Mask(r.Value);
+        return Done(rule);
+    }
 
     [HttpPost("rules")]
     [RequirePermission("Notification.Create")]

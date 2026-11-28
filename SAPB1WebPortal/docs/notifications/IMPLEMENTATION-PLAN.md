@@ -51,7 +51,10 @@ Prepared 28 November 2026. For: the project owner and developers. Extends the ex
 | `NotificationQueue` | Message, status, retries, lock, unique idempotency key |
 | `NotificationLog` | Evaluation, resolution, rendering, SMTP, manual actions |
 | `NotificationAudit` | Who changed which rule, template or setting |
-| `NotificationManager` | Salesperson → manager name and email |
+| `NotificationManager` | Salesperson → manager name, email, optional portal user, active flag |
+| `NotificationUserEmail` | Email address of a portal user (the portal's user table has none) |
+
+`db/012_NotificationRecipients.sql` (increment 3, after 011) adds `NotificationUserEmail`, the manager columns, the settings for typed external addresses, test sending, test and administrator addresses, and one log index. It has its own rollback script.
 
 Differences from the suggested list: conditions are stored as one validated tree on the rule (nested groups do not map cleanly to rows); history is the queue itself; events live in code.
 
@@ -61,7 +64,7 @@ The portal's keys have two parts, so the suggested names map as follows. Module 
 
 ## 5. API (under `api/admin/notifications`)
 
-`events`, `events/{id}/fields`, `rules` (list, create, edit, activate, disable, delete), `rules/validate-conditions`, `rules/{id}/preview`, `rules/{id}/test`, `templates` (list, create, edit, preview, test), `recipients/preview`, `queue` (list, detail, retry, cancel), `history`, `logs`, `dashboard`, `settings`, `managers`.
+`events`, `events/{id}/fields`, `rules` (list, create, edit, activate, disable, delete), `rules/validate-conditions`, `templates` (list, create, edit, preview), `preview` (recipients and message), `test-send`, `sample-options`, `settings`, `managers` (and `managers/audit`), `user-emails`, `logs`. Later increments add `queue` (list, detail, retry, cancel), `history` and `dashboard`.
 
 ## 6. Increments
 
@@ -85,18 +88,42 @@ First events to implement: sales order created, A/R invoice created, invoice due
 | Increment | State |
 |---|---|
 | 1 | Complete, committed |
-| 2 | Complete: rules, templates, recipients and schedules stored; validation, lifecycle, version check, audit trail, permissions, template preview. Not committed |
-| 3 to 8 | Not started |
+| 2 | Complete, committed |
+| 3 | Complete and tested with mock data: recipient resolver, manager mapping, portal user emails, safeguards, preview, test send, and their screens under Administration → Email Notifications. Committed |
+| 4 to 8 | Not started |
 
-Until increment 3 builds the safeguards, a rule with a customer, supplier or typed address cannot be activated. Until a detector exists, no catalogued event can be activated at all.
+Migrations 011 and 012 have not been applied to the live database, and the engine is not deployed. No detector exists yet, so no catalogued event can be activated.
 
-## 7. Needed from the owner (before increment 3 to 5)
+### How increment 3 decides who receives
 
-1. Salesperson → manager list (to be entered in the portal).
-2. A company sending mailbox (not a personal Gmail).
+- An inactive salesperson never receives anything, whichever way their address enters (salesperson, user link, manager entry or typed). No rule or setting overrides this.
+- Customer and supplier addresses are recognised from SAP, whatever their domain, and need their own switch.
+- A typed or document address that no portal directory knows is external. The approved-domain list only narrows.
+- Switching any external category on needs the `ExternalEnable` permission and a confirmation.
+- A data-restricted portal user receives only messages about their own salesperson.
+- Test sending is off until switched on with a confirmation, sends one message, only to a listed test address, marked as a test, at most 5 a minute.
+- Logs hold masked addresses. Rule audit and manager audit keep the addresses themselves and are limited to `LogsView` and `SettingsManage`.
+
+### Known limits
+
+- Preview uses sample values; real document values, owner and creator addresses come with the detectors.
+- The test send has been tried only against a fake mail server.
+- Logs have an API but no screen yet (increment 6, with the rule builder).
+
+## 7. Decisions and what is still needed
+
+Decided:
+
+1. Inactive salespersons never receive notifications.
+2. Managers are mapped in the portal; no SAP table is changed.
+3. A dedicated company mailbox, set up in the existing Email Configuration; credentials come later. Personal Gmail is not for production.
+4. Reminder intervals are set per rule, not fixed in code.
+
+Still needed:
+
+1. The salesperson → manager list (entered or imported on the Manager Mapping screen).
+2. The company mailbox and its credentials.
 3. Approval to change IIS so the application keeps running (before increment 5 goes live).
-4. Due and overdue reminders: how many days, how often, and when to stop.
-5. Whether inactive salespersons must never receive mail (recommended: never).
 
 ## 8. Risks
 

@@ -51,10 +51,10 @@ public static class EventCatalog
     private static readonly EventField[] Summary =
         { D("PeriodFrom", "From"), D("PeriodTo", "To"), N("TotalAmount", "Total amount"), N("DocumentCount", "Documents"), N("SalespersonCode", "Salesperson code"), T("SalespersonName", "Salesperson") };
 
-    private static readonly string[] Internal = { "PortalAdministrator", "UsersWithRole", "SelectedUser", "SelectedAddress" };
-    private static readonly string[] SalesRecipients = new[] { "AssignedSalesperson", "SalespersonManager", "DocumentCreator", "Customer" }.Concat(Internal).ToArray();
-    private static readonly string[] PurchaseRecipients = new[] { "DocumentCreator", "Supplier" }.Concat(Internal).ToArray();
-    private static readonly string[] StockRecipients = new[] { "DocumentCreator" }.Concat(Internal).ToArray();
+    private static readonly string[] Internal = { "PortalAdministrator", "UsersWithRole", "SelectedUser", "Salesperson", "SelectedAddress" };
+    private static readonly string[] SalesRecipients = new[] { "AssignedSalesperson", "SalespersonManager", "DocumentOwner", "DocumentCreator", "Customer" }.Concat(Internal).ToArray();
+    private static readonly string[] PurchaseRecipients = new[] { "DocumentOwner", "DocumentCreator", "Supplier" }.Concat(Internal).ToArray();
+    private static readonly string[] StockRecipients = new[] { "DocumentOwner", "DocumentCreator" }.Concat(Internal).ToArray();
     private static readonly string[] SummaryRecipients = new[] { "AssignedSalesperson", "SalespersonManager" }.Concat(Internal).ToArray();
 
     private const string Pending = "Not connected to SAP yet.";

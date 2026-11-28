@@ -106,6 +106,9 @@ builder.Services.AddScoped<SAPB1.Api.Services.Email.EmailConfigurationService>()
 builder.Services.AddScoped(sp => new SAPB1.Api.Services.Notifications.NotificationStore(sp.GetRequiredService<IPortalConnectionFactory>()));
 builder.Services.AddSingleton<SAPB1.Api.Services.Notifications.INotificationCatalog, SAPB1.Api.Services.Notifications.DefaultNotificationCatalog>();
 builder.Services.AddScoped<SAPB1.Api.Services.Notifications.NotificationService>();
+builder.Services.AddScoped(sp => new SAPB1.Api.Services.Notifications.RecipientStore(sp.GetRequiredService<IPortalConnectionFactory>()));
+builder.Services.AddScoped<SAPB1.Api.Services.Notifications.RecipientResolver>();
+builder.Services.AddScoped<SAPB1.Api.Services.Notifications.RecipientService>();
 builder.Services.AddScoped<IProductionService, SqlProductionService>();
 builder.Services.AddScoped<IFinanceService, SqlFinanceService>();
 builder.Services.AddScoped<IReportsService, SqlReportsService>();

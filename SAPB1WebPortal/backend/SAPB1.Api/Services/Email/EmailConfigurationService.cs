@@ -137,6 +137,12 @@ public class EmailConfigurationService
         return ToDto(r);
     }
 
+    /// <summary>The saved SMTP settings, with the password decrypted for one session. For other portal features that send mail.</summary>
+    public async Task<SmtpSettings> SendSettingsAsync(CancellationToken ct = default) => Session(await RequireAsync(ct));
+
+    public static bool IsPublicMailAddress(string? address) =>
+        address is not null && address.IndexOf('@') is var at and > 0 && PublicMailDomains.Contains(address[(at + 1)..]);
+
     private SmtpSettings Session(EmailConfigurationRecord r)
     {
         string? password = null;

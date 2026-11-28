@@ -121,6 +121,10 @@ public sealed class FakeSapDirectory : ISapEmailDirectory
 
     public Task<List<SapSalesperson>> GetSalespersonsAsync(CancellationToken ct = default) => Task.FromResult(People.ToList());
 
+    public const string SupplierAddress = "sales@supplier-example.com";
+    public Task<List<string>> FindSupplierAddressesAsync(IReadOnlyCollection<string> addresses, CancellationToken ct = default) =>
+        Task.FromResult(addresses.Where(a => a.Equals(SupplierAddress, StringComparison.OrdinalIgnoreCase)).ToList());
+
     public Task<List<string>> FindCustomerAddressesAsync(IReadOnlyCollection<string> addresses, CancellationToken ct = default) =>
         Task.FromResult(addresses.Where(a => a.Equals(CustomerAddress, StringComparison.OrdinalIgnoreCase) || CustomersOnPublicMail.Contains(a, StringComparer.OrdinalIgnoreCase)
                                              || a.Equals("sales@company-example.com", StringComparison.OrdinalIgnoreCase)).ToList());
@@ -144,6 +148,8 @@ public static class TestAccounts
         Environment.SetEnvironmentVariable("SalesScope__ExemptRoles__2", "UserDesk");
         Environment.SetEnvironmentVariable("SalesScope__ExemptRoles__3", "Viewer");
         Environment.SetEnvironmentVariable("SalesScope__ExemptRoles__4", "Mapper");
+        Environment.SetEnvironmentVariable("SalesScope__ExemptRoles__5", "Tester");
+        Environment.SetEnvironmentVariable("SalesScope__ExemptRoles__6", "SettingsOnly");
     }
 
     /// <summary>A real hash in the portal's format with few rounds, so thousands of test requests stay quick.</summary>

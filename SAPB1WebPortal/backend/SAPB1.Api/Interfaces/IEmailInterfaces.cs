@@ -47,6 +47,8 @@ public interface ISapEmailDirectory
     Task<List<SapSalesperson>> GetSalespersonsAsync(CancellationToken ct = default);
     /// <summary>The addresses (from the given list) that belong to a SAP customer or lead, or one of their contacts.</summary>
     Task<List<string>> FindCustomerAddressesAsync(IReadOnlyCollection<string> addresses, CancellationToken ct = default);
+    /// <summary>The addresses that belong to a SAP supplier or one of its contacts.</summary>
+    Task<List<string>> FindSupplierAddressesAsync(IReadOnlyCollection<string> addresses, CancellationToken ct = default);
 }
 
 /// <summary>Everything needed for one SMTP session. Held in memory only for the duration of the call.</summary>
@@ -58,4 +60,6 @@ public interface ISmtpSender
 {
     Task<SmtpResult> TestConnectionAsync(SmtpSettings settings, CancellationToken ct = default);
     Task<SmtpResult> SendAsync(SmtpSettings settings, string recipient, string subject, string body, CancellationToken ct = default);
+    /// <summary>One recipient, with a plain-text and an HTML version.</summary>
+    Task<SmtpResult> SendHtmlAsync(SmtpSettings settings, string recipient, string subject, string text, string html, CancellationToken ct = default);
 }

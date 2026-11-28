@@ -11,7 +11,7 @@ const EMAIL = /^[^\s@;,<>]+@[^\s@;,<>]+\.[^\s@;,<>]+$/;
 type Draft = { email: string; enabled: boolean };
 
 /** Reads "code,...,email,...,enabled" by header name; quoted cells are supported. */
-function parseCsv(text: string): string[][] {
+export function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [], cell = '', quoted = false;
   for (let i = 0; i < text.length; i++) {

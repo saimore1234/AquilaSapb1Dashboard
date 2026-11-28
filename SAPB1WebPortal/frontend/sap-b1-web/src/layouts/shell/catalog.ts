@@ -229,6 +229,7 @@ export const shellModules: ShellModule[] = [
           { label: 'Permissions', to: '/administration/permissions' },
           { label: 'Server Configuration', to: '/administration/server-configuration', requiredPermission: 'ServerConfiguration.View' },
           { label: 'Email Configuration', to: '/administration/email-configuration', requiredPermission: 'EmailConfiguration.View' },
+          { label: 'Email Notifications', to: '/administration/email-notifications', requiredPermission: 'Notification.View' },
           { label: 'Audit Log' }
         ]
       }

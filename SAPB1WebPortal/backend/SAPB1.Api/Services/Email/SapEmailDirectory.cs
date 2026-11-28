@@ -22,7 +22,13 @@ public class SapEmailDirectory : ISapEmailDirectory
         return rows.Select(r => new SapSalesperson(r.SlpCode, r.Name, r.Active == "Y", r.Email)).ToList();
     }
 
-    public async Task<List<string>> FindCustomerAddressesAsync(IReadOnlyCollection<string> addresses, CancellationToken ct = default)
+    public Task<List<string>> FindCustomerAddressesAsync(IReadOnlyCollection<string> addresses, CancellationToken ct = default) =>
+        FindPartnerAddressesAsync(addresses, new[] { "C", "L" }, ct);
+
+    public Task<List<string>> FindSupplierAddressesAsync(IReadOnlyCollection<string> addresses, CancellationToken ct = default) =>
+        FindPartnerAddressesAsync(addresses, new[] { "S" }, ct);
+
+    private async Task<List<string>> FindPartnerAddressesAsync(IReadOnlyCollection<string> addresses, string[] cardTypes, CancellationToken ct)
     {
         var found = new List<string>();
         if (addresses.Count == 0) return found;
@@ -33,12 +39,12 @@ public class SapEmailDirectory : ISapEmailDirectory
             var like = "%;" + Regex.Replace(address, @"[\[%_]", "[$0]") + ";%";
             var hit = await db.ExecuteScalarAsync<int>(new CommandDefinition(@"
                 SELECT CASE WHEN EXISTS (
-                           SELECT 1 FROM OCRD c WHERE c.CardType IN ('C', 'L')
+                           SELECT 1 FROM OCRD c WHERE c.CardType IN @cardTypes
                              AND ';' + REPLACE(REPLACE(c.E_Mail, ',', ';'), ' ', '') + ';' LIKE @like)
                        OR EXISTS (
-                           SELECT 1 FROM OCPR p JOIN OCRD c ON c.CardCode = p.CardCode AND c.CardType IN ('C', 'L')
+                           SELECT 1 FROM OCPR p JOIN OCRD c ON c.CardCode = p.CardCode AND c.CardType IN @cardTypes
                            WHERE ';' + REPLACE(REPLACE(p.E_MailL, ',', ';'), ' ', '') + ';' LIKE @like)
-                       THEN 1 ELSE 0 END", new { like }, cancellationToken: ct));
+                       THEN 1 ELSE 0 END", new { like, cardTypes }, cancellationToken: ct));
             if (hit == 1) found.Add(address);
         }
         return found;
