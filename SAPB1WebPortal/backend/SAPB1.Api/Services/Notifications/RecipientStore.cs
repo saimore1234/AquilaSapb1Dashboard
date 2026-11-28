@@ -16,6 +16,7 @@ public sealed class SettingsRecord
     public string? ApprovedDomains { get; set; }
     public string? TestRecipients { get; set; }
     public string? AdministratorEmails { get; set; }
+    public int HourlyLimit { get; set; } = NotificationDelivery.MaxPerHour;
 }
 
 public sealed class ManagerRecord
@@ -41,8 +42,12 @@ public sealed class LogRecord
     public string Level { get; set; } = "";
     public string Stage { get; set; } = "";
     public int? RuleId { get; set; }
+    public long? QueueId { get; set; }
     public string Message { get; set; } = "";
 }
+
+public sealed record LogFilter(int? RuleId = null, string? Stage = null, string? Level = null, long? QueueId = null,
+    DateTime? FromUtc = null, DateTime? ToUtc = null, string? Search = null, int Skip = 0, int Take = 200);
 
 /// <summary>Settings, manager mapping, user addresses and the notification log, always for one company.</summary>
 public class RecipientStore
@@ -64,7 +69,7 @@ public class RecipientStore
             await db.OpenAsync(ct);
             return await work(db);
         }
-        // 208 = missing table (011 not run), 207 = missing column (012 not run)
+        // 208 = missing table (011 not run), 207 = missing column (012 or 013 not run)
         catch (SqlException ex) when (ex.Number is 208 or 207) { throw new NotificationSchemaMissingException(ex); }
     }
 
@@ -84,20 +89,20 @@ public class RecipientStore
 
     public Task<SettingsRecord> GetSettingsAsync(string company, CancellationToken ct = default) => RunAsync(async db =>
         await db.QuerySingleOrDefaultAsync<SettingsRecord>(new CommandDefinition(
-            $"SELECT EngineEnabled, AllowCustomerEmails, AllowSupplierEmails, AllowTypedExternal, AllowTestSend, ApprovedDomains, TestRecipients, AdministratorEmails FROM {_p}Setting WHERE CompanyCode = @company",
+            $"SELECT EngineEnabled, AllowCustomerEmails, AllowSupplierEmails, AllowTypedExternal, AllowTestSend, ApprovedDomains, TestRecipients, AdministratorEmails, HourlyLimit FROM {_p}Setting WHERE CompanyCode = @company",
             new { company }, cancellationToken: ct)) ?? new SettingsRecord(), ct);
 
     /// <summary>The engine switch is not written here: nothing in this version may turn production sending on.</summary>
     public Task<bool> SaveSettingsAsync(string company, SettingsRecord s, string user, string auditDetail, CancellationToken ct = default) => InTransactionAsync(async (db, tx) =>
     {
-        var args = new { company, s.AllowCustomerEmails, s.AllowSupplierEmails, s.AllowTypedExternal, s.AllowTestSend, s.ApprovedDomains, s.TestRecipients, s.AdministratorEmails, user };
+        var args = new { company, s.AllowCustomerEmails, s.AllowSupplierEmails, s.AllowTypedExternal, s.AllowTestSend, s.ApprovedDomains, s.TestRecipients, s.AdministratorEmails, s.HourlyLimit, user };
         await db.ExecuteAsync($@"
             UPDATE {_p}Setting WITH (UPDLOCK, SERIALIZABLE) SET AllowCustomerEmails = @AllowCustomerEmails, AllowSupplierEmails = @AllowSupplierEmails, AllowTypedExternal = @AllowTypedExternal,
-                AllowTestSend = @AllowTestSend, ApprovedDomains = @ApprovedDomains, TestRecipients = @TestRecipients, AdministratorEmails = @AdministratorEmails, UpdatedBy = @user, UpdatedAtUtc = SYSUTCDATETIME()
+                AllowTestSend = @AllowTestSend, ApprovedDomains = @ApprovedDomains, TestRecipients = @TestRecipients, AdministratorEmails = @AdministratorEmails, HourlyLimit = @HourlyLimit, UpdatedBy = @user, UpdatedAtUtc = SYSUTCDATETIME()
             WHERE CompanyCode = @company;
             IF @@ROWCOUNT = 0
-                INSERT INTO {_p}Setting (CompanyCode, AllowCustomerEmails, AllowSupplierEmails, AllowTypedExternal, AllowTestSend, ApprovedDomains, TestRecipients, AdministratorEmails, UpdatedBy)
-                VALUES (@company, @AllowCustomerEmails, @AllowSupplierEmails, @AllowTypedExternal, @AllowTestSend, @ApprovedDomains, @TestRecipients, @AdministratorEmails, @user)", args, tx);
+                INSERT INTO {_p}Setting (CompanyCode, AllowCustomerEmails, AllowSupplierEmails, AllowTypedExternal, AllowTestSend, ApprovedDomains, TestRecipients, AdministratorEmails, HourlyLimit, UpdatedBy)
+                VALUES (@company, @AllowCustomerEmails, @AllowSupplierEmails, @AllowTypedExternal, @AllowTestSend, @ApprovedDomains, @TestRecipients, @AdministratorEmails, @HourlyLimit, @user)", args, tx);
         await WriteAuditAsync(db, tx, company, user, "Update", "Settings", company, auditDetail);
         return true;
     }, ct);
@@ -158,8 +163,19 @@ public class RecipientStore
         return true;
     }, ct);
 
-    public Task<List<LogRecord>> GetLogsAsync(string company, int? ruleId, string? stage, CancellationToken ct = default) => RunAsync(async db =>
-        (await db.QueryAsync<LogRecord>(new CommandDefinition(
-            $"SELECT TOP 200 AtUtc, Level, Stage, RuleId, Message FROM {_p}Log WHERE CompanyCode = @company AND (@ruleId IS NULL OR RuleId = @ruleId) AND (@stage IS NULL OR Stage = @stage) ORDER BY Id DESC",
-            new { company, ruleId, stage = string.IsNullOrWhiteSpace(stage) ? null : stage }, cancellationToken: ct))).ToList(), ct);
+    public Task<List<LogRecord>> GetLogsAsync(string company, LogFilter f, CancellationToken ct = default) => RunAsync(async db =>
+    {
+        var like = string.IsNullOrWhiteSpace(f.Search) ? null : "%" + f.Search.Trim().Replace("[", "[[]").Replace("%", "[%]").Replace("_", "[_]") + "%";
+        return (await db.QueryAsync<LogRecord>(new CommandDefinition($@"
+            SELECT AtUtc, Level, Stage, RuleId, QueueId, Message FROM {_p}Log
+            WHERE CompanyCode = @company AND (@RuleId IS NULL OR RuleId = @RuleId) AND (@Stage IS NULL OR Stage = @Stage)
+              AND (@Level IS NULL OR Level = @Level) AND (@QueueId IS NULL OR QueueId = @QueueId)
+              AND (@FromUtc IS NULL OR AtUtc >= @FromUtc) AND (@ToUtc IS NULL OR AtUtc < @ToUtc) AND (@like IS NULL OR Message LIKE @like)
+            ORDER BY Id DESC OFFSET @Skip ROWS FETCH NEXT @Take ROWS ONLY",
+            new
+            {
+                company, f.RuleId, Stage = string.IsNullOrWhiteSpace(f.Stage) ? null : f.Stage, Level = string.IsNullOrWhiteSpace(f.Level) ? null : f.Level,
+                f.QueueId, f.FromUtc, f.ToUtc, like, Skip = Math.Max(0, f.Skip), Take = Math.Clamp(f.Take, 1, 200)
+            }, cancellationToken: ct))).ToList();
+    }, ct);
 }

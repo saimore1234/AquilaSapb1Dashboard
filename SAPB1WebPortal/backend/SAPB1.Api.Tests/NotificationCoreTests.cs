@@ -236,20 +236,33 @@ public class ScheduleAndKeyTests
     [Fact]
     public void The_same_message_gets_the_same_key_and_anything_different_gets_another()
     {
-        var a = IdempotencyKey.ForEvent("AOPL", 1, "sales.invoice.created", "OINV:10", "created", "A@Company.com ");
-        Assert.Equal(a, IdempotencyKey.ForEvent("AOPL", 1, "sales.invoice.created", "OINV:10", "created", "a@company.com"));
+        var a = IdempotencyKey.ForEvent("AOPL", 1, "sales.invoice.created", "OINV:10", "created");
+        Assert.Equal(a, IdempotencyKey.ForEvent("AOPL", 1, "sales.invoice.created", "OINV:10 ", "created"));
         Assert.Equal(64, a.Length);
         var others = new[]
         {
-            IdempotencyKey.ForEvent("AOPL", 2, "sales.invoice.created", "OINV:10", "created", "a@company.com"),
-            IdempotencyKey.ForEvent("AOPL", 1, "sales.invoice.created", "OINV:11", "created", "a@company.com"),
-            IdempotencyKey.ForEvent("AOPL", 1, "sales.invoice.created", "OINV:10", "updated", "a@company.com"),
-            IdempotencyKey.ForEvent("AOPL", 1, "sales.invoice.created", "OINV:10", "created", "b@company.com"),
-            IdempotencyKey.ForEvent("AOPL", 1, "sales.invoice.created", "OINV:1", "0created", "a@company.com"),
-            IdempotencyKey.ForSchedule("AOPL", 1, Utc(11, 28, 3, 30), "a@company.com"),
-            IdempotencyKey.ForSchedule("AOPL", 1, Utc(11, 29, 3, 30), "a@company.com")
+            IdempotencyKey.ForEvent("OTHER", 1, "sales.invoice.created", "OINV:10", "created"),
+            IdempotencyKey.ForEvent("AOPL", 2, "sales.invoice.created", "OINV:10", "created"),
+            IdempotencyKey.ForEvent("AOPL", 1, "sales.invoice.created", "OINV:11", "created"),
+            IdempotencyKey.ForEvent("AOPL", 1, "sales.invoice.created", "OINV:10", "updated"),
+            IdempotencyKey.ForEvent("AOPL", 1, "sales.invoice.created", "OINV:1", "0created"),
+            IdempotencyKey.ForEvent("AOPL", 1, "sales.invoice.created", "OINV:10", "created", 2),
+            IdempotencyKey.ForSchedule("AOPL", 1, Utc(11, 28, 3, 30), ""),
+            IdempotencyKey.ForSchedule("AOPL", 1, Utc(11, 28, 3, 30), "", 2),
+            IdempotencyKey.ForSchedule("AOPL", 1, Utc(11, 29, 3, 30), ""),
+            IdempotencyKey.ForSchedule("AOPL", 1, Utc(11, 28, 3, 30), "OINV:10"),
+            IdempotencyKey.ForSchedule("AOPL", 1, Utc(11, 28, 3, 30), "OINV:11")
         };
         Assert.Equal(others.Length + 1, others.Append(a).Distinct().Count());
+    }
+
+    [Fact]
+    public void A_recipient_set_ignores_order_and_case_but_not_who_or_how()
+    {
+        var set = IdempotencyKey.RecipientSet(new[] { ("To", "a@company-example.com"), ("Cc", "b@company-example.com") });
+        Assert.Equal(set, IdempotencyKey.RecipientSet(new[] { ("Cc", "B@Company-Example.com "), ("To", "a@company-example.com") }));
+        Assert.NotEqual(set, IdempotencyKey.RecipientSet(new[] { ("To", "a@company-example.com"), ("Bcc", "b@company-example.com") }));
+        Assert.NotEqual(set, IdempotencyKey.RecipientSet(new[] { ("To", "a@company-example.com") }));
     }
 }
 

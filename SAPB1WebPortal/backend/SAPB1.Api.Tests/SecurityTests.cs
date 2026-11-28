@@ -210,7 +210,7 @@ public sealed class SecurityApi : IDisposable
             var raw = "/" + e.RoutePattern.RawText!.TrimStart('/');
             if (methods is null) continue;
             var path = Regex.Replace(raw, @"\{documentType\}", "sales-order");
-            path = Regex.Replace(path, @"\{[^}]*:int\}", "1");
+            path = Regex.Replace(path, @"\{[^}]*:(int|long)\}", "1");
             path = Regex.Replace(path, @"\{[^}]*\}", "X1");
             foreach (var m in methods) list.Add((m, path));
         }

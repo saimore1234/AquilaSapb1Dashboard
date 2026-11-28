@@ -102,13 +102,21 @@ builder.Services.AddScoped<IEmailStore>(sp => new SAPB1.Api.Services.Email.SqlEm
 builder.Services.AddScoped<ISapEmailDirectory, SAPB1.Api.Services.Email.SapEmailDirectory>();
 builder.Services.AddSingleton<ISmtpSender, SAPB1.Api.Services.Email.SmtpEmailSender>();
 builder.Services.AddScoped<SAPB1.Api.Services.Email.EmailConfigurationService>();
-// Email notifications (rules and templates). db/011 is run by hand; nothing is sent by these services.
+// Email notifications. db/011-013 are run by hand. In this version the application delivers no queued message at all: the delivery
+// gate is closed in code (ClosedDeliveryGate), whatever the worker setting, engine switch or mail server.
 builder.Services.AddScoped(sp => new SAPB1.Api.Services.Notifications.NotificationStore(sp.GetRequiredService<IPortalConnectionFactory>()));
 builder.Services.AddSingleton<SAPB1.Api.Services.Notifications.INotificationCatalog, SAPB1.Api.Services.Notifications.DefaultNotificationCatalog>();
 builder.Services.AddScoped<SAPB1.Api.Services.Notifications.NotificationService>();
 builder.Services.AddScoped(sp => new SAPB1.Api.Services.Notifications.RecipientStore(sp.GetRequiredService<IPortalConnectionFactory>()));
 builder.Services.AddScoped<SAPB1.Api.Services.Notifications.RecipientResolver>();
 builder.Services.AddScoped<SAPB1.Api.Services.Notifications.RecipientService>();
+builder.Services.AddScoped(sp => new SAPB1.Api.Services.Notifications.QueueStore(sp.GetRequiredService<IPortalConnectionFactory>()));
+builder.Services.AddScoped<SAPB1.Api.Services.Notifications.IBackgroundSapDirectory, SAPB1.Api.Services.Notifications.BackgroundSapDirectory>();
+builder.Services.AddScoped<SAPB1.Api.Services.Notifications.NotificationEnqueuer>();
+builder.Services.AddSingleton<SAPB1.Api.Services.Notifications.IDeliveryGate, SAPB1.Api.Services.Notifications.ClosedDeliveryGate>();
+builder.Services.AddScoped<SAPB1.Api.Services.Notifications.DeliveryProcessor>();
+builder.Services.AddScoped<SAPB1.Api.Services.Notifications.QueueService>();
+builder.Services.AddHostedService<SAPB1.Api.Services.Notifications.NotificationWorker>();
 builder.Services.AddScoped<IProductionService, SqlProductionService>();
 builder.Services.AddScoped<IFinanceService, SqlFinanceService>();
 builder.Services.AddScoped<IReportsService, SqlReportsService>();

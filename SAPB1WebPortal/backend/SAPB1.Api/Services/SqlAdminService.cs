@@ -64,7 +64,7 @@ public class SqlAdminService : IAdminService
                 "SELECT UserId, SapSlpCode FROM dbo.UserSalespersonMap WHERE CompanyCode = @Company ORDER BY UserId, SapSlpCode", new { Company = companyCode }, cancellationToken: ct));
             return rows.GroupBy(r => r.UserId).ToDictionary(g => g.Key, g => g.Select(r => r.SapSlpCode).ToList());
         }
-        catch (SqlException)
+        catch (SqlException ex) when (ex.Number == 208)
         {
             return new Dictionary<int, List<int>>(); // table not created yet (db/008): nobody is linked
         }

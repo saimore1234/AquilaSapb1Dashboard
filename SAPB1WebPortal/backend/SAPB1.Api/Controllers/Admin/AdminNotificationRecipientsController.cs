@@ -74,5 +74,7 @@ public class AdminNotificationRecipientsController : ControllerBase
 
     [HttpGet("logs")]
     [RequirePermission("Notification.LogsView")]
-    public async Task<ActionResult<ApiResponse<object>>> Logs([FromQuery] int? ruleId, [FromQuery] string? stage, CancellationToken ct) => Done(await _service.LogsAsync(ruleId, stage, ct));
+    public async Task<ActionResult<ApiResponse<object>>> Logs([FromQuery] int? ruleId, [FromQuery] string? stage, [FromQuery] string? level, [FromQuery] long? queueId,
+        [FromQuery] string? from, [FromQuery] string? to, [FromQuery] string? search, [FromQuery] int skip, [FromQuery] int? take, CancellationToken ct)
+        => Done(await _service.LogsAsync(new LogFilter(ruleId, stage, level, queueId, QueueDates.FromUtc(from), QueueDates.ToUtc(to), search, skip, take ?? 200), ct));
 }

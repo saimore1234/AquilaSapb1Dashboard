@@ -43,7 +43,7 @@ public sealed class TempNotificationSchema : IDisposable, IPortalConnectionFacto
     {
         sql = sql.Replace("USE [SAPB1PortalAdmin];", "");
         sql = System.Text.RegularExpressions.Regex.Replace(sql, @"dbo\.(Notification\w+|EmailConfiguration|SalespersonEmailMapping|Permissions|Roles|RolePermissions)\b", Prefix + "$1");
-        sql = sql.Replace("FROM sys.indexes", "FROM tempdb.sys.indexes").Replace("FROM sys.default_constraints", "FROM tempdb.sys.default_constraints")
+        sql = sql.Replace("FROM sys.indexes", "FROM tempdb.sys.indexes").Replace("FROM sys.default_constraints", "FROM tempdb.sys.default_constraints").Replace("FROM sys.check_constraints", "FROM tempdb.sys.check_constraints")
             .Replace("JOIN sys.columns", "JOIN tempdb.sys.columns").Replace("sys.sp_executesql", "tempdb.sys.sp_executesql")
             .Replace("QUOTENAME(OBJECT_SCHEMA_NAME(d.parent_object_id))", "N'tempdb.dbo'").Replace("QUOTENAME(OBJECT_NAME(d.parent_object_id))", "QUOTENAME(OBJECT_NAME(d.parent_object_id, DB_ID('tempdb')))");
         return System.Text.RegularExpressions.Regex.Replace(sql, $@"(OBJECT_ID|COL_LENGTH)\('({Prefix}\w+)'", "$1('tempdb..$2'");
@@ -57,12 +57,57 @@ public sealed class TempNotificationSchema : IDisposable, IPortalConnectionFacto
         RunScript("010_EmailConfiguration.sql");
         RunScript("011_Notifications.sql");
         RunScript("012_NotificationRecipients.sql");
+        RunScript("013_NotificationDelivery.sql");
     }
 
     public T Scalar<T>(string sql) => _holder.ExecuteScalar<T>(Rewrite(sql))!;
     public void Execute(string sql) => _holder.Execute(Rewrite(sql));
     public IDbConnection CreateConnection() => new SqlConnection(_connection);
     public void Dispose() => _holder.Dispose();
+}
+
+/// <summary>Only for tests: lets the in-process fake mail server receive. The application's own gate allows nothing.</summary>
+public sealed class LoopbackTestGate : IDeliveryGate
+{
+    public bool Allows(string smtpHost, int smtpPort) => smtpHost is "127.0.0.1" or "localhost" or "::1";
+}
+
+/// <summary>SAP as seen by background work: a test can change who is active, or make SAP unreachable.</summary>
+public sealed class SwitchableSap : IBackgroundSapDirectory, ISapEmailDirectory
+{
+    private readonly FakeSapDirectory _partners = new();
+    public List<SapSalesperson> People { get; } = FakeSapDirectory.People.ToList();
+    public bool Unreachable { get; set; }
+    /// <summary>Runs on the next salesperson read: lets a test change something while a message is being checked.</summary>
+    public Action? OnRead { get; set; }
+
+    public ISapEmailDirectory For(string companyCode) => this;
+
+    private void Check()
+    {
+        if (Unreachable) throw new TimeoutException("SAP at secret-server.company-example.com did not answer");
+    }
+
+    public Task<List<SapSalesperson>> GetSalespersonsAsync(CancellationToken ct = default)
+    {
+        Check();
+        var next = OnRead;
+        OnRead = null;
+        next?.Invoke();
+        return Task.FromResult(People.ToList());
+    }
+
+    public Task<List<string>> FindCustomerAddressesAsync(IReadOnlyCollection<string> addresses, CancellationToken ct = default)
+    {
+        Check();
+        return _partners.FindCustomerAddressesAsync(addresses, ct);
+    }
+
+    public Task<List<string>> FindSupplierAddressesAsync(IReadOnlyCollection<string> addresses, CancellationToken ct = default)
+    {
+        Check();
+        return _partners.FindSupplierAddressesAsync(addresses, ct);
+    }
 }
 
 /// <summary>An implemented event, so activation can be exercised before any real detector exists.</summary>
@@ -86,7 +131,9 @@ public sealed class NotificationApi : IDisposable
     public string CompanyCode { get; set; } = "AOPL";
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, PortalUserRecord> _accounts = new();
 
-    public NotificationApi(bool migrate = true)
+    /// <param name="migrate">Run the migration scripts.</param>
+    /// <param name="testGate">False keeps the application's own delivery gate, which is closed.</param>
+    public NotificationApi(bool migrate = true, bool testGate = true)
     {
         if (migrate) Db.RunMigration();
         foreach (var (k, v) in new Dictionary<string, string>
@@ -105,6 +152,9 @@ public sealed class NotificationApi : IDisposable
             s.RemoveAll<IHostedService>();
             s.AddScoped(_ => new NotificationStore(Db, Db.Prefix));
             s.AddScoped(_ => new RecipientStore(Db, Db.Prefix));
+            s.AddScoped(_ => new QueueStore(Db, Db.Prefix));
+            s.AddSingleton<IBackgroundSapDirectory>(Sap);
+            if (testGate) s.AddSingleton<IDeliveryGate, LoopbackTestGate>();
             s.AddScoped<IEmailStore>(_ => new SAPB1.Api.Services.Email.SqlEmailStore(Db, Db.Prefix));
             s.AddScoped<ISapEmailDirectory, FakeSapDirectory>();
             s.AddSingleton<IAuditLogService>(new CapturingAudit());
@@ -134,14 +184,19 @@ public sealed class NotificationApi : IDisposable
         "Mapper" => new RoleAccess(false, N("View", "Create", "Edit")),
         "UserDesk" => new RoleAccess(false, N("View", "Create", "Edit", "Activate", "Delete", "LogsView")),
         "Tester" => new RoleAccess(false, N("View", "Test")),
+        "Sender" => new RoleAccess(false, N("View", "Test")),
         "SettingsOnly" => new RoleAccess(false, N("View", "SettingsManage")),
-        "Sales" => new RoleAccess(false, N("View", "Create", "Edit", "Activate", "Delete", "LogsView")), // granted by mistake: must still be refused
+        "QueueDesk" => new RoleAccess(false, N("View", "QueueView")),
+        "HistoryDesk" => new RoleAccess(false, N("View", "HistoryView")),
+        "Operator" => new RoleAccess(false, N("View", "QueueView", "QueueRetry")),
+        "Sales" => new RoleAccess(false, N("View", "Create", "Edit", "Activate", "Delete", "LogsView", "QueueView", "QueueRetry", "HistoryView")), // granted by mistake: must still be refused
         _ => new RoleAccess(false)
     };
 
     public List<UserListItemDto> Users { get; } = new() { new() { Id = 1, Username = "someone", RoleName = "Manager", IsActive = true } };
     public Dictionary<int, List<int>> Links { get; } = new();
     public FakeSmtpServer Smtp { get; } = new();
+    public SwitchableSap Sap { get; } = new();
 
     public HttpClient Client(string? role, string company = "AOPL")
     {

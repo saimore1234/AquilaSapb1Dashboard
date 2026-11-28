@@ -5,18 +5,21 @@ using System.Diagnostics.CodeAnalysis;
 namespace SAPB1.Api.Data;
 
 /// <summary>
-/// A connection handed out ONLY to restricted (salesperson) logins. It behaves exactly like the underlying SQL connection, except that every command's
-/// text is passed through <see cref="SqlScopeRewriter"/> just before it runs. Read-only reporting use only (no transactions).
+/// Behaves exactly like the underlying SQL connection, except that every command's text is passed through a check just before it runs:
+/// <see cref="SqlScopeRewriter"/> for restricted (salesperson) logins, <see cref="ReadOnlySql"/> for background SAP reads.
+/// Read-only reporting use only (no transactions).
 /// </summary>
 internal sealed class ScopedDbConnection : DbConnection
 {
     private readonly DbConnection _inner;
-    private readonly int[] _codes;
+    private readonly Func<string, string> _prepare;
 
-    public ScopedDbConnection(DbConnection inner, int[] codes)
+    public ScopedDbConnection(DbConnection inner, int[] codes) : this(inner, sql => SqlScopeRewriter.Rewrite(sql, codes)) { }
+
+    public ScopedDbConnection(DbConnection inner, Func<string, string> prepare)
     {
         _inner = inner;
-        _codes = codes;
+        _prepare = prepare;
     }
 
     internal DbConnection Inner => _inner;
@@ -32,7 +35,7 @@ internal sealed class ScopedDbConnection : DbConnection
     public override void Open() => _inner.Open();
     public override Task OpenAsync(CancellationToken cancellationToken) => _inner.OpenAsync(cancellationToken);
     protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => _inner.BeginTransaction(isolationLevel);
-    protected override DbCommand CreateDbCommand() => new ScopedDbCommand(_inner.CreateCommand(), this, _codes);
+    protected override DbCommand CreateDbCommand() => new ScopedDbCommand(_inner.CreateCommand(), this, _prepare);
 
     protected override void Dispose(bool disposing)
     {
@@ -44,15 +47,15 @@ internal sealed class ScopedDbConnection : DbConnection
 internal sealed class ScopedDbCommand : DbCommand
 {
     private readonly DbCommand _inner;
-    private readonly int[] _codes;
+    private readonly Func<string, string> _prepare;
     private DbConnection? _connection;
     private string _text = "";
 
-    public ScopedDbCommand(DbCommand inner, ScopedDbConnection connection, int[] codes)
+    public ScopedDbCommand(DbCommand inner, ScopedDbConnection connection, Func<string, string> prepare)
     {
         _inner = inner;
         _connection = connection;
-        _codes = codes;
+        _prepare = prepare;
         _inner.Connection = connection.Inner;
     }
 
@@ -79,7 +82,7 @@ internal sealed class ScopedDbCommand : DbCommand
     public override void Prepare() { Apply(); _inner.Prepare(); }
     protected override DbParameter CreateDbParameter() => _inner.CreateParameter();
 
-    private void Apply() => _inner.CommandText = SqlScopeRewriter.Rewrite(_text, _codes);
+    private void Apply() => _inner.CommandText = _prepare(_text);
 
     public override int ExecuteNonQuery() { Apply(); return _inner.ExecuteNonQuery(); }
     public override Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken) { Apply(); return _inner.ExecuteNonQueryAsync(cancellationToken); }

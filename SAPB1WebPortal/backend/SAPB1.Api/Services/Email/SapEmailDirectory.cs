@@ -11,14 +11,28 @@ public class SapEmailDirectory : ISapEmailDirectory
 
     public SapEmailDirectory(ICompanyConnectionFactory sap) => _sap = sap;
 
-    public async Task<List<SapSalesperson>> GetSalespersonsAsync(CancellationToken ct = default)
-    {
-        using var db = _sap.CreateConnection();
-        var rows = await db.QueryAsync<(int SlpCode, string Name, string Active, string? Email)>(new CommandDefinition(@"
+    private const string SalespersonsSql = @"
             SELECT s.SlpCode, s.SlpName, s.Active,
                    COALESCE(NULLIF(LTRIM(RTRIM(s.Email)), ''),
                             (SELECT TOP 1 h.email FROM OHEM h WHERE h.salesPrson = s.SlpCode AND h.email <> '' ORDER BY h.empID))
-            FROM OSLP s WHERE s.SlpCode > 0 ORDER BY s.SlpName", cancellationToken: ct));
+            FROM OSLP s WHERE s.SlpCode > 0 ORDER BY s.SlpName";
+
+    private const string PartnerSql = @"
+                SELECT CASE WHEN EXISTS (
+                           SELECT 1 FROM OCRD c WHERE c.CardType IN @cardTypes
+                             AND ';' + REPLACE(REPLACE(c.E_Mail, ',', ';'), ' ', '') + ';' LIKE @like)
+                       OR EXISTS (
+                           SELECT 1 FROM OCPR p JOIN OCRD c ON c.CardCode = p.CardCode AND c.CardType IN @cardTypes
+                           WHERE ';' + REPLACE(REPLACE(p.E_MailL, ',', ';'), ' ', '') + ';' LIKE @like)
+                       THEN 1 ELSE 0 END";
+
+    /// <summary>Every statement this class runs. Background (userless) connections accept these and nothing else.</summary>
+    public static IReadOnlyList<string> Statements { get; } = new[] { SalespersonsSql, PartnerSql };
+
+    public async Task<List<SapSalesperson>> GetSalespersonsAsync(CancellationToken ct = default)
+    {
+        using var db = _sap.CreateConnection();
+        var rows = await db.QueryAsync<(int SlpCode, string Name, string Active, string? Email)>(new CommandDefinition(SalespersonsSql, cancellationToken: ct));
         return rows.Select(r => new SapSalesperson(r.SlpCode, r.Name, r.Active == "Y", r.Email)).ToList();
     }
 
@@ -37,14 +51,7 @@ public class SapEmailDirectory : ISapEmailDirectory
         {
             // SAP email fields may hold several addresses: compare whole entries, with LIKE wildcards ('_' is common) escaped.
             var like = "%;" + Regex.Replace(address, @"[\[%_]", "[$0]") + ";%";
-            var hit = await db.ExecuteScalarAsync<int>(new CommandDefinition(@"
-                SELECT CASE WHEN EXISTS (
-                           SELECT 1 FROM OCRD c WHERE c.CardType IN @cardTypes
-                             AND ';' + REPLACE(REPLACE(c.E_Mail, ',', ';'), ' ', '') + ';' LIKE @like)
-                       OR EXISTS (
-                           SELECT 1 FROM OCPR p JOIN OCRD c ON c.CardCode = p.CardCode AND c.CardType IN @cardTypes
-                           WHERE ';' + REPLACE(REPLACE(p.E_MailL, ',', ';'), ' ', '') + ';' LIKE @like)
-                       THEN 1 ELSE 0 END", new { like, cardTypes }, cancellationToken: ct));
+            var hit = await db.ExecuteScalarAsync<int>(new CommandDefinition(PartnerSql, new { like, cardTypes }, cancellationToken: ct));
             if (hit == 1) found.Add(address);
         }
         return found;

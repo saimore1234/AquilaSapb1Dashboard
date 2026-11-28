@@ -32,7 +32,7 @@ Prepared 28 November 2026. For: the project owner and developers. Extends the ex
 2. **Event catalog in code.** Each event lists its fields, allowed recipients, template variables and status: *Implemented*, *Pending integration* or *Unsupported*. A rule can be activated only for an *Implemented* event. A new event is a new catalog entry and detector; the engine does not change.
 3. **Conditions are data, never code.** A small tree of AND/OR groups over catalogued fields with typed operators, validated by the server. No SQL, scripts or expressions.
 4. **Templates are substitution only.** `{{Name}}` from the event's variable list; values are HTML-encoded; the result is sanitised with a maintained library.
-5. **One queue.** A unique key per rule + event + document + occurrence + recipient makes duplicates impossible at database level. Sent rows are the history.
+5. **One queue, one email per event.** The email carries its To, Cc and Bcc together. A unique key per rule + event + document + occurrence (plus salesperson for summaries) makes a second copy impossible at database level. The recipients are not part of the key, so a changed mapping cannot cause a second email; a fingerprint of the recipient set is stored and a difference is logged. Finished rows are the history.
 6. **Scheduler inside the API, safe to restart.** Schedules are stored in the database; each occurrence is claimed by a unique row. After downtime only the latest missed occurrence runs. **IIS must be told to keep the application running** (application pool *AlwaysRunning*, idle time-out 0, site preload); that is a production IIS change for you to approve. Without it nothing runs while nobody uses the portal.
 7. **External recipients off.** Customer and supplier sending are separate settings, off by default, behind their own permission and a confirmation. An address found on a SAP customer or supplier is external whatever its domain. The optional approved-domain list narrows further; it never authorises by itself.
 8. **Nothing sends until all of these are on:** email service enabled, notification engine enabled, rule active, recipient allowed.
@@ -58,13 +58,15 @@ Prepared 28 November 2026. For: the project owner and developers. Extends the ex
 
 Differences from the suggested list: conditions are stored as one validated tree on the rule (nested groups do not map cleanly to rows); history is the queue itself; events live in code.
 
+`db/013_NotificationDelivery.sql` (increment 4, after 012) adds the queue's delivery columns, the `NotificationSendAttempt` ledger (history of attempts and the hourly limit), the hourly limit (1 to 100) and queue pause settings, and two indexes. It has its own rollback script.
+
 ## 4. Permissions
 
 The portal's keys have two parts, so the suggested names map as follows. Module `Notification`: `View`, `Create`, `Edit`, `Activate` (also disable), `Delete`, `Test`, `QueueView`, `QueueRetry`, `HistoryView`, `LogsView`, `SettingsManage`, `ExternalEnable`. Granted to Administrator only. `Notification` is an administration module: data-restricted roles cannot hold it. A salesperson's view of their own notifications is a later, separate feature.
 
 ## 5. API (under `api/admin/notifications`)
 
-`events`, `events/{id}/fields`, `rules` (list, create, edit, activate, disable, delete), `rules/validate-conditions`, `templates` (list, create, edit, preview), `preview` (recipients and message), `test-send`, `sample-options`, `settings`, `managers` (and `managers/audit`), `user-emails`, `logs`. Later increments add `queue` (list, detail, retry, cancel), `history` and `dashboard`.
+`events`, `events/{id}/fields`, `rules` (list, create, edit, activate, disable, delete), `rules/validate-conditions`, `templates` (list, create, edit, preview), `preview` (recipients and message), `test-send`, `sample-options`, `settings`, `managers` (and `managers/audit`), `user-emails`, `logs`, `queue` (list, detail, retry, cancel, resolve), `history` (list, detail). There is no endpoint that queues or sends a message. A later increment adds `dashboard`.
 
 ## 6. Increments
 
@@ -77,7 +79,7 @@ Each ends buildable, tested and reviewable. None is deployed without approval.
 | 3 | Recipient resolver, manager mapping, external safeguards, preview and test send | Safeguard tests with mock SMTP |
 | 4 | Queue, sender (HTML/CC/BCC), retry, locking, history, logs | Concurrency and duplicate tests |
 | 5 | Company-scoped background connection; detectors for sales order and invoice events, invoice due and overdue; scheduler and summaries | Detector tests; read-only trial against SAP with sending off |
-| 6 | Screens: dashboard, rule builder, templates, queue, history, logs, settings | Browser tests, phone width |
+| 6 | Screens: dashboard, rule builder, templates (queue, history, logs and safeguard settings exist already) | Browser tests, phone width |
 | 7 | Further detectors (approvals, payments, inventory, purchasing, management) | One at a time, each marked Implemented only when tested |
 | 8 | Regression, release package, deployment and rollback instructions | Same release process as before |
 
@@ -90,9 +92,10 @@ First events to implement: sales order created, A/R invoice created, invoice due
 | 1 | Complete, committed |
 | 2 | Complete, committed |
 | 3 | Complete and tested with mock data: recipient resolver, manager mapping, portal user emails, safeguards, preview, test send, and their screens under Administration → Email Notifications. Committed |
-| 4 to 8 | Not started |
+| 4 | Complete and tested with mock data and a fake mail server: queue, sender, retry, locking, hourly limit, unknown-outcome review, retention, background read-only SAP lookups, Queue, History and Delivery Logs screens. Not committed |
+| 5 to 8 | Not started. See `INCREMENT-5-PLAN.md` |
 
-Migrations 011 and 012 have not been applied to the live database, and the engine is not deployed. No detector exists yet, so no catalogued event can be activated.
+Migrations 011, 012 and 013 have not been applied to the live database, and the engine is not deployed. No detector exists yet, so no catalogued event can be activated.
 
 ### How increment 3 decides who receives
 
@@ -104,11 +107,53 @@ Migrations 011 and 012 have not been applied to the live database, and the engin
 - Test sending is off until switched on with a confirmation, sends one message, only to a listed test address, marked as a test, at most 5 a minute.
 - Logs hold masked addresses. Rule audit and manager audit keep the addresses themselves and are limited to `LogsView` and `SettingsManage`.
 
+### How increment 4 delivers
+
+- Only the internal enqueue service puts messages in the queue; detectors will call it.
+- A worker claims one message under a database lock with a 5 minute lease, resolves the recipients again, reserves the attempt (hourly limit and "sending started" in one transaction), sends, and records the outcome.
+- An address is only ever removed at send time, never added. No To address left, or the rule no longer active, cancels the message. SAP or the portal database unreadable: nothing is sent.
+- Not sent for certain: retried with 5, 10, 20, 40 minute delays, or failed. Account or connection refused: the queue pauses for 15 minutes. Outcome unknown: held until a person records what happened; never resent automatically.
+- At most 100 emails in any 60 minutes, queued and test together, across companies, processes and restarts.
+- Message bodies are removed after 90 days; the record of what was sent to whom stays.
+
+### Settings in server configuration
+
+| Key | Default | Meaning |
+|---|---|---|
+| `Notifications:Worker:Enabled` | false | Run the background sender |
+| `Notifications:Worker:PollSeconds` | 30 | How often it looks (5 to 3600) |
+| `Notifications:Retention:Enabled` | true | Clean up every 12 hours |
+| `Notifications:PortalLink` | empty | The `{{PortalLink}}` value in messages |
+
+Production sending is blocked in code: the application registers `ClosedDeliveryGate`, which allows no mail server, local ones included (a local relay can forward to the internet). No setting, screen, configuration value or SQL change opens it; that needs another implementation in a later release. Only the automated tests use their own gate, for the in-process fake server.
+
+Two other paths can send real mail and are not queued notifications: the test email on Email Configuration (existing), and the notification test send (increment 3, off by default, only to the listed test addresses).
+
+### SAP account for background reads
+
+Background connections accept only the statements listed in `SapEmailDirectory.Statements`. That is a guard in the application, not a permission. They currently use the company's normal SAP connection string; its rights have not been checked. A dedicated account needs `CONNECT` on the company database and exactly this, with no database roles, no `EXECUTE` and no write rights (not run anywhere; for the database administrator):
+
+```sql
+GRANT SELECT ON dbo.OSLP (SlpCode, SlpName, Active, Email) TO [portal_notify_read];
+GRANT SELECT ON dbo.OHEM (empID, salesPrson, email) TO [portal_notify_read];
+GRANT SELECT ON dbo.OCRD (CardCode, CardType, E_Mail) TO [portal_notify_read];
+GRANT SELECT ON dbo.OCPR (CardCode, E_MailL) TO [portal_notify_read];
+```
+
+The application has no setting yet for a separate background connection string (increment 5). Detectors will add statements, and the grants they need, to both lists.
+
 ### Known limits
 
 - Preview uses sample values; real document values, owner and creator addresses come with the detectors.
 - The test send has been tried only against a fake mail server.
-- Logs have an API but no screen yet (increment 6, with the rule builder).
+- Delivery has been tried only against a fake mail server, and the background SAP connection not against a live SAP database.
+- "Sent" means the mail server accepted the message, not that it arrived. Bounces are not processed.
+- The hourly limit counts emails, not recipients (one email may have up to the per-run limit of recipients), and does not count the test buttons on the Email Configuration screen.
+- Retention removes bodies and the stored context. Subjects, recipient addresses, the send ledger and audit entries are kept without limit.
+- The test recipient list refuses SAP customers, suppliers and inactive salespersons, but does not require a company domain.
+- The Email Configuration screen's existing audit entry for its test email records the address in full.
+- Editing or disabling a rule cancels its waiting messages when the worker reaches them.
+- A queued message waits, up to 90 days, while the engine is off. Review the queue before switching the engine on.
 
 ## 7. Decisions and what is still needed
 
@@ -132,5 +177,5 @@ Still needed:
 | A wrong rule mails many people | Preview with counts, per-run recipient limit, test mode, engine off by default, cancel pending |
 | Polling misses or repeats a change | Position with overlap window; the unique key absorbs repeats |
 | Load on SAP | Indexed date/time filters, batch limits, configurable interval, read-only login recommended |
-| Application recycles mid-send | Locks expire; a message accepted by SMTP but not yet marked sent could be sent twice, so it is marked "check before retry" instead of retried automatically |
+| Application recycles mid-send | Locks expire; an interrupted message that may have been sent is held for a person, not retried |
 | Mailbox limits | Batch size and per-hour limit |

@@ -6,12 +6,25 @@ namespace SAPB1.Api.Services.Notifications;
 /// <summary>The key that makes a duplicate impossible: the queue has a unique index on it.</summary>
 public static class IdempotencyKey
 {
-    /// <param name="occurrence">What distinguishes a legitimate repeat: for an event, e.g. "created"; for a schedule, the occurrence time.</param>
-    public static string ForEvent(string companyCode, int ruleId, string eventId, string documentReference, string occurrence, string recipient) =>
-        Hash("event", companyCode, ruleId.ToString(System.Globalization.CultureInfo.InvariantCulture), eventId, documentReference, occurrence, recipient.Trim().ToLowerInvariant());
+    // One message per event carries all of its To, Cc and Bcc, so the recipients are deliberately NOT part of the key: a mapping
+    // changed between two detections of the same thing must not produce a second email. The recipient set is kept as its own
+    // fingerprint (RecipientSet) so that such a difference is visible.
 
-    public static string ForSchedule(string companyCode, int ruleId, DateTime occurrenceUtc, string recipient) =>
-        Hash("schedule", companyCode, ruleId.ToString(System.Globalization.CultureInfo.InvariantCulture), occurrenceUtc.ToString("yyyy-MM-ddTHH:mm", System.Globalization.CultureInfo.InvariantCulture), recipient.Trim().ToLowerInvariant());
+    /// <param name="occurrence">What distinguishes a legitimate repeat: for an event, e.g. "created".</param>
+    /// <param name="salesperson">Only for messages produced once per salesperson.</param>
+    public static string ForEvent(string companyCode, int ruleId, string eventId, string documentReference, string occurrence, int? salesperson = null) =>
+        Hash("event", companyCode, Number(ruleId), eventId, documentReference.Trim(), occurrence.Trim(), Number(salesperson));
+
+    /// <param name="documentReference">The document, for a scheduled rule about documents (e.g. each overdue invoice); empty for a summary.</param>
+    public static string ForSchedule(string companyCode, int ruleId, DateTime occurrenceUtc, string documentReference, int? salesperson = null) =>
+        Hash("schedule", companyCode, Number(ruleId), occurrenceUtc.ToString("yyyy-MM-ddTHH:mm", System.Globalization.CultureInfo.InvariantCulture),
+            documentReference.Trim(), Number(salesperson));
+
+    /// <summary>The same To, Cc and Bcc give the same fingerprint, whatever the order or letter case.</summary>
+    public static string RecipientSet(IEnumerable<(string Kind, string Address)> recipients) =>
+        Hash(recipients.Select(r => $"{r.Kind}:{r.Address.Trim().ToLowerInvariant()}").OrderBy(r => r, StringComparer.Ordinal).ToArray());
+
+    private static string Number(int? value) => value?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
 
     // each part is prefixed by its length, so different parts can never run together into the same text
     private static string Hash(params string[] parts) =>

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using SAPB1.Api.Auth;
 using SAPB1.Api.DTOs.Admin;
 using SAPB1.Api.Interfaces;
@@ -207,4 +208,13 @@ public class RecipientResolver
     /// </summary>
     public static string? Mask(string? address) =>
         string.IsNullOrEmpty(address) ? address : EmailValidation.IsAddress(address) ? address[0] + "***" + address[address.IndexOf('@')..] : "***";
+
+    private static readonly Regex AddressInText = new(@"[^\s<>()\[\],;:""@]+@[^\s<>()\[\],;:""'=@]+", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Masks every address inside free text, such as a mail server's reply, which often quotes the recipient. The domain stays;
+    /// the part before the '@' keeps its first character only.
+    /// </summary>
+    public static string MaskText(string? text) => string.IsNullOrEmpty(text) ? "" :
+        AddressInText.Replace(text, m => m.Value[0] == '@' ? m.Value : m.Value[0] + "***" + m.Value[m.Value.LastIndexOf('@')..]);
 }

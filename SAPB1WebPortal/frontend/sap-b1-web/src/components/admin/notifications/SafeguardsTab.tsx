@@ -86,6 +86,12 @@ export default function SafeguardsTab() {
             <p className="text-xs text-ink-tertiary mt-1">{help}</p>
           </div>
         ))}
+        <div>
+          <label className="block text-sm font-medium text-ink-secondary mb-1.5" htmlFor="ns-hourlyLimit">Emails per hour</label>
+          <input id="ns-hourlyLimit" type="number" min={1} max={saved.maxHourlyLimit} className="input-field sm:max-w-[10rem]" value={form.hourlyLimit || ''}
+            onChange={(e) => set('hourlyLimit', Number(e.target.value))} />
+          <p className="text-xs text-ink-tertiary mt-1">At most {saved.maxHourlyLimit}, queued and test messages together. Message bodies are kept for {saved.bodyRetentionDays} days.</p>
+        </div>
         {saveError && <p role="alert" className="text-sm text-danger">{saveError}</p>}
         <button className="btn-primary" disabled={saving} onClick={() => (opening.length ? setConfirming(true) : save(false))}>{saving ? 'Saving…' : 'Save settings'}</button>
       </div>

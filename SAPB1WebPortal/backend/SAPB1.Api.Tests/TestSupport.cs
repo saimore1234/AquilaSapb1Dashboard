@@ -15,6 +15,12 @@ public sealed class FakeSmtpServer : IDisposable
     private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
     private readonly CancellationTokenSource _stop = new();
     public bool RejectAuth { get; set; }
+    /// <summary>Answer to RCPT instead of "250 ok", e.g. "550 no such user". "{address}" is replaced with the recipient, as real servers quote it.</summary>
+    public string? RcptReply { get; set; }
+    /// <summary>Limits RcptReply to the recipient whose line contains this.</summary>
+    public string? RcptReplyOnlyFor { get; set; }
+    /// <summary>The server takes the whole message, then the connection drops before it answers: the sender cannot know the outcome.</summary>
+    public bool DropAfterData { get; set; }
     public List<string> Messages { get; } = new();
     public List<string> Recipients { get; } = new();
     public int Port { get; }
@@ -52,13 +58,19 @@ public sealed class FakeSmtpServer : IDisposable
                     // a rude server that echoes the credential back, to prove it gets scrubbed
                     await writer.WriteLineAsync(RejectAuth ? $"535 bad credentials {line}" : "235 ok");
                 }
-                else if (verb == "RCPT") { Recipients.Add(line); await writer.WriteLineAsync("250 ok"); }
+                else if (verb == "RCPT")
+                {
+                    if (RcptReply is { } refusal && (RcptReplyOnlyFor is null || line.Contains(RcptReplyOnlyFor, StringComparison.OrdinalIgnoreCase))) { await writer.WriteLineAsync(refusal.Replace("{address}", line[(line.IndexOf('<') + 1)..].TrimEnd('>'))); continue; }
+                    lock (Recipients) Recipients.Add(line);
+                    await writer.WriteLineAsync("250 ok");
+                }
                 else if (verb == "DATA")
                 {
                     await writer.WriteLineAsync("354 go");
                     var body = new StringBuilder();
                     while (await reader.ReadLineAsync() is { } data && data != ".") body.AppendLine(data);
-                    Messages.Add(body.ToString());
+                    lock (Messages) Messages.Add(body.ToString());
+                    if (DropAfterData) return;
                     await writer.WriteLineAsync("250 queued");
                 }
                 else if (verb == "QUIT") { await writer.WriteLineAsync("221 bye"); return; }
@@ -150,6 +162,10 @@ public static class TestAccounts
         Environment.SetEnvironmentVariable("SalesScope__ExemptRoles__4", "Mapper");
         Environment.SetEnvironmentVariable("SalesScope__ExemptRoles__5", "Tester");
         Environment.SetEnvironmentVariable("SalesScope__ExemptRoles__6", "SettingsOnly");
+        Environment.SetEnvironmentVariable("SalesScope__ExemptRoles__7", "QueueDesk");
+        Environment.SetEnvironmentVariable("SalesScope__ExemptRoles__8", "HistoryDesk");
+        Environment.SetEnvironmentVariable("SalesScope__ExemptRoles__9", "Operator");
+        Environment.SetEnvironmentVariable("SalesScope__ExemptRoles__10", "Sender");
     }
 
     /// <summary>A real hash in the portal's format with few rounds, so thousands of test requests stay quick.</summary>

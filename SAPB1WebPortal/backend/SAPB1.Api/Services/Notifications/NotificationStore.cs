@@ -10,7 +10,7 @@ namespace SAPB1.Api.Services.Notifications;
 public class NotificationSchemaMissingException : Exception
 {
     public NotificationSchemaMissingException(Exception inner)
-        : base("Notification tables are not set up yet. Run backend/SAPB1.Api/db/011_Notifications.sql in SSMS against the portal database.", inner) { }
+        : base("Notification tables are not set up yet. Run backend/SAPB1.Api/db/011_Notifications.sql, then 012 and 013, in SSMS against the portal database.", inner) { }
 }
 
 /// <summary>Someone else changed the record since it was read, or the name is taken.</summary>

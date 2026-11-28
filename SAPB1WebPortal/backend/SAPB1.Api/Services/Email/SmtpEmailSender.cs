@@ -25,6 +25,60 @@ public class SmtpEmailSender : ISmtpSender
     public Task<SmtpResult> SendHtmlAsync(SmtpSettings s, string recipient, string subject, string text, string html, CancellationToken ct = default) =>
         SendMessageAsync(s, recipient, subject, new MultipartAlternative { new TextPart("plain") { Text = text }, new TextPart("html") { Text = html } }, ct);
 
+    public async Task<DeliveryResult> DeliverAsync(SmtpSettings s, OutboundMessage m, CancellationToken ct = default)
+    {
+        using var client = new SmtpClient { Timeout = TimeoutMs };
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeoutMs * 2);
+        var handingOver = false;
+        try
+        {
+            var sender = new MailboxAddress(s.SenderName ?? "", s.SenderEmail);
+            var message = new MimeMessage { Subject = m.Subject, MessageId = m.MessageId };
+            message.From.Add(sender);
+            message.To.AddRange(m.To.Select(a => new MailboxAddress("", a)));
+            message.Cc.AddRange(m.Cc.Select(a => new MailboxAddress("", a)));
+            // Bcc is deliberately NOT added to the message: those addresses go only into the SMTP envelope below
+            message.Body = new MultipartAlternative { new TextPart("plain") { Text = m.Text }, new TextPart("html") { Text = m.Html } };
+            var envelope = m.To.Concat(m.Cc).Concat(m.Bcc).Select(a => new MailboxAddress("", a)).ToList();
+
+            await ConnectAsync(client, s, limit.Token);
+            handingOver = true;
+            await client.SendAsync(new SendRequest(message) { Sender = sender, Recipients = envelope }, limit.Token);
+            try { await client.DisconnectAsync(true, limit.Token); } catch (Exception) { /* the server already has it */ }
+            return new DeliveryResult(DeliveryOutcome.Accepted, "Accepted by the mail server.");
+        }
+        catch (Exception ex)
+        {
+            return new DeliveryResult(Classify(ex, handingOver), Describe(ex, s));
+        }
+    }
+
+    /// <summary>
+    /// Only an answer from the server, or a failure before sending began, proves the message was not sent. Anything else after that
+    /// point is Unknown: a missed email that a person reviews is preferred over a duplicate.
+    /// </summary>
+    public static DeliveryOutcome Classify(Exception ex, bool handingOver) => ex switch
+    {
+        AuthenticationException or SslHandshakeException or NotSupportedException => DeliveryOutcome.ServiceFailure,
+        SmtpCommandException { StatusCode: SmtpStatusCode.AuthenticationRequired or SmtpStatusCode.AuthenticationInvalidCredentials or SmtpStatusCode.AuthenticationMechanismTooWeak } => DeliveryOutcome.ServiceFailure,
+        SmtpCommandException c when (int)c.StatusCode >= 500 => DeliveryOutcome.PermanentFailure,
+        SmtpCommandException c when (int)c.StatusCode >= 400 => DeliveryOutcome.TemporaryFailure,
+        _ => handingOver ? DeliveryOutcome.Unknown : DeliveryOutcome.TemporaryFailure
+    };
+
+    private static async Task ConnectAsync(SmtpClient client, SmtpSettings s, CancellationToken ct)
+    {
+        var security = s.Encryption switch
+        {
+            "Ssl" => SecureSocketOptions.SslOnConnect,
+            "StartTls" => SecureSocketOptions.StartTls,   // required: fails rather than falling back to plain text
+            _ => SecureSocketOptions.None
+        };
+        await client.ConnectAsync(s.Host, s.Port, security, ct);
+        if (s.UseAuthentication) await client.AuthenticateAsync(s.Username ?? "", s.Password ?? "", ct);
+    }
+
     private static Task<SmtpResult> SendMessageAsync(SmtpSettings s, string recipient, string subject, MimeEntity body, CancellationToken ct)
     {
         var message = new MimeMessage();
@@ -42,14 +96,7 @@ public class SmtpEmailSender : ISmtpSender
         limit.CancelAfter(TimeoutMs * 2);
         try
         {
-            var security = s.Encryption switch
-            {
-                "Ssl" => SecureSocketOptions.SslOnConnect,
-                "StartTls" => SecureSocketOptions.StartTls,   // required: fails rather than falling back to plain text
-                _ => SecureSocketOptions.None
-            };
-            await client.ConnectAsync(s.Host, s.Port, security, limit.Token);
-            if (s.UseAuthentication) await client.AuthenticateAsync(s.Username ?? "", s.Password ?? "", limit.Token);
+            await ConnectAsync(client, s, limit.Token);
             if (message is not null) await client.SendAsync(new SendRequest(message), limit.Token);
             try { await client.DisconnectAsync(true, limit.Token); } catch (Exception) { /* the work is already done */ }
             return new SmtpResult(true, okMessage);

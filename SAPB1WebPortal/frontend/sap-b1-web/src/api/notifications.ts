@@ -15,6 +15,9 @@ export interface NotificationSettings {
   smtpPasswordSet: boolean;
   senderIsPersonalMailbox: boolean;
   canChangeExternal: boolean;
+  hourlyLimit: number;
+  maxHourlyLimit: number;
+  bodyRetentionDays: number;
 }
 
 export interface ManagerRow {
@@ -93,3 +96,73 @@ export const getSampleOptions = () => call<SampleOptions>(apiClient.get(`${ROOT}
 export const previewNotification = (body: SampleRequest) => call<Preview>(apiClient.post(`${ROOT}/preview`, body), 'Preview failed.');
 export const testSendNotification = (body: SampleRequest & { testRecipient: string; confirm: boolean }) =>
   call<{ success: boolean; message: string }>(apiClient.post(`${ROOT}/test-send`, body, { timeout: 60000 }), 'Test send failed.');
+
+// ---- queue, history and delivery logs -----------------------------------------------------------
+
+export type QueueView = 'queue' | 'history';
+export interface QueueFilter { status: string; ruleId: string; from: string; to: string; search: string }
+export interface QueueRow {
+  id: number;
+  ruleName: string | null;
+  eventId: string;
+  eventReference: string;
+  documentNumber: string | null;
+  status: string;
+  attempts: number;
+  subject: string | null;
+  to: string | null;
+  cc: string | null;
+  bcc: string | null;
+  failureReason: string | null;
+  createdAtUtc: string;
+  nextAttemptAtUtc: string | null;
+  sentAtUtc: string | null;
+  canRetry: boolean;
+  canCancel: boolean;
+  canResolve: boolean;
+}
+export interface DeliveryState {
+  engineEnabled: boolean;
+  workerEnabled: boolean;
+  productionSendingAvailable: boolean;
+  pausedUntilUtc: string | null;
+  pauseReason: string | null;
+  hourlyLimit: number;
+  remainingThisHour: number;
+}
+export interface QueueList {
+  items: QueueRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+  contentHidden: boolean;
+  rules: { id: number; name: string }[];
+  delivery: DeliveryState;
+}
+export interface QueueAttempt { startedAtUtc: string; outcome: string | null; detail: string | null; to: string | null; cc: string | null; bcc: string | null }
+export interface QueueDetail extends QueueRow {
+  contentHidden: boolean;
+  bodyRemoved: boolean;
+  html: string | null;
+  recipients: { kind: string; source: string | null; address: string }[];
+  history: QueueAttempt[];
+  resolvedBy: string | null;
+  resolvedAtUtc: string | null;
+  resolutionNote: string | null;
+}
+export interface LogFilter { level: string; stage: string; queueId: string; from: string; to: string; search: string }
+export interface LogEntry { atUtc: string; level: string; stage: string; ruleId: number | null; queueId: number | null; message: string }
+
+/** Empty filters are left out of the address, and so is a date while its year is still being typed. */
+const filled = (params: object) => Object.fromEntries(Object.entries(params)
+  .filter(([k, v]) => v !== '' && v !== undefined && !((k === 'from' || k === 'to') && String(v) < '2000')));
+
+export const getMessages = (view: QueueView, filter: QueueFilter & { page: number; pageSize: number }) =>
+  call<QueueList>(apiClient.get(`${ROOT}/${view}`, { params: filled(filter) }), 'Failed to load the messages.');
+export const getMessage = (view: QueueView, id: number) => call<QueueDetail>(apiClient.get(`${ROOT}/${view}/${id}`), 'Failed to load the message.');
+export const retryMessage = (id: number) => call<{ id: number }>(apiClient.post(`${ROOT}/queue/${id}/retry`, {}), 'Retry failed.');
+export const cancelMessage = (id: number) => call<{ id: number }>(apiClient.post(`${ROOT}/queue/${id}/cancel`, {}), 'Cancel failed.');
+export const resolveMessage = (id: number, body: { resolution: string; note: string; confirm: boolean }) =>
+  call<{ id: number }>(apiClient.post(`${ROOT}/queue/${id}/resolve`, body), 'Could not record it.');
+export const getLogs = (filter: LogFilter & { skip: number; take: number }) =>
+  call<LogEntry[]>(apiClient.get(`${ROOT}/logs`, { params: filled(filter) }), 'Failed to load the logs.');

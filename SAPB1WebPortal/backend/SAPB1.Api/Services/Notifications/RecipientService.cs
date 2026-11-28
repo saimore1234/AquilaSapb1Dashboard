@@ -31,12 +31,13 @@ public class RecipientService
     private readonly IAdminService _admin;
     private readonly ICompanyContext _company;
     private readonly ICompanyRegistry _companies;
+    private readonly QueueStore _queue;
 
     public RecipientService(RecipientStore store, NotificationStore rules, NotificationService notifications, RecipientResolver resolver, INotificationCatalog catalog,
-        IEmailStore email, EmailConfigurationService emailService, ISmtpSender smtp, ISapEmailDirectory sap, IAdminService admin, ICompanyContext company, ICompanyRegistry companies)
+        IEmailStore email, EmailConfigurationService emailService, ISmtpSender smtp, ISapEmailDirectory sap, IAdminService admin, ICompanyContext company, ICompanyRegistry companies, QueueStore queue)
     {
         _store = store; _rules = rules; _notifications = notifications; _resolver = resolver; _catalog = catalog;
-        _email = email; _emailService = emailService; _smtp = smtp; _sap = sap; _admin = admin; _company = company; _companies = companies;
+        _email = email; _emailService = emailService; _smtp = smtp; _sap = sap; _admin = admin; _company = company; _companies = companies; _queue = queue;
     }
 
     private string Company => _company.CompanyCode;
@@ -53,7 +54,8 @@ public class RecipientService
         {
             AllowCustomerEmails = s.AllowCustomerEmails, AllowSupplierEmails = s.AllowSupplierEmails, AllowTypedExternal = s.AllowTypedExternal,
             AllowTestSend = s.AllowTestSend, ApprovedDomains = s.ApprovedDomains, TestRecipients = s.TestRecipients, AdministratorEmails = s.AdministratorEmails,
-            EngineEnabled = s.EngineEnabled, ProductionSendingAvailable = false, SenderEmail = smtp?.SenderEmail,
+            EngineEnabled = s.EngineEnabled, ProductionSendingAvailable = NotificationDelivery.ProductionSendingAvailable, HourlyLimit = s.HourlyLimit,
+            MaxHourlyLimit = NotificationDelivery.MaxPerHour, BodyRetentionDays = NotificationDelivery.BodyRetentionDays, SenderEmail = smtp?.SenderEmail,
             SmtpPasswordSet = smtp is not null && (!smtp.UseAuthentication || smtp.PasswordProtected is not null),
             SenderIsPersonalMailbox = smtp is not null && EmailConfigurationService.IsPublicMailAddress(smtp.SenderEmail), CanChangeExternal = mayChangeExternal
         };
@@ -67,8 +69,12 @@ public class RecipientService
         var tests = await InternalListAsync(input.TestRecipients, "Test recipients", ct);
         var administrators = await InternalListAsync(input.AdministratorEmails, "Administrator addresses", ct);
 
+        var hourly = input.HourlyLimit ?? old.HourlyLimit;
+        if (hourly is < 1 or > NotificationDelivery.MaxPerHour) throw new ArgumentException($"Emails per hour: enter a number from 1 to {NotificationDelivery.MaxPerHour}.");
+
         var next = new SettingsRecord
         {
+            HourlyLimit = hourly,
             AllowCustomerEmails = input.AllowCustomerEmails, AllowSupplierEmails = input.AllowSupplierEmails, AllowTypedExternal = input.AllowTypedExternal,
             AllowTestSend = input.AllowTestSend, ApprovedDomains = domains.Count == 0 ? null : string.Join("; ", domains),
             TestRecipients = tests, AdministratorEmails = administrators
@@ -285,7 +291,7 @@ public class RecipientService
 
         // the log names the source and the outcome; addresses are always masked there
         await _store.LogAsync(Company, "Resolve", sample.RuleId, resolved.Select(r => (r.Eligible ? "Info" : "Warning",
-            $"{(r.Eligible ? "Eligible" : "Excluded")}: {r.Kind} {r.Source} {RecipientResolver.Mask(r.Address)} {r.Reason} (preview by {User})".Replace("  ", " ")))
+            $"{(r.Eligible ? "Eligible" : "Excluded")}: {r.Kind} {r.Source} {(r.Kind == "Bcc" ? "" : RecipientResolver.Mask(r.Address))} {r.Reason} (preview by {User})".Replace("  ", " ")))
             .DefaultIfEmpty(("Warning", $"No recipient entries. (preview by {User})")), ct);
         return (sample, resolved, met);
     }
@@ -332,17 +338,29 @@ public class RecipientService
 
         var (sample, resolved, _) = await ResolveAsync(input, ct);
         var message = Render(sample);
-        var session = await _emailService.SendSettingsAsync(ct);
-        Throttle();
+        SmtpSettings session;
+        try { session = await _emailService.SendSettingsAsync(ct); }
+        catch (ArgumentException ex) { throw await Refuse(ex.Message); } // no SMTP settings or password yet
+        try { Throttle(); }
+        catch (ArgumentException ex) { throw await Refuse(ex.Message); }
+        // a test message uses the same mailbox, so it counts against the same hourly limit as queued ones
+        var attempt = await _queue.ReserveTestAsync(Company, User, ct)
+                      ?? throw await Refuse("The hourly sending limit has been reached. Try again later.");
+
+        await _queue.AuditAsync(Company, User, "TestSend", "TestSend", attempt.ToString(CultureInfo.InvariantCulture),
+            $"Test message to {RecipientResolver.Mask(recipient)}" + (input.RuleId is { } id ? $" for rule {id}" : ""), ct);
 
         var note = $"TEST MESSAGE from the SAP B1 Business Hub, requested by {User}. Sent only to the test address. A real run would have {resolved.Count(r => r.Eligible)} recipient(s). Values are samples.";
         var subject = "[TEST] " + message.Subject;
         var result = await _smtp.SendHtmlAsync(session, recipient, subject.Length > Templates.MaxSubject ? subject[..Templates.MaxSubject] : subject,
-            note + "\n\n" + message.Text, $"<p style=\"background-color: #fff3cd; padding: 8px\"><b>{WebUtility.HtmlEncode(note)}</b></p>{message.Html}", ct);
+            note + "\n\n" + message.Text, $"<p style=\"background-color: #fff3cd; padding: 8px\"><b>{WebUtility.HtmlEncode(note)}</b></p>{message.Html}", CancellationToken.None); // the SMTP session has its own time limit
 
+        // a server's reply often quotes the address: masked before it is stored or returned (the password is already removed)
+        var reply = RecipientResolver.MaskText(result.Message);
+        await _queue.FinishAttemptAsync(attempt, result.Success ? "Accepted" : "Failed", result.Success ? null : reply, CancellationToken.None);
         await _store.LogAsync(Company, "TestSend", input.RuleId, new[] { (result.Success ? "Info" : "Error",
-            $"{(result.Success ? "Sent" : "Failed")}: test to {RecipientResolver.Mask(recipient)} (requested by {User}){(result.Success ? "" : " - " + result.Message)}") }, ct);
-        return new NotificationTestResultDto { Success = result.Success, Message = result.Message };
+            $"{(result.Success ? "Sent" : "Failed")}: test to {RecipientResolver.Mask(recipient)} (requested by {User}){(result.Success ? "" : " - " + reply)}") }, CancellationToken.None);
+        return new NotificationTestResultDto { Success = result.Success, Message = reply };
     }
 
     private void Throttle()
@@ -357,7 +375,7 @@ public class RecipientService
         }
     }
 
-    public Task<List<LogRecord>> LogsAsync(int? ruleId, string? stage, CancellationToken ct) => _store.GetLogsAsync(Company, ruleId, stage, ct);
+    public Task<List<LogRecord>> LogsAsync(LogFilter filter, CancellationToken ct) => _store.GetLogsAsync(Company, filter, ct);
 
     /// <summary>What the preview screen offers: active salespersons, rules, events and the allowed test addresses.</summary>
     public async Task<object> SampleOptionsAsync(CancellationToken ct)

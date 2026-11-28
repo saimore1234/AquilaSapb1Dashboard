@@ -459,6 +459,8 @@ public class MaskingTests
 }
 
 /// <summary>db/012 and its rollback on temporary tables.</summary>
+// schema scripts in tempdb can deadlock when two classes run them at once
+[Collection("api")]
 public sealed class NotificationRecipientMigrationTests : IDisposable
 {
     private readonly TempNotificationSchema _db = new();

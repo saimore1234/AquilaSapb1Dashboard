@@ -56,10 +56,31 @@ public record SmtpSettings(string Host, int Port, string Encryption, bool UseAut
 
 public record SmtpResult(bool Success, string Message);
 
+/// <summary>One email with all of its recipients. Bcc addresses are envelope recipients only, never headers.</summary>
+public record OutboundMessage(IReadOnlyList<string> To, IReadOnlyList<string> Cc, IReadOnlyList<string> Bcc, string Subject, string Text, string Html, string MessageId);
+
+public enum DeliveryOutcome
+{
+    /// <summary>The mail server accepted the message. This is not proof that it reached an inbox.</summary>
+    Accepted,
+    /// <summary>Certainly not sent; trying again later may work.</summary>
+    TemporaryFailure,
+    /// <summary>Certainly not sent; the server refused it.</summary>
+    PermanentFailure,
+    /// <summary>Certainly not sent because of the account or connection settings: every message would fail the same way.</summary>
+    ServiceFailure,
+    /// <summary>The connection was lost after sending began: it may or may not have been accepted. Never resent automatically.</summary>
+    Unknown
+}
+
+public record DeliveryResult(DeliveryOutcome Outcome, string Message);
+
 public interface ISmtpSender
 {
     Task<SmtpResult> TestConnectionAsync(SmtpSettings settings, CancellationToken ct = default);
     Task<SmtpResult> SendAsync(SmtpSettings settings, string recipient, string subject, string body, CancellationToken ct = default);
     /// <summary>One recipient, with a plain-text and an HTML version.</summary>
     Task<SmtpResult> SendHtmlAsync(SmtpSettings settings, string recipient, string subject, string text, string html, CancellationToken ct = default);
+    /// <summary>Hands one queued message to the mail server and says how certain the outcome is.</summary>
+    Task<DeliveryResult> DeliverAsync(SmtpSettings settings, OutboundMessage message, CancellationToken ct = default);
 }

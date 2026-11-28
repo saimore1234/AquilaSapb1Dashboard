@@ -143,13 +143,16 @@ public class EmailConfigurationService
     public static bool IsPublicMailAddress(string? address) =>
         address is not null && address.IndexOf('@') is var at and > 0 && PublicMailDomains.Contains(address[(at + 1)..]);
 
-    private SmtpSettings Session(EmailConfigurationRecord r)
+    private SmtpSettings Session(EmailConfigurationRecord r) => Session(r, _protector);
+
+    /// <summary>Also used by the notification worker, which has no signed-in user.</summary>
+    public static SmtpSettings Session(EmailConfigurationRecord r, ISecretProtector protector)
     {
         string? password = null;
         if (r.UseAuthentication)
         {
             if (r.PasswordProtected is null) throw new ArgumentException("Set the SMTP password first.");
-            try { password = _protector.Unprotect(r.PasswordProtected); }
+            try { password = protector.Unprotect(r.PasswordProtected); }
             catch (CryptographicException) { throw new ArgumentException("The stored password can no longer be decrypted on this server. Enter it again."); }
         }
         return new SmtpSettings(r.SmtpHost, r.SmtpPort, r.Encryption, r.UseAuthentication, r.Username, password, r.SenderEmail, r.SenderName);

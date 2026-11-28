@@ -11,8 +11,12 @@ public class NotificationSettingsDto
     public string? AdministratorEmails { get; set; }
     /// <summary>Required to switch on anything that was off.</summary>
     public bool Confirm { get; set; }
+    /// <summary>Emails per hour, 1 to 100. Not sent: unchanged.</summary>
+    public int? HourlyLimit { get; set; }
 
     // output only
+    public int MaxHourlyLimit { get; set; }
+    public int BodyRetentionDays { get; set; }
     public bool EngineEnabled { get; set; }
     public bool ProductionSendingAvailable { get; set; }
     public string? SenderEmail { get; set; }

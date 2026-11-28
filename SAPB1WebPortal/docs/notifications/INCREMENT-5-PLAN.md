@@ -1,0 +1,73 @@
+# Increment 5 plan: event detection and scheduling
+
+For: the project owner and developers. Status: **proposed, not started**. Builds on increment 4.
+
+## Outcome
+
+The portal notices four things in SAP by reading it, and puts the matching messages in the queue: sales order created, A/R invoice created, invoice due today, invoice overdue. Scheduled rules run at their times. **The delivery gate stays closed**, so messages can be reviewed in the Queue screen but cannot be sent.
+
+## What increment 4 already provides
+
+- Read-only SAP connection for background work, which accepts only listed statements.
+- The enqueue service, duplicate key, recipient safeguards, rendering, queue and worker.
+- Tables for detector positions and scheduled runs (migration 011), and the schedule calculator.
+
+## Decisions needed before starting
+
+| # | Question | Recommendation |
+|---|---|---|
+| 1 | Should events that happen while the engine is off be queued? | **No.** The detector moves its position forward and queues nothing, so switching on never releases a backlog. |
+| 2 | Which SAP login do background reads use? | **A new read-only SQL login**, created by your database administrator with the grants listed in `IMPLEMENTATION-PLAN.md`. This increment adds the setting for its connection string. The code check is a second defence, not a permission. |
+| 3 | May the finished detectors be tried against live SAP, reading only? | **Yes, once**, with sending blocked and the worker off, comparing counts with SAP. Needs your approval at that time. |
+| 4 | How often to look for changes? | Every 5 minutes. |
+| 5 | Overdue reminders: how often, and until when? | Set on each rule (already decided). Suggested default: day 1, 7, 15 and 30 after the due date, then stop. |
+| 6 | How large may one run be? | Stop and report if a run would queue more than 200 messages, so a wrong rule cannot fill the queue. |
+| 7 | May IIS be changed so the application keeps running? | Needed before go-live, not for this increment. |
+
+## Design
+
+- **Position, not triggers.** Each detector stores how far it has read (date, time, document key) per company. The first run records the current position and queues nothing. It re-reads a small overlap each time; the duplicate key absorbs repeats.
+- **Documents.** `ORDR` for orders and `OINV` for invoices, using create date and time. Cancelled documents and cancellation documents are skipped.
+- **Due and overdue.** Open invoices by due date, with the outstanding amount (total less paid) in the document currency. One occurrence per invoice per reminder day.
+- **Context.** Document fields, salesperson, customer address and, where SAP has them, owner and creator addresses, passed to the existing enqueue service.
+- **Scheduler.** One database row claims each occurrence, so two processes cannot run it twice. After downtime only the latest missed occurrence runs.
+- **Failure.** SAP unreachable: the position does not move; the next run tries again.
+- **SAP statements.** Each detector query is added to the list the background connection accepts, with a test against mock tables.
+- **Activation.** An event is marked Implemented only after its detector passes its tests, which then allows rules to be activated.
+
+## Steps
+
+| Step | Content |
+|---|---|
+| 5.1 | Detector framework, position store, engine-off behaviour, per-run limit |
+| 5.2 | Sales order created and A/R invoice created |
+| 5.3 | Invoice due today and invoice overdue, with reminder days |
+| 5.4 | Scheduler for scheduled and recurring rules |
+| 5.5 | Daily sales summary, if the first four are accepted |
+| 5.6 | Live read-only trial, only with your approval |
+
+Any database change goes in a new script, `db/014`, with a rollback, not applied to production by the increment.
+
+## Tests (mock SAP tables and fake mail server)
+
+- First run queues nothing; the next change queues once.
+- The same document read twice, or by two processes, queues once.
+- SAP failure part-way: nothing skipped, nothing doubled.
+- Cancelled documents ignored; amounts and currencies correct.
+- Reminder days: each fires once; a paid invoice stops.
+- Engine off: position moves, nothing queued.
+- Run limit stops a wrong rule.
+- Missed schedules, clock times and time zone.
+- All earlier tests still pass.
+
+## Not included
+
+Approval, payment, inventory and purchasing events (increment 7), rule builder screens (increment 6), opening production sending, IIS changes, deployment.
+
+## Risks
+
+| Risk | Handling |
+|---|---|
+| Load on SAP | Indexed date filters, small batches, configurable interval |
+| A back-dated or imported document is missed | Position by create time, not document date, plus overlap |
+| Wrong amounts in reminders | Compare with SAP reports in the live read-only trial before any go-live |
