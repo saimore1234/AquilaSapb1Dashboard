@@ -30,7 +30,7 @@ import Modal from '../../components/ui/Modal';
 import Pagination from '../../components/Pagination';
 import StatCard from '../../components/StatCard';
 import { compactInr, useChartTheme } from '../../components/sales/salesShared';
-import { amountTone, formatInr, formatLongDate, formatPct } from '../../components/sales/formatters';
+import { amountTone, formatInr, formatInrFull, formatLongDate, formatPct } from '../../components/sales/formatters';
 import { useAuth } from '../../context/AuthContext';
 
 const PAGE_SIZE = 15;
@@ -63,11 +63,11 @@ function PeriodRow({ p }: { p: PeriodPerformance }) {
   return (
     <tr>
       <td className="whitespace-nowrap">{p.label}</td>
-      <td className="num">{formatInr(p.actual)}</td>
-      <td className="num">{p.target === null ? <span className="text-ink-tertiary">Not configured</span> : formatInr(p.target)}</td>
+      <td className="num">{formatInrFull(p.actual)}</td>
+      <td className="num">{p.target === null ? <span className="text-ink-tertiary">Not configured</span> : formatInrFull(p.target)}</td>
       <td className="num">{p.achievementPct === null ? '–' : formatPct(p.achievementPct)}</td>
-      <td className="num">{p.remaining === null ? '–' : formatInr(p.remaining)}</td>
-      <td className="num">{p.variance === null ? '–' : <span className={amountTone(p.variance, { zero: true })}>{formatInr(p.variance)}</span>}</td>
+      <td className="num">{p.remaining === null ? '–' : formatInrFull(p.remaining)}</td>
+      <td className="num">{p.variance === null ? '–' : <span className={amountTone(p.variance, { zero: true })}>{formatInrFull(p.variance)}</span>}</td>
     </tr>
   );
 }
@@ -293,8 +293,8 @@ export default function TargetManagement() {
                   <td className="whitespace-nowrap"><div className="text-ink-primary">{t.salespersonName}</div>{scope === 'Salesperson' && <div className="text-xs text-ink-tertiary">{t.unitName}</div>}</td>
                   <td>{t.periodType}</td>
                   <td className="whitespace-nowrap text-xs">{formatLongDate(t.periodStart.slice(0, 10))} – {formatLongDate(t.periodEnd.slice(0, 10))}</td>
-                  <td className="num">{formatInr(t.targetAmount)}</td>
-                  <td className="num">{formatInr(t.actualSales)}</td>
+                  <td className="num">{formatInrFull(t.targetAmount)}</td>
+                  <td className="num">{formatInrFull(t.actualSales)}</td>
                   <td className="num">{t.status === 'Approved' ? (t.achievementPct === null ? '–' : formatPct(t.achievementPct)) : <span className="text-ink-tertiary" title="Only approved targets count towards achievement">not official</span>}</td>
                   <td><span className={statusClass[t.status]}>{t.status === 'Submitted' ? 'Pending approval' : t.status}</span>{t.status === 'Rejected' && t.reviewRemarks && <div className="text-xs text-ink-tertiary max-w-[14rem] truncate" title={t.reviewRemarks}>{t.reviewRemarks}</div>}</td>
                   <td className="whitespace-nowrap">

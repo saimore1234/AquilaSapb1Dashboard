@@ -39,6 +39,7 @@ public class TokenService : ITokenService
             new(ClaimTypes.Role, user.Role),
             new(AppClaimTypes.CompanyDb, user.CompanyCode),
             new(AppClaimTypes.CompanyName, user.CompanyName),
+            new(AppClaimTypes.SecurityStamp, user.SecurityStamp),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
         };
 

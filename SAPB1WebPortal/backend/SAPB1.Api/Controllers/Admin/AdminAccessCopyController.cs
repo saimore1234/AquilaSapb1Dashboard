@@ -18,6 +18,7 @@ namespace SAPB1.Api.Controllers.Admin;
 [ApiController]
 [Route("api/admin/access-copy")]
 [Authorize]
+[AdminArea]
 public class AdminAccessCopyController : ControllerBase
 {
     private const string AdministratorRole = "Administrator";
@@ -25,9 +26,11 @@ public class AdminAccessCopyController : ControllerBase
     private readonly ISecurityService _security;
     private readonly ICompanyContext _company;
     private readonly IConfiguration _config;
+    private readonly AdminDelegationGuard _guard;
 
-    public AdminAccessCopyController(IAdminService admin, ISecurityService security, ICompanyContext company, IConfiguration config)
+    public AdminAccessCopyController(IAdminService admin, ISecurityService security, ICompanyContext company, IConfiguration config, AdminDelegationGuard guard)
     {
+        _guard = guard;
         _admin = admin; _security = security; _company = company; _config = config;
     }
 
@@ -48,7 +51,7 @@ public class AdminAccessCopyController : ControllerBase
 
     /// <summary>Replaces the target role's permissions with those of the source role.</summary>
     [HttpPost("roles/{targetId:int}/from/{sourceId:int}")]
-    [RequirePermission("Administration.Edit")]
+    [RequirePermission("Administration", "roles", "Edit")]
     public async Task<ActionResult<ApiResponse<object>>> CopyRolePermissions(int targetId, int sourceId, CancellationToken ct)
     {
         if (Guard() is { } denied) return denied;
@@ -63,8 +66,14 @@ public class AdminAccessCopyController : ControllerBase
         var perms = await _admin.GetRolePermissionsAsync(sourceId, ct);
         if (perms is null) return NotFound(ApiResponse<object>.Fail("Role not found."));
 
+        // A salesperson role's administration grants are inert; copying must not make them live elsewhere, or put them on such a role.
+        var (sourceKeys, _) = _guard.StripForSalespersonRole(source.Name, perms.PermissionKeys);
+        var (keys, _) = _guard.StripForSalespersonRole(target.Name, sourceKeys);
+        if ((await _guard.CanManageRoleAsync(target, ct) ?? await _guard.CanGrantAsync(target, keys, perms.PagePermissions, ct)) is { } why)
+            return StatusCode(403, ApiResponse<object>.Fail(why));
+
         bool ok;
-        try { ok = await _admin.UpdateRolePermissionsAsync(targetId, perms.PermissionKeys, perms.PagePermissions, ct); }
+        try { ok = await _admin.UpdateRolePermissionsAsync(targetId, keys, perms.PagePermissions, ct); }
         catch (InvalidOperationException ex) { return StatusCode(503, ApiResponse<object>.Fail(ex.Message)); }
         if (!ok) return BadRequest(ApiResponse<object>.Fail("The permissions could not be copied."));
 
@@ -74,7 +83,7 @@ public class AdminAccessCopyController : ControllerBase
 
     /// <summary>Creates a new role with the same permissions as an existing one.</summary>
     [HttpPost("roles/{sourceId:int}/duplicate")]
-    [RequirePermission("Administration.Create")]
+    [RequirePermission("Administration", "roles", "Create")]
     public async Task<ActionResult<ApiResponse<object>>> DuplicateRole(int sourceId, [FromBody] DuplicateRoleDto dto, CancellationToken ct)
     {
         if (Guard() is { } denied) return denied;
@@ -90,8 +99,15 @@ public class AdminAccessCopyController : ControllerBase
         var perms = await _admin.GetRolePermissionsAsync(sourceId, ct);
         if (perms is null) return NotFound(ApiResponse<object>.Fail("Role not found."));
 
+        if (_guard.CheckRoleName(name, null) is { } problem) return BadRequest(ApiResponse<object>.Fail(problem));
+        // neither a restricted source nor a restricted copy may carry administration rights
+        var (sourceKeys, _) = _guard.StripForSalespersonRole(source.Name, perms.PermissionKeys);
+        var (keys, _) = _guard.StripForSalespersonRole(name, sourceKeys);
+        if (await _guard.CanGrantAsync(new RoleListItemDto { Name = name }, keys, perms.PagePermissions, ct) is { } why)
+            return StatusCode(403, ApiResponse<object>.Fail(why));
+
         var id = await _admin.CreateRoleAsync(new CreateRoleDto { Name = name, Description = dto.Description ?? $"Copy of {source.Name}" }, ct);
-        try { await _admin.UpdateRolePermissionsAsync(id, perms.PermissionKeys, perms.PagePermissions, ct); }
+        try { await _admin.UpdateRolePermissionsAsync(id, keys, perms.PagePermissions, ct); }
         catch (InvalidOperationException ex) { return StatusCode(503, ApiResponse<object>.Fail(ex.Message)); }
 
         await _security.AuditAsync("RoleDuplicated", null, name, $"copy of role '{source.Name}'");
@@ -100,7 +116,7 @@ public class AdminAccessCopyController : ControllerBase
 
     /// <summary>Gives the target user the same role (and, optionally, the same SAP salesperson links) as the source user. Passwords are not copied.</summary>
     [HttpPost("users/{targetId:int}/from/{sourceId:int}")]
-    [RequirePermission("Administration.Edit")]
+    [RequirePermission("Administration", "users", "Edit")]
     public async Task<ActionResult<ApiResponse<object>>> CopyUserAccess(int targetId, int sourceId, [FromBody] CopyUserAccessDto? dto, CancellationToken ct)
     {
         if (Guard() is { } denied) return denied;
@@ -120,6 +136,9 @@ public class AdminAccessCopyController : ControllerBase
         if (!isSuper && role.Name == AdministratorRole) return StatusCode(403, ApiResponse<object>.Fail("Only the portal administrator can give the Administrator role."));
         var me = (User.Identity?.Name ?? "").Trim();
         if (!isSuper && string.Equals(target.Username.Trim(), me, StringComparison.OrdinalIgnoreCase)) return StatusCode(403, ApiResponse<object>.Fail("You cannot change your own access."));
+
+        if ((await _guard.CanManageUserAsync(target, ct) ?? await _guard.CanAssignRoleAsync(role.Id, ct)) is { } why)
+            return StatusCode(403, ApiResponse<object>.Fail(why));
 
         var ok = await _admin.UpdateUserAsync(targetId, new UpdateUserDto { DisplayName = target.DisplayName, IsActive = target.IsActive, RoleId = role.Id }, ct);
         if (!ok) return NotFound(ApiResponse<object>.Fail("User not found."));

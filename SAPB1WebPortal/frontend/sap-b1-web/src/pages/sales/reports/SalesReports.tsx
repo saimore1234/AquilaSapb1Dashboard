@@ -10,6 +10,7 @@ import LedgerSection from "../../../components/sales/LedgerSection";
 import AnalyticsSection from "../../../components/sales/AnalyticsSection";
 import SampleStatusSection from "../../../components/sales/SampleStatusSection";
 import { CustomersSection, UnpaidInvoicesSection, OpenPurchaseOrderLinesSection, OpenSalesOrderLinesSection, PendingDeliveriesSection, SalesAnalysisSection, SalesRegisterSection } from "../../../components/sales/DetailReports";
+import { ItemOpenOrderSummarySection, ItemSalesSummarySection } from "../../../components/sales/ItemSummaryReports";
 import OutstandingLedgerSection from "../../../components/sales/OutstandingLedgerSection";
 import CustomerGroupSalesSection from "../../../components/sales/CustomerGroupSalesSection";
 import LostCustomersSection from "../../../components/sales/LostCustomersSection";
@@ -38,6 +39,8 @@ const reportBodies: Record<string, () => ReactElement> = {
   "sample-status": () => <SampleStatusSection />,
   "open-sales-order-lines": () => <OpenSalesOrderLinesSection />,
   "sales-register": () => <SalesRegisterSection />,
+  "item-open-orders": () => <ItemOpenOrderSummarySection />,
+  "item-sales": () => <ItemSalesSummarySection />,
   "total-outstanding": () => <OutstandingLedgerSection />,
   "open-purchase-order-lines": () => <OpenPurchaseOrderLinesSection />,
   "customers": () => <CustomersSection />,

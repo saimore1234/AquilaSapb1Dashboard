@@ -229,8 +229,9 @@ export default function AdminRolesPage() {
         for (const p of m.pages)
           for (const a of p.actions)
             pagePermissions.push({ moduleKey: m.key, pageKey: p.key, action: a, isGranted: !!pageChecked.get(pgKey(m.key, p.key, a)) });
-      await updateRolePermissions(selectedRoleId, Array.from(moduleChecked), pagePermissions);
-      toast.show({ variant: 'success', title: 'Permissions saved' });
+      const saved = await updateRolePermissions(selectedRoleId, Array.from(moduleChecked), pagePermissions);
+      // the server says when it left administration permissions out of a restricted role
+      toast.show({ variant: 'success', title: 'Permissions saved', description: (saved?.data as { message?: string } | undefined)?.message });
       load();
     } catch (err: any) {
       toast.show({ variant: 'error', title: 'Failed to save', description: err?.response?.data?.message || err.message });

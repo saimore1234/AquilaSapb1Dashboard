@@ -19,4 +19,7 @@ public class AuthenticatedUser
 
     /// <summary>The account still has a temporary password; the token only works for changing it.</summary>
     public bool MustChangePassword { get; set; }
+
+    /// <summary>SessionStamp.Of(password hash) at the moment the token was issued.</summary>
+    public string SecurityStamp { get; set; } = string.Empty;
 }

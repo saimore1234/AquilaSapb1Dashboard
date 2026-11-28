@@ -182,6 +182,12 @@ export const navItems: NavItem[] = [
         label: 'Server Configuration',
         permissionModule: 'ServerConfiguration',
         actions: ['View', 'Create', 'Edit', 'Delete', 'TestConnection']
+      },
+      {
+        to: '/administration/email-configuration',
+        label: 'Email Configuration',
+        permissionModule: 'EmailConfiguration',
+        actions: ['View', 'Edit', 'SendTest', 'ManageMappings']
       }
     ]
   }

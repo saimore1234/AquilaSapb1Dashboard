@@ -1,0 +1,89 @@
+using System.Net.Sockets;
+using System.Text;
+using MailKit;
+using MailKit.Net.Smtp;
+using MailKit.Security;
+using MimeKit;
+using SAPB1.Api.Interfaces;
+
+namespace SAPB1.Api.Services.Email;
+
+/// <summary>
+/// Real SMTP over MailKit. Certificates are always validated, and the protocol logger is never enabled (it would record
+/// credentials). Every failure comes back as a short message with the password removed.
+/// </summary>
+public class SmtpEmailSender : ISmtpSender
+{
+    private const int TimeoutMs = 20_000;
+
+    public Task<SmtpResult> TestConnectionAsync(SmtpSettings s, CancellationToken ct = default) =>
+        RunAsync(s, null, s.UseAuthentication ? "Connected and signed in to the SMTP server." : "Connected to the SMTP server.", ct);
+
+    public Task<SmtpResult> SendAsync(SmtpSettings s, string recipient, string subject, string body, CancellationToken ct = default)
+    {
+        var message = new MimeMessage();
+        message.From.Add(new MailboxAddress(s.SenderName ?? "", s.SenderEmail));
+        message.To.Add(new MailboxAddress("", recipient));
+        message.Subject = subject;
+        message.Body = new TextPart("plain") { Text = body };
+        return RunAsync(s, message, "The SMTP server accepted the message. Check the inbox (and spam folder) to confirm delivery.", ct);
+    }
+
+    private static async Task<SmtpResult> RunAsync(SmtpSettings s, MimeMessage? message, string okMessage, CancellationToken ct)
+    {
+        using var client = new SmtpClient { Timeout = TimeoutMs };
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeoutMs * 2);
+        try
+        {
+            var security = s.Encryption switch
+            {
+                "Ssl" => SecureSocketOptions.SslOnConnect,
+                "StartTls" => SecureSocketOptions.StartTls,   // required: fails rather than falling back to plain text
+                _ => SecureSocketOptions.None
+            };
+            await client.ConnectAsync(s.Host, s.Port, security, limit.Token);
+            if (s.UseAuthentication) await client.AuthenticateAsync(s.Username ?? "", s.Password ?? "", limit.Token);
+            if (message is not null) await client.SendAsync(new SendRequest(message), limit.Token);
+            try { await client.DisconnectAsync(true, limit.Token); } catch (Exception) { /* the work is already done */ }
+            return new SmtpResult(true, okMessage);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            return new SmtpResult(false, Describe(ex, s));
+        }
+    }
+
+    public static string Describe(Exception ex, SmtpSettings s)
+    {
+        var text = ex switch
+        {
+            AuthenticationException => $"Sign-in was refused. Check the username and password; Microsoft 365 and Gmail may need an app password or SMTP AUTH enabled. Server said: {ex.Message}",
+            SslHandshakeException => "A secure connection could not be established. Check the port and encryption mode, and that the server certificate is valid for this host name.",
+            SocketException => $"Could not reach {s.Host}:{s.Port}. Check the host, port and the server firewall.",
+            OperationCanceledException or TimeoutException => $"Timed out talking to {s.Host}:{s.Port}.",
+            NotSupportedException => $"The server does not support this option: {ex.Message}",
+            SmtpCommandException c => $"The server rejected the request ({(int)c.StatusCode}): {c.Message}",
+            SmtpProtocolException or IOException => "The server closed the connection or did not answer as an SMTP server. Check the port and encryption mode.",
+            _ => $"Email failed ({ex.GetType().Name})."
+        };
+        return Scrub(text, s);
+    }
+
+    /// <summary>Removes the password, in plain and in the base64 forms SMTP uses, from anything a server echoed back.</summary>
+    public static string Scrub(string text, SmtpSettings s)
+    {
+        if (!string.IsNullOrEmpty(s.Password))
+        {
+            foreach (var secret in new[]
+            {
+                s.Password,
+                Convert.ToBase64String(Encoding.UTF8.GetBytes(s.Password)),
+                Convert.ToBase64String(Encoding.UTF8.GetBytes($"\0{s.Username}\0{s.Password}"))
+            })
+                text = text.Replace(secret, "***");
+        }
+        text = text.ReplaceLineEndings(" ");
+        return text.Length > 500 ? text[..500] : text;
+    }
+}

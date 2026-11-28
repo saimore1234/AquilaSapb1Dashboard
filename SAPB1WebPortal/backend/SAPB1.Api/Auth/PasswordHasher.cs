@@ -14,7 +14,8 @@ public static class PasswordHasher
 {
     private const int SaltSize = 16;
     private const int HashSize = 32;
-    private const int DefaultIterations = 100_000;
+    // The count is stored with each hash, so older 100,000-round hashes keep working until the password is next set.
+    private const int DefaultIterations = 600_000;
 
     public static string HashPassword(string password)
     {

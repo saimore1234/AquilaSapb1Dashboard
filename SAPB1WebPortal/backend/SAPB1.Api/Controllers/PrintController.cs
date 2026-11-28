@@ -49,10 +49,20 @@ public class PrintController : ControllerBase
         var permission = SapB1PrintService.PermissionFor(documentType)!;
         var access = await RoleAccessResolver.ResolveAsync(HttpContext);
         var parts = permission.Split('.');
-        return access is null || !access.Allows(parts[0], null, parts[1])
+        // a page that is denied for the role is denied for printing its documents too
+        return access is null || !access.Allows(parts[0], null, parts[1]) || (PageOf(documentType) is { } page && !access.PageAllows(parts[0], page, parts[1]))
             ? RoleAccessResolver.Forbidden()
             : null;
     }
+
+    private static string? PageOf(string documentType) => documentType.ToLowerInvariant() switch
+    {
+        "sales-quotation" => "quotations", "sales-order" => "orders", "delivery" => "deliveries", "ar-invoice" => "invoices",
+        "ar-credit-memo" => "credit-memos", "incoming-payment" => "payments",
+        "purchase-request" => "requests", "purchase-quotation" => "quotations", "purchase-order" => "orders", "grpo" => "grpo",
+        "ap-invoice" => "invoices", "ap-credit-memo" => "credit-memos", "outgoing-payment" => "payments", "production-order" => "orders",
+        _ => null
+    };
 
     [HttpGet("{documentType}/{docEntry:int}")]
     public async Task<IActionResult> Print(string documentType, int docEntry, [FromQuery] string? layout, CancellationToken ct)

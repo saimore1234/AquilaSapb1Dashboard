@@ -12,6 +12,8 @@ public interface ISalesDetailReportsService
     Task<OpenSalesOrderReportDto> GetOpenSalesOrderLinesAsync(DetailReportQuery query, CancellationToken ct = default);
     Task<OpenPurchaseOrderReportDto> GetOpenPurchaseOrderLinesAsync(DetailReportQuery query, CancellationToken ct = default);
     Task<SalesRegisterReportDto> GetSalesRegisterAsync(DetailReportQuery query, CancellationToken ct = default);
+    Task<ItemOpenOrderReportDto> GetItemOpenOrdersAsync(DetailReportQuery query, CancellationToken ct = default);
+    Task<ItemSalesReportDto> GetItemSalesAsync(DetailReportQuery query, CancellationToken ct = default);
     Task<CustomerGroupSalesDto> GetCustomerGroupSalesAsync(DetailReportQuery query, CancellationToken ct = default);
     Task<UnpaidInvoiceReportDto> GetUnpaidInvoicesAsync(DetailReportQuery query, CancellationToken ct = default);
     Task<LostCustomerReportDto> GetLostCustomersAsync(LostCustomerQuery query, CancellationToken ct = default);

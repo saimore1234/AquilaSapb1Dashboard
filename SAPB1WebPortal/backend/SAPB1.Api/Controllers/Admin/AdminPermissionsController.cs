@@ -12,6 +12,7 @@ namespace SAPB1.Api.Controllers.Admin;
 [ApiController]
 [Route("api/admin/permissions")]
 [Authorize]
+[AdminArea]
 public class AdminPermissionsController : ControllerBase
 {
     private readonly IAdminService _adminService;
@@ -22,7 +23,7 @@ public class AdminPermissionsController : ControllerBase
     }
 
     [HttpGet]
-    [RequirePermission("Administration.View")]
+    [RequirePermission("Administration", "permissions", "View")]
     public async Task<ActionResult<ApiResponse<List<PermissionDto>>>> GetAll(CancellationToken ct)
     {
         var permissions = await _adminService.GetPermissionsAsync(ct);

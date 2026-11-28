@@ -10,7 +10,7 @@ import { SectionHeading, formatDate } from './salesShared';
 import { dmy, useSalesFilters } from './salesFilters';
 import { useSalesRefresh } from './salesRefresh';
 import { downloadCsv } from './salesUtils';
-import { formatAmount } from './formatters';
+import { formatAmount, formatLakh } from './formatters';
 import { usePermissions } from '../../permissions/usePermissions';
 
 const rupees = { format: (v: number | null | undefined) => formatAmount(v, { zero: true }) };
@@ -105,7 +105,7 @@ export default function OutstandingLedgerSection() {
             <div className="card">
               <p className="text-xs font-semibold uppercase tracking-wide text-ink-tertiary">Total Outstanding · as of {dmy(asOf)}</p>
               {loading || !data ? <Skeleton className="h-10 w-56 mt-2" /> : (
-                <p className="text-3xl font-semibold text-ink-primary tabular-nums mt-1">₹ {rupees.format(data.totalOutstanding)}</p>
+                <p className="text-3xl font-semibold text-ink-primary tabular-nums mt-1">₹ {formatLakh(data.totalOutstanding)}</p>
               )}
               {data && <p className="text-sm text-ink-secondary mt-1">{rupees.format(data.customerCount)} customers with a balance</p>}
               {(customer || branch) && (
@@ -126,7 +126,7 @@ export default function OutstandingLedgerSection() {
                       <button className={`w-full flex justify-between gap-3 py-1 text-sm rounded px-2 hover:bg-surface-tertiary ${branch === String(b.branchCode) ? 'bg-surface-tertiary' : ''}`}
                         onClick={() => b.branchCode !== null && setParam('branch', branch === String(b.branchCode) ? '' : String(b.branchCode))}>
                         <span className="text-ink-primary">{b.branch}</span>
-                        <span className="tabular-nums text-ink-secondary">₹ {rupees.format(b.amount)}</span>
+                        <span className="tabular-nums text-ink-secondary">₹ {formatLakh(b.amount)}</span>
                       </button>
                     </li>
                   ))}
@@ -142,7 +142,7 @@ export default function OutstandingLedgerSection() {
                 {data.ageing.map((b) => (
                   <div key={b.label} className="rounded-lg border border-border px-3 py-2">
                     <div className="text-xs text-ink-tertiary">{b.label} days</div>
-                    <div className="tabular-nums text-sm font-medium text-ink-primary">₹ {rupees.format(b.amount)}</div>
+                    <div className="tabular-nums text-sm font-medium text-ink-primary">₹ {formatLakh(b.amount)}</div>
                   </div>
                 ))}
               </div>
@@ -153,14 +153,14 @@ export default function OutstandingLedgerSection() {
             <div className="card text-sm">
               <h3 className="font-semibold text-ink-primary mb-1">Reconciliation with the earlier portal figure</h3>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-ink-secondary">
-                <div>Journal-based (as of {dmy(asOf)}): <strong className="text-ink-primary tabular-nums">₹ {rupees.format(data.totalOutstanding)}</strong></div>
-                <div>Unpaid invoices (as of today): <strong className="text-ink-primary tabular-nums">₹ {rupees.format(data.unpaidInvoicesToday)}</strong></div>
-                <div>Difference: <strong className="text-ink-primary tabular-nums">₹ {rupees.format(diff)}</strong></div>
+                <div>Journal-based (as of {dmy(asOf)}): <strong className="text-ink-primary tabular-nums">₹ {formatLakh(data.totalOutstanding)}</strong></div>
+                <div>Unpaid invoices (as of today): <strong className="text-ink-primary tabular-nums">₹ {formatLakh(data.unpaidInvoicesToday)}</strong></div>
+                <div>Difference: <strong className="text-ink-primary tabular-nums">₹ {formatLakh(diff)}</strong></div>
               </div>
               {data.noBillToCustomers > 0 && (
                 <p className="text-xs text-ink-secondary mt-2">
-                  <strong className="text-ink-primary">Included here, dropped by the client's own report:</strong> {rupees.format(data.noBillToBalance)} across {rupees.format(data.noBillToCustomers)} customer(s) that have no default bill-to address
-                  (the client's query joins to the address and silently omits them). The client's report would therefore show ₹ {rupees.format(data.totalOutstanding - data.noBillToBalance)}.
+                  <strong className="text-ink-primary">Included here, dropped by the client's own report:</strong> ₹ {formatLakh(data.noBillToBalance)} across {rupees.format(data.noBillToCustomers)} customer(s) that have no default bill-to address
+                  (the client's query joins to the address and silently omits them). The client's report would therefore show ₹ {formatLakh(data.totalOutstanding - data.noBillToBalance)}.
                 </p>
               )}
               <p className="text-xs text-ink-tertiary mt-1">

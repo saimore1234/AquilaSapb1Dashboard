@@ -20,6 +20,7 @@ namespace SAPB1.Api.Controllers.Admin;
 [ApiController]
 [Route("api/admin/server-configurations")]
 [Authorize]
+[AdminArea]
 public class AdminServerConfigurationController : ControllerBase
 {
     private readonly IServerConfigurationService _service;

@@ -42,6 +42,8 @@ export const salesReports: SalesReportEntry[] = [
   { id: 'order-execution', number: 22, name: 'Order Execution', description: 'Days from sales order to invoice, per order and invoice, with pending orders and an ageing summary.', path: `${SALES_REPORTS_PATH}/order-execution`, built: true },
   { id: 'payment-due', number: 23, name: 'Payment Due Register', description: 'Open A/R invoices by SAP due date and payment terms: overdue, due today and due within 7 / 15 / 30 days, with customer-wise and terms-wise due.', path: `${SALES_REPORTS_PATH}/payment-due`, built: true },
   { id: 'kpi-documents', number: 24, name: 'Dashboard KPI documents', description: 'The documents behind a Sales Dashboard card.', path: `${SALES_REPORTS_PATH}/kpi-documents`, built: true, hidden: true },
+  { id: 'item-open-orders', number: 25, name: 'Item-wise Open Order Summary', description: 'Open sales orders added up per item, with open quantity, value and the lines behind each item.', path: `${SALES_REPORTS_PATH}/item-open-orders`, built: true },
+  { id: 'item-sales', number: 26, name: 'Item-wise Sales Summary', description: 'Quantity and net sales per item for the period, with the invoice and credit-memo lines behind each item.', path: `${SALES_REPORTS_PATH}/item-sales`, built: true },
   { id: 'sample-status', number: 8, name: 'Sample Status', description: 'Sample requests and their stage progress.', path: `${SALES_REPORTS_PATH}/sample-status`, built: true }
 ];
 

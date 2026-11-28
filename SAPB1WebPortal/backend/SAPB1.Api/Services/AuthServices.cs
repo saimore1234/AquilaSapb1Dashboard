@@ -95,7 +95,8 @@ public class AuthService : IAuthService
                 Username = username,
                 CompanyCode = company.Code,
                 CompanyName = company.Name,
-                Role = Roles.Admin
+                Role = Roles.Admin,
+                SecurityStamp = SessionStamp.Of(portalPasswordHash)
             };
 
             return (true, adminUser);
@@ -109,6 +110,13 @@ public class AuthService : IAuthService
         if (record is null || !record.IsActive || string.IsNullOrEmpty(record.RoleName))
         {
             _logger.LogWarning("Login failed: bad credentials for company {Code}.", company.Code);
+            return (false, null);
+        }
+
+        // "Admin" is how the portal superuser is recognised; a database role with that name must never produce such a token.
+        if (record.RoleName.Trim().Equals(Roles.Admin, StringComparison.OrdinalIgnoreCase))
+        {
+            _logger.LogError("Login refused: a database user holds the reserved role name {Role}.", Roles.Admin);
             return (false, null);
         }
 
@@ -127,6 +135,7 @@ public class AuthService : IAuthService
             CompanyName = company.Name,
             Role = record.RoleName,
             UserId = record.Id,
+            SecurityStamp = SessionStamp.Of(record.PasswordHash),
             MustChangePassword = await _security.GetMustChangeAsync(record.Id, ct)
         };
 

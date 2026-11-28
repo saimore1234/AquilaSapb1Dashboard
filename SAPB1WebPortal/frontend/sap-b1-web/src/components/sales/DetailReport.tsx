@@ -128,6 +128,7 @@ export default function DetailReport<T, R extends { rows: T[]; totalCount: numbe
       customerGroup: num('customerGroup'),
       productCategory: get('category') || undefined,
       item: get('item') || undefined,
+      itemCode: search.get('itemCode') || undefined,
       docType: get('docType') || undefined,
       search: get('search') || undefined,
       newThisQuarter: get('newOnly') === '1' ? true : undefined,
@@ -159,7 +160,8 @@ export default function DetailReport<T, R extends { rows: T[]; totalCount: numbe
     try {
       const all = await fetcher({ ...query, page: 1, pageSize: 5000 });
       const active = (Object.keys(FILTER_PARAMS) as FilterKey[]).filter((k) => filters.includes(k) && get(k)).map((k) => `${k}=${get(k)}`).join('; ');
-      const pre = [[`Report: ${title}`], [`Period: ${dmy(dateOverride.from)} to ${dmy(dateOverride.to)}`], [`Filters: ${active || 'none'}`], []];
+      const exact = search.get('itemCode') ? `itemCode=${search.get('itemCode')}` : '';
+      const pre = [[`Report: ${title}`], [`Period: ${dmy(dateOverride.from)} to ${dmy(dateOverride.to)}`], [`Filters: ${[active, exact].filter(Boolean).join('; ') || 'none'}`], []];
       const rows: (string | number | null | undefined)[][] = all.rows.map((r) => columns.map((c) => c.csv(r)));
       if (footerCsv) {
         const f = footerCsv(all);
@@ -256,6 +258,11 @@ export default function DetailReport<T, R extends { rows: T[]; totalCount: numbe
         {has('item') && (
           <div className="grow min-w-[10rem]"><label className="block text-xs text-ink-secondary mb-1">Item code, name or Aroma code</label>
             <input className={`${sel} w-full`} placeholder="Item code, name or Aroma code" value={itemText} onChange={(e) => setItemText(e.target.value)} /></div>
+        )}
+        {has('item') && search.get('itemCode') && (
+          <button className={`${sel} inline-flex items-center gap-2`} title="Remove the item filter" onClick={() => setParam('itemCode', '')}>
+            Item {search.get('itemCode')} <span aria-hidden>✕</span>
+          </button>
         )}
         {hasAroma && <AromaToggle />}
         {canExport && (

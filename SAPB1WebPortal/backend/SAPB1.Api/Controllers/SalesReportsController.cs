@@ -97,6 +97,14 @@ public class SalesReportsController : ControllerBase
     public async Task<ActionResult<ApiResponse<SalesRegisterReportDto>>> GetSalesRegister([FromQuery] DetailReportQuery query, CancellationToken ct)
         => CheckDetail<SalesRegisterReportDto>(query) ?? Ok(ApiResponse<SalesRegisterReportDto>.Ok(await _detail.GetSalesRegisterAsync(query, ct)));
 
+    [HttpGet("item-open-orders")]
+    public async Task<ActionResult<ApiResponse<ItemOpenOrderReportDto>>> GetItemOpenOrders([FromQuery] DetailReportQuery query, CancellationToken ct)
+        => CheckDetail<ItemOpenOrderReportDto>(query) ?? Ok(ApiResponse<ItemOpenOrderReportDto>.Ok(await _detail.GetItemOpenOrdersAsync(query, ct)));
+
+    [HttpGet("item-sales")]
+    public async Task<ActionResult<ApiResponse<ItemSalesReportDto>>> GetItemSales([FromQuery] DetailReportQuery query, CancellationToken ct)
+        => CheckDetail<ItemSalesReportDto>(query) ?? Ok(ApiResponse<ItemSalesReportDto>.Ok(await _detail.GetItemSalesAsync(query, ct)));
+
     [HttpGet("customer-group-sales")]
     public async Task<ActionResult<ApiResponse<CustomerGroupSalesDto>>> GetCustomerGroupSales([FromQuery] DetailReportQuery query, CancellationToken ct)
     {

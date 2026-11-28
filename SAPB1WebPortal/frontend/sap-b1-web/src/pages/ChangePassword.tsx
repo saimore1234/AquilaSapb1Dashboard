@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 
 const input = 'w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-ink-primary focus:outline-none focus:ring-2 focus:ring-brand-600';
 
-/** Shown instead of the app while the account still has a temporary password. Same rules as the server: 8+ characters, a letter and a number. */
+/** Shown instead of the app while the account still has a temporary password. The server applies the full rules and explains any refusal. */
 export default function ChangePassword() {
   const { user, changePassword, logout } = useAuth();
   const [current, setCurrent] = useState('');
@@ -17,7 +17,7 @@ export default function ChangePassword() {
     e.preventDefault();
     if (saving) return;
     setError(null);
-    if (next.length < 8 || !/[A-Za-z]/.test(next) || !/\d/.test(next)) { setError('The new password needs at least 8 characters, with a letter and a number.'); return; }
+    if (next.length < 12 || !/[A-Za-z]/.test(next) || !/\d/.test(next)) { setError('The new password needs at least 12 characters, with a letter and a number.'); return; }
     if (next !== confirm) { setError('The two new passwords do not match.'); return; }
     if (next === current) { setError('The new password must be different from the temporary one.'); return; }
     setSaving(true);

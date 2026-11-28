@@ -8,9 +8,9 @@ using SAPB1.Api.Models;
 namespace SAPB1.Api.Services;
 
 /// <summary>
-/// Salesperson scoping. A login is restricted when its ROLE is one of SalesScope:RestrictedRoles (default "Sales") or when it has been linked to
-/// one or more SAP salespersons (dbo.UserSalespersonMap, set in Administration → Users). A restricted login that is not linked to any salesperson sees
-/// no data at all. The portal superuser and the exempt roles (default "Administrator") are never restricted.
+/// Salesperson scoping. Every login is restricted unless it is the portal superuser or its role is listed in SalesScope:ExemptRoles - so a copied,
+/// renamed or new role cannot escape the restriction by its name. A restricted login sees only the SAP salespersons it is linked to
+/// (dbo.UserSalespersonMap, set in Administration → Users); with no link it sees no data at all.
 /// The link is read from the portal database on every request (cached for that request only), so a change applies immediately.
 /// </summary>
 public class SalesScope : ISalesScope
@@ -40,11 +40,7 @@ public class SalesScope : ISalesScope
         if (user.IsInRole(Roles.Admin)) return SalesScopeInfo.Unrestricted; // the portal superuser
 
         var role = user.FindFirstValue(ClaimTypes.Role) ?? "";
-        var exempt = _config.GetSection("SalesScope:ExemptRoles").Get<string[]>() ?? new[] { "Administrator" };
-        if (exempt.Contains(role, StringComparer.OrdinalIgnoreCase)) return SalesScopeInfo.Unrestricted;
-
-        var restrictedRoles = _config.GetSection("SalesScope:RestrictedRoles").Get<string[]>() ?? new[] { "Sales" };
-        var roleRestricted = restrictedRoles.Contains(role, StringComparer.OrdinalIgnoreCase);
+        if (!AdminPolicy.IsDataRestrictedRole(role, _config)) return SalesScopeInfo.Unrestricted;
 
         var codes = Array.Empty<int>();
         var company = user.FindFirstValue(AppClaimTypes.CompanyDb) ?? "";
@@ -63,7 +59,7 @@ public class SalesScope : ISalesScope
             }
         }
 
-        return roleRestricted || codes.Length > 0 ? new SalesScopeInfo(true, codes, roleRestricted) : SalesScopeInfo.Unrestricted;
+        return new SalesScopeInfo(true, codes, RoleRestricted: true);
     }
 }
 

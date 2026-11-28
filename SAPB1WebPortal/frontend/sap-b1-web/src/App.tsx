@@ -100,6 +100,7 @@ const AdminUsers = lazy(() => import('./pages/administration/Users'));
 const AdminRoles = lazy(() => import('./pages/administration/Roles'));
 const AdminPermissions = lazy(() => import('./pages/administration/Permissions'));
 const AdminServerConfiguration = lazy(() => import('./pages/administration/ServerConfiguration'));
+const AdminEmailConfiguration = lazy(() => import('./pages/administration/EmailConfiguration'));
 
 function RouteFallback() {
   return (
@@ -279,6 +280,14 @@ export default function App() {
             element={
               <ProtectedRoute>
                 <AdminServerConfiguration />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="administration/email-configuration"
+            element={
+              <ProtectedRoute>
+                <AdminEmailConfiguration />
               </ProtectedRoute>
             }
           />

@@ -97,6 +97,11 @@ builder.Services.AddScoped<ISalesDetailReportsService, SqlSalesDetailReportsServ
 builder.Services.AddScoped<ISalesPerformanceService, SqlSalesPerformanceService>();
 builder.Services.AddScoped<ISalesScope, SalesScope>();
 builder.Services.AddScoped<ISalesTargetService, SqlSalesTargetService>();
+// Email configuration (Administration). Stage 1 sends only test emails; db/010 is run by hand.
+builder.Services.AddScoped<IEmailStore>(sp => new SAPB1.Api.Services.Email.SqlEmailStore(sp.GetRequiredService<IPortalConnectionFactory>()));
+builder.Services.AddScoped<ISapEmailDirectory, SAPB1.Api.Services.Email.SapEmailDirectory>();
+builder.Services.AddSingleton<ISmtpSender, SAPB1.Api.Services.Email.SmtpEmailSender>();
+builder.Services.AddScoped<SAPB1.Api.Services.Email.EmailConfigurationService>();
 builder.Services.AddScoped<IProductionService, SqlProductionService>();
 builder.Services.AddScoped<IFinanceService, SqlFinanceService>();
 builder.Services.AddScoped<IReportsService, SqlReportsService>();
@@ -160,6 +165,7 @@ builder.Services.AddSingleton<ITokenRevocationStore, TokenRevocationStore>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<ITokenService, TokenService>();
 
+builder.Services.AddScoped<AdminDelegationGuard>();
 builder.Services.AddControllers(options => options.Filters.Add<PageAccessFilter>());
 
 // ---------------------------------------------------------------
@@ -208,15 +214,18 @@ builder.Services.AddAuthentication(options =>
     // ITokenRevocationStore.
     options.Events = new JwtBearerEvents
     {
-        OnTokenValidated = context =>
+        OnTokenValidated = async context =>
         {
             var jti = context.Principal?.FindFirstValue(JwtRegisteredClaimNames.Jti);
             var revocationStore = context.HttpContext.RequestServices.GetRequiredService<ITokenRevocationStore>();
             if (!string.IsNullOrEmpty(jti) && revocationStore.IsRevoked(jti))
             {
                 context.Fail("Token has been revoked.");
+                return;
             }
-            return Task.CompletedTask;
+            // account deleted, disabled, moved to another role, or password set again since this token was issued
+            var reason = await SessionValidator.RejectionReasonAsync(context.Principal!, context.HttpContext.RequestServices, context.HttpContext.RequestAborted);
+            if (reason is not null) context.Fail(reason);
         }
     };
 });
@@ -368,3 +377,5 @@ app.MapGet("/api/health/ready", async (IPortalConnectionFactory portal, ILogger<
 });
 
 app.Run();
+
+public partial class Program { } // visible to the test project

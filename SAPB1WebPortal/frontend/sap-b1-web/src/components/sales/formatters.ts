@@ -23,11 +23,24 @@ export function formatAmount(v: number | null | undefined, opts: { zero?: boolea
   return nf0.format(v);
 }
 
-/** Whole-rupee amount with the ₹ symbol, for headline figures. Negative values keep their minus sign (credit memos). */
+const nfLakh = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Amount in lakhs with 2 decimals and no symbol: 41,67,31,724 → "4,167.32 L". Keeps the minus sign. */
+export function formatLakh(v: number | null | undefined): string {
+  if (!finite(v)) return MISSING;
+  return `${v < 0 ? '-' : ''}${nfLakh.format(Math.abs(v) / 1e5)} L`;
+}
+
+/** Headline figure in lakhs with the ₹ symbol, so large values fit tiles and tooltips: "₹ 4,167.32 L". */
 export function formatInr(v: number | null | undefined): string {
   if (!finite(v)) return MISSING;
-  const r = nf0.format(Math.abs(v));
-  return `${v < 0 ? '-' : ''}₹ ${r}`;
+  return `${v < 0 ? '-' : ''}₹ ${formatLakh(Math.abs(v))}`;
+}
+
+/** Whole-rupee amount with the ₹ symbol, for tables where the exact figure matters (target entry/approval). */
+export function formatInrFull(v: number | null | undefined): string {
+  if (!finite(v)) return MISSING;
+  return `${v < 0 ? '-' : ''}₹ ${nf0.format(Math.abs(v))}`;
 }
 
 export function formatQty(v: number | null | undefined): string {

@@ -27,8 +27,7 @@ public sealed class BlockRestrictedAttribute : Attribute, IAsyncActionFilter
         if (blocked && RoleOnly)
         {
             var role = context.HttpContext.User.FindFirstValue(ClaimTypes.Role) ?? "";
-            var roles = services.GetRequiredService<IConfiguration>().GetSection("SalesScope:RestrictedRoles").Get<string[]>() ?? new[] { "Sales" };
-            blocked = roles.Contains(role, StringComparer.OrdinalIgnoreCase);
+            blocked = AdminPolicy.IsDataRestrictedRole(role, services.GetRequiredService<IConfiguration>());
         }
         if (blocked)
         {

@@ -60,8 +60,7 @@ import type {
   OrderExecutionReport,
   KpiDocumentReport,
   PaymentDueQuery,
-  PaymentDueReport,
-} from '../types';
+  PaymentDueReport, ItemOpenOrderReport, ItemSalesReport } from '../types';
 
 // Every function here talks to the existing GET /api/sales/* endpoints —
 // the company is always resolved server-side from the JWT; nothing here ever
@@ -188,6 +187,12 @@ export const getOpenPurchaseOrderLines = (params: DetailReportQuery) =>
 
 export const getSalesRegister = (params: DetailReportQuery) =>
   unwrap<SalesRegisterReport>(apiClient.get('/sales/reports/sales-register', { params, paramsSerializer: { indexes: null } }), 'Failed to load the sales register.');
+
+export const getItemOpenOrders = (params: DetailReportQuery) =>
+  unwrap<ItemOpenOrderReport>(apiClient.get('/sales/reports/item-open-orders', { params, paramsSerializer: { indexes: null } }), 'Failed to load the item-wise open orders.');
+
+export const getItemSales = (params: DetailReportQuery) =>
+  unwrap<ItemSalesReport>(apiClient.get('/sales/reports/item-sales', { params, paramsSerializer: { indexes: null } }), 'Failed to load the item-wise sales.');
 
 export const getOutstandingLedger = (params: LedgerOutstandingQuery) =>
   unwrap<OutstandingLedger>(apiClient.get('/sales/reports/outstanding-ledger', { params }), 'Failed to load total outstanding.');

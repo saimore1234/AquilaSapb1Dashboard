@@ -144,7 +144,8 @@ public class AuthController : ControllerBase
         if (problem is not null) return BadRequest(ApiResponse<LoginResponseDto>.Fail(problem));
         if (request.NewPassword == request.CurrentPassword) return BadRequest(ApiResponse<LoginResponseDto>.Fail("The new password must be different from the current one."));
 
-        await _security.SetPasswordAsync(userId, PasswordHasher.HashPassword(request.NewPassword!), false, ct);
+        var newHash = PasswordHasher.HashPassword(request.NewPassword!);
+        await _security.SetPasswordAsync(userId, newHash, false, ct); // every other session of this account ends here
         _attempts.RecordSuccess(username);
         await _security.AuditAsync("PasswordChanged", username, username);
 
@@ -158,7 +159,8 @@ public class AuthController : ControllerBase
             CompanyCode = User.FindFirstValue(AppClaimTypes.CompanyDb) ?? "",
             CompanyName = User.FindFirstValue(AppClaimTypes.CompanyName) ?? "",
             Role = record.RoleName ?? "",
-            UserId = userId
+            UserId = userId,
+            SecurityStamp = SessionStamp.Of(newHash)
         };
         var (token, expiresAtUtc) = _tokenService.GenerateToken(fresh);
         return Ok(ApiResponse<LoginResponseDto>.Ok(new LoginResponseDto
@@ -203,7 +205,8 @@ public class AuthController : ControllerBase
         var isAdmin = User.IsInRole(Roles.Admin);
         var role = User.FindFirstValue(ClaimTypes.Role) ?? string.Empty;
 
-        var access = isAdmin ? new RoleAccess(true) : await _adminService.GetRoleAccessAsync(role, ct);
+        // the same effective access the filters enforce, so the menus match what the server allows
+        var access = isAdmin ? new RoleAccess(true) : AdminPolicy.Effective(role, await _adminService.GetRoleAccessAsync(role, ct), _config);
 
         var dto = new CurrentUserDto
         {
@@ -213,7 +216,7 @@ public class AuthController : ControllerBase
             CompanyName = User.FindFirstValue(AppClaimTypes.CompanyName) ?? string.Empty,
             IsSuperUser = access.IsFullAccess,
             MustChangePassword = User.HasClaim(AppClaimTypes.MustChangePassword, "1"),
-            CanCopyAccess = Controllers.Admin.AdminAccessCopyController.IsAllowed(User, _config),
+            CanCopyAccess = Controllers.Admin.AdminAccessCopyController.IsAllowed(User, _config) && (isAdmin || !AdminPolicy.IsDataRestrictedRole(role, _config)),
             Permissions = access.ModuleKeys.ToList(),
             PageRules = access.PageRules.ToDictionary(kv => kv.Key, kv => kv.Value)
         };

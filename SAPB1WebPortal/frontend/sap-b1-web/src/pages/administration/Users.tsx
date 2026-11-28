@@ -256,8 +256,8 @@ function AddUserModal({ roles, onClose, onCreated }: { roles: AdminRole[]; onClo
         </div>
         <div>
           <label className="block text-sm font-medium text-ink-secondary mb-1.5">Password</label>
-          <input className="input-field" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} />
-          <p className="text-xs text-ink-tertiary mt-1">At least 8 characters with a letter and a number. The user must change it at their next sign-in.</p>
+          <input className="input-field" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={12} />
+          <p className="text-xs text-ink-tertiary mt-1">At least 12 characters with a letter and a number; avoid common words and sequences. The user must change it at their next sign-in.</p>
         </div>
         <div>
           <label className="block text-sm font-medium text-ink-secondary mb-1.5">Role</label>
@@ -403,7 +403,7 @@ function ResetPasswordModal({ user, onClose, onDone }: { user: AdminUser; onClos
         {error && <div className="bg-danger-bg text-danger text-sm rounded-lg px-3.5 py-2.5">{error}</div>}
         <div>
           <label className="block text-sm font-medium text-ink-secondary mb-1.5">New Password</label>
-          <input className="input-field" type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required minLength={6} />
+          <input className="input-field" type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required minLength={12} />
         </div>
         <div className="flex gap-2.5 pt-1">
           <button type="button" className="btn-secondary flex-1" onClick={onClose}>

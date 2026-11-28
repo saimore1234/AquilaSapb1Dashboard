@@ -22,6 +22,8 @@ public class DetailReportQuery
     public string? ProductCategory { get; set; }
     /// <summary>Item code or description fragment.</summary>
     public string? Item { get; set; }
+    /// <summary>Exact item code (drill-down from an item-wise summary).</summary>
+    public string? ItemCode { get; set; }
     /// <summary>Sales Register only: all | invoice | creditmemo.</summary>
     public string? DocType { get; set; }
     /// <summary>Customers report: free-text search over code and name.</summary>
@@ -529,4 +531,67 @@ public class OrderExecutionReportDto
     public OrderExecutionSummaryDto Summary { get; set; } = new();
     public int TotalCount { get; set; }
     public List<OrderExecutionRowDto> Rows { get; set; } = new();
+}
+
+// ------------------------------------------------------------------ Item-wise summaries (grouped from the line-level reports)
+public class ItemOpenOrderRowDto
+{
+    public string ItemCode { get; set; } = string.Empty;
+    public string? AromaCode { get; set; }
+    public string? ItemDescription { get; set; }
+    public string? Uom { get; set; }
+    public int Orders { get; set; }
+    public int Customers { get; set; }
+    public int OpenLines { get; set; }
+    public decimal OrderedQuantity { get; set; }
+    public decimal OpenQuantity { get; set; }
+    public decimal LineTotal { get; set; }
+    /// <summary>Value of the part not yet delivered: line total x open qty / ordered qty, excl. tax.</summary>
+    public decimal OpenValue { get; set; }
+    public DateTime OldestOrderDate { get; set; }
+}
+
+public class ItemOpenOrderTotalsDto : OpenOrderTotalsDto
+{
+    public int Items { get; set; }
+    public decimal OpenValue { get; set; }
+}
+
+public class ItemOpenOrderReportDto
+{
+    public DateTime DateFrom { get; set; }
+    public DateTime DateTo { get; set; }
+    public ItemOpenOrderTotalsDto Totals { get; set; } = new();
+    public int TotalCount { get; set; }
+    public List<ItemOpenOrderRowDto> Rows { get; set; } = new();
+}
+
+public class ItemSalesRowDto
+{
+    public string ItemCode { get; set; } = string.Empty;
+    public string? AromaCode { get; set; }
+    public string? ItemDescription { get; set; }
+    public string? Uom { get; set; }
+    public int Documents { get; set; }
+    public int Customers { get; set; }
+    public int Lines { get; set; }
+    public decimal Quantity { get; set; }
+    public decimal NetSales { get; set; }
+    public decimal NetSalesInclTax { get; set; }
+    /// <summary>Net sales excl. tax / net quantity; null when the net quantity is zero.</summary>
+    public decimal? AverageRate { get; set; }
+}
+
+public class ItemSalesTotalsDto : SalesRegisterTotalsDto
+{
+    public int Items { get; set; }
+}
+
+public class ItemSalesReportDto
+{
+    public DateTime DateFrom { get; set; }
+    public DateTime DateTo { get; set; }
+    public ItemSalesTotalsDto Totals { get; set; } = new();
+    public int TotalCount { get; set; }
+    public List<ItemSalesRowDto> Rows { get; set; } = new();
 }

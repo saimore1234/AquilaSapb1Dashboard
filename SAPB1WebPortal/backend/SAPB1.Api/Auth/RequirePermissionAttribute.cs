@@ -96,7 +96,8 @@ public static class RoleAccessResolver
                 if (!string.IsNullOrWhiteSpace(role))
                 {
                     var admin = http.RequestServices.GetRequiredService<IAdminService>();
-                    access = await admin.GetRoleAccessAsync(role, http.RequestAborted);
+                    access = AdminPolicy.Effective(role, await admin.GetRoleAccessAsync(role, http.RequestAborted),
+                        http.RequestServices.GetRequiredService<IConfiguration>());
                 }
             }
         }

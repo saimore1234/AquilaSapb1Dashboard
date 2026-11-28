@@ -1924,6 +1924,8 @@ export interface SaveSalesTargetRequest {
 
 // ---- Detail reports that reproduce the client's own SAP queries ----
 export interface DetailReportQuery {
+  /** Exact item code (drill-down from an item-wise summary). */
+  itemCode?: string;
   dateFrom?: string;
   dateTo?: string;
   warehouse?: string;
@@ -2431,4 +2433,21 @@ export interface PaymentDueReport {
   byTerms: PaymentDueBreakdown[];
   totalCount: number;
   rows: PaymentDueRow[];
+}
+
+export interface ItemOpenOrderRow {
+  itemCode: string; aromaCode: string | null; itemDescription: string | null; uom: string | null;
+  orders: number; customers: number; openLines: number; orderedQuantity: number; openQuantity: number; lineTotal: number; openValue: number; oldestOrderDate: string;
+}
+export interface ItemOpenOrderReport {
+  rows: ItemOpenOrderRow[]; totalCount: number;
+  totals: { items: number; openLines: number; distinctOrders: number; orderedQuantity: number; openQuantity: number; lineTotal: number; openValue: number };
+}
+export interface ItemSalesRow {
+  itemCode: string; aromaCode: string | null; itemDescription: string | null; uom: string | null;
+  documents: number; customers: number; lines: number; quantity: number; netSales: number; netSalesInclTax: number; averageRate: number | null;
+}
+export interface ItemSalesReport {
+  rows: ItemSalesRow[]; totalCount: number;
+  totals: { items: number; lines: number; quantity: number; basicAmount: number; netSales: number; taxAmount: number; netSalesInclTax: number };
 }

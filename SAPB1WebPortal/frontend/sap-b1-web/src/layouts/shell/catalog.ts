@@ -228,6 +228,7 @@ export const shellModules: ShellModule[] = [
           { label: 'Roles', to: '/administration/roles' },
           { label: 'Permissions', to: '/administration/permissions' },
           { label: 'Server Configuration', to: '/administration/server-configuration', requiredPermission: 'ServerConfiguration.View' },
+          { label: 'Email Configuration', to: '/administration/email-configuration', requiredPermission: 'EmailConfiguration.View' },
           { label: 'Audit Log' }
         ]
       }

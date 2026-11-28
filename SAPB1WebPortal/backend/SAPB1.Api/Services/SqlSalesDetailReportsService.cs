@@ -63,6 +63,7 @@ public partial class SqlSalesDetailReportsService : ISalesDetailReportsService
         p.Add("CustGroup", q.CustomerGroup);
         p.Add("Cat", ProductCategories.Canonical(q.ProductCategory));
         p.Add("ItemLike", Like(q.Item));
+        p.Add("ItemCode", Clean(q.ItemCode));
         var locs = q.Locations is { Length: > 0 } ? q.Locations : null;
         p.Add("Locs", locs ?? new[] { int.MinValue }); // never expanded to an empty list; HasLocs gates it
         p.Add("HasLocs", locs is null ? 0 : 1);
@@ -113,6 +114,7 @@ public partial class SqlSalesDetailReportsService : ISalesDetailReportsService
           AND (@Customer IS NULL OR h.CardCode = @Customer)
           AND (@CustGroup IS NULL OR c.GroupCode = @CustGroup)
           AND (@ItemLike IS NULL OR l.ItemCode LIKE @ItemLike OR l.Dscription LIKE @ItemLike OR {aroma} LIKE @ItemLike)
+          AND (@ItemCode IS NULL OR l.ItemCode = @ItemCode)
           AND (@Cat IS NULL OR {ProductCategories.Expr("i")} = @Cat)";
 
     public async Task<OpenSalesOrderReportDto> GetOpenSalesOrderLinesAsync(DetailReportQuery q, CancellationToken ct = default)
@@ -229,6 +231,7 @@ public partial class SqlSalesDetailReportsService : ISalesDetailReportsService
           AND (@CustGroup IS NULL OR x.CustGroupCode = @CustGroup)
           AND (@ItemLike IS NULL OR x.ItemCode LIKE @ItemLike OR x.ItemDescription LIKE @ItemLike OR x.AromaCode LIKE @ItemLike)
           AND (@Cat IS NULL OR x.ProdCat = @Cat)
+          AND (@ItemCode IS NULL OR x.ItemCode = @ItemCode)
           AND (@Sgn IS NULL OR x.Sgn = @Sgn)";
 
     public async Task<SalesRegisterReportDto> GetSalesRegisterAsync(DetailReportQuery q, CancellationToken ct = default)
