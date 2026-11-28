@@ -12,7 +12,7 @@ namespace SAPB1.Api.Auth;
 public static class AdminPolicy
 {
     /// <summary>Permission modules that administer the portal itself.</summary>
-    public static readonly string[] AdminModules = { "Administration", "ServerConfiguration", "EmailConfiguration" };
+    public static readonly string[] AdminModules = { "Administration", "ServerConfiguration", "EmailConfiguration", "Notification" };
 
     public static string[] RestrictedRoles(IConfiguration config) =>
         config.GetSection("SalesScope:RestrictedRoles").Get<string[]>() ?? new[] { "Sales" };
