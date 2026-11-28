@@ -80,6 +80,16 @@ Each ends buildable, tested and reviewable. None is deployed without approval.
 
 First events to implement: sales order created, A/R invoice created, invoice due today, invoice overdue (these cover the original requirement).
 
+### Progress
+
+| Increment | State |
+|---|---|
+| 1 | Complete, committed |
+| 2 | Complete: rules, templates, recipients and schedules stored; validation, lifecycle, version check, audit trail, permissions, template preview. Not committed |
+| 3 to 8 | Not started |
+
+Until increment 3 builds the safeguards, a rule with a customer, supplier or typed address cannot be activated. Until a detector exists, no catalogued event can be activated at all.
+
 ## 7. Needed from the owner (before increment 3 to 5)
 
 1. Salesperson → manager list (to be entered in the portal).
