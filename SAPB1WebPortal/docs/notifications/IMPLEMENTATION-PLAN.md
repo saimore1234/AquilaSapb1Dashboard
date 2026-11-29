@@ -60,13 +60,15 @@ Differences from the suggested list: conditions are stored as one validated tree
 
 `db/013_NotificationDelivery.sql` (increment 4, after 012) adds the queue's delivery columns, the `NotificationSendAttempt` ledger (history of attempts and the hourly limit), the hourly limit (1 to 100) and queue pause settings, and two indexes. It has its own rollback script.
 
+`db/014_NotificationDetection.sql` (Phase 5A, after 013) adds the engine activation time (and switches the engine off), message expiry and cancel reason, `NotificationDetectorState` and `NotificationDetectionLedger`. It has its own rollback script.
+
 ## 4. Permissions
 
 The portal's keys have two parts, so the suggested names map as follows. Module `Notification`: `View`, `Create`, `Edit`, `Activate` (also disable), `Delete`, `Test`, `QueueView`, `QueueRetry`, `HistoryView`, `LogsView`, `SettingsManage`, `ExternalEnable`. Granted to Administrator only. `Notification` is an administration module: data-restricted roles cannot hold it. A salesperson's view of their own notifications is a later, separate feature.
 
 ## 5. API (under `api/admin/notifications`)
 
-`events`, `events/{id}/fields`, `rules` (list, create, edit, activate, disable, delete), `rules/validate-conditions`, `templates` (list, create, edit, preview), `preview` (recipients and message), `test-send`, `sample-options`, `settings`, `managers` (and `managers/audit`), `user-emails`, `logs`, `queue` (list, detail, retry, cancel, resolve), `history` (list, detail). There is no endpoint that queues or sends a message. A later increment adds `dashboard`.
+`events`, `events/{id}/fields`, `rules` (list, create, edit, activate, disable, delete), `rules/validate-conditions`, `templates` (list, create, edit, preview), `preview` (recipients and message), `test-send`, `sample-options`, `settings`, `managers` (and `managers/audit`), `user-emails`, `logs`, `queue` (list, detail, retry, cancel, resolve), `history` (list, detail), `detection` (read-only status, `QueueView`). There is no endpoint that queues or sends a message. A later increment adds `dashboard`.
 
 ## 6. Increments
 
@@ -93,9 +95,10 @@ First events to implement: sales order created, A/R invoice created, invoice due
 | 2 | Complete, committed |
 | 3 | Complete and tested with mock data: recipient resolver, manager mapping, portal user emails, safeguards, preview, test send, and their screens under Administration → Email Notifications. Committed |
 | 4 | Complete and tested with mock data and a fake mail server: queue, sender, retry, locking, hourly limit, unknown-outcome review, retention, background read-only SAP lookups, Queue, History and Delivery Logs screens. Not committed |
-| 5 to 8 | Not started. See `INCREMENT-5-PLAN.md` |
+| 5A | Complete and tested with mock data: engine switch enforcement, expiry, delivery-check framework, event registry, detection runner, positions, ledger, leases, separate SAP read connection, Detection screen. Not committed. No SAP event is detected |
+| 5B to 8 | Not started. See `INCREMENT-5-PLAN.md` |
 
-Migrations 011, 012 and 013 have not been applied to the live database, and the engine is not deployed. No detector exists yet, so no catalogued event can be activated.
+Migrations 011 to 014 have not been applied to the live database, and the engine is not deployed. No detector exists yet, so no catalogued event can be activated.
 
 ### How increment 3 decides who receives
 
@@ -116,6 +119,15 @@ Migrations 011, 012 and 013 have not been applied to the live database, and the 
 - At most 100 emails in any 60 minutes, queued and test together, across companies, processes and restarts.
 - Message bodies are removed after 90 days; the record of what was sent to whom stays.
 
+### The engine switch, expiry and detection (Phase 5A)
+
+- The switch is turned only by SQL, and both columns together (the database refuses otherwise):
+  `UPDATE dbo.NotificationSetting SET EngineEnabled = 1, EngineActivatedAtUtc = SYSUTCDATETIME() WHERE CompanyCode = N'...'` and, off, `SET EngineEnabled = 0, EngineActivatedAtUtc = NULL`.
+- With the engine off nothing can be inserted into the queue. A message or detector position from an earlier "on" period is never used again.
+- An event message expires 24 hours after queueing; a scheduled reminder at the end of its business day in the rule's time zone. Expired messages are cancelled, audited and never sent.
+- An event is queued and sent only if a detector registers it. If it declares a delivery check that is missing or cannot answer, the message is held until it expires. The application registers **no** detector and no check yet.
+- Background SAP reads use only `Notifications:SapReadConnectionStrings:{Code}`, which must be a separate SQL login on the company's database. No fallback.
+
 ### Settings in server configuration
 
 | Key | Default | Meaning |
@@ -124,6 +136,15 @@ Migrations 011, 012 and 013 have not been applied to the live database, and the 
 | `Notifications:Worker:PollSeconds` | 30 | How often it looks (5 to 3600) |
 | `Notifications:Retention:Enabled` | true | Clean up every 12 hours |
 | `Notifications:PortalLink` | empty | The `{{PortalLink}}` value in messages |
+| `Notifications:Detector:Enabled` | false | Run the detection loop |
+| `Notifications:Detector:PollSeconds` | 300 | Interval per rule (30 to 3600) |
+| `Notifications:Detector:CatchUpHours` | 24 | Longest gap that is caught up (1 to 24) |
+| `Notifications:Detector:Overlap` | 100 | Numbers re-read for late commits (0 to 1000) |
+| `Notifications:Detector:RunLimit` | 200 | Messages per rule per run before it halts (1 to 200) |
+| `Notifications:Detector:PageSize` | 200 | Items per read (1 to 200) |
+| `Notifications:SapReadConnectionStrings:{Code}` | none | Read-only SAP login, from secrets or environment |
+
+A detector value that cannot be read or is out of range keeps detection off.
 
 Production sending is blocked in code: the application registers `ClosedDeliveryGate`, which allows no mail server, local ones included (a local relay can forward to the internet). No setting, screen, configuration value or SQL change opens it; that needs another implementation in a later release. Only the automated tests use their own gate, for the in-process fake server.
 
@@ -153,7 +174,9 @@ The application has no setting yet for a separate background connection string (
 - The test recipient list refuses SAP customers, suppliers and inactive salespersons, but does not require a company domain.
 - The Email Configuration screen's existing audit entry for its test email records the address in full.
 - Editing or disabling a rule cancels its waiting messages when the worker reaches them.
-- A queued message waits, up to 90 days, while the engine is off. Review the queue before switching the engine on.
+- A queued message expires within 24 hours; switching the engine off and on cancels what was waiting.
+- Scripts 011 to 014 have run only on temporary tables, which do not enforce foreign keys. Run them first on a copy of the portal database.
+- With the new application and without script 014, delivery, queue screens, detection status and rule deletion do not work.
 
 ## 7. Decisions and what is still needed
 

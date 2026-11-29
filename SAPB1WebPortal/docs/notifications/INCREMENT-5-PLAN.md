@@ -1,6 +1,24 @@
 # Increment 5 plan: event detection and scheduling
 
-For: the project owner and developers. Status: **proposed, not started**. Builds on increment 4.
+For: the project owner and developers. Status: **Phase 5A built and tested with mock data, not committed. 5B to 5F not started.** Builds on increment 4.
+
+## Detailed analysis
+
+The analysis that followed this short plan is in [INCREMENT-5-TECHNICAL-DESIGN.md](INCREMENT-5-TECHNICAL-DESIGN.md), [INCREMENT-5-DBA-READONLY-ACCESS.md](INCREMENT-5-DBA-READONLY-ACCESS.md) and [INCREMENT-5-TEST-PLAN.md](INCREMENT-5-TEST-PLAN.md). **Where they differ from this page, they apply**: in particular the scope (payments and status changes), the phases (5A to 5F), how positions and duplicates work, and the decisions needed.
+
+## Approved decisions (Phase 5A approval)
+
+Sequence 5A to 5F. Dedicated read-only SAP login before any live trial. Reminders eventually grouped into one summary per salesperson. Catch-up at most 24 hours. Event messages expire after 24 hours, reminders at the end of their business day. With the engine off nothing is queued and detection restarts from the present. No live SAP access and no live email in 5A.
+
+A minimal rule screen was **not** built in 5A: no SAP event can be activated yet, so nothing needs it to work. Proposed for 5B, when the first event becomes available.
+
+## Phase 5B prerequisites
+
+1. Confirm in a test company: document numbers only increase (U1), how cancellation is marked (U2), which actions change the update date (U3), drafts awaiting approval (U8).
+2. The database administrator creates the read-only login (needed before any live trial; 5B itself can be built on mock data).
+3. Add each detector query to the read-only statement list, with tests on mock tables.
+4. Decide whether to include a minimal rule screen.
+5. Delivery stays closed.
 
 ## Outcome
 

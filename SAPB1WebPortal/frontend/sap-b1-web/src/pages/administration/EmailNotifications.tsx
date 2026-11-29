@@ -5,6 +5,7 @@ import SafeguardsTab from '../../components/admin/notifications/SafeguardsTab';
 import PreviewTestTab from '../../components/admin/notifications/PreviewTestTab';
 import QueueTab from '../../components/admin/notifications/QueueTab';
 import DeliveryLogsTab from '../../components/admin/notifications/DeliveryLogsTab';
+import DetectionTab from '../../components/admin/notifications/DetectionTab';
 import { useAuth } from '../../context/AuthContext';
 
 export default function EmailNotificationsPage() {
@@ -18,7 +19,10 @@ export default function EmailNotificationsPage() {
       { key: 'safeguards', label: 'Safeguard Settings', content: <SafeguardsTab /> }
     ] : []),
     ...(can('Test') ? [{ key: 'preview', label: 'Preview & Test', content: <PreviewTestTab /> }] : []),
-    ...(can('QueueView') ? [{ key: 'queue', label: 'Queue', content: <QueueTab key="queue" view="queue" /> }] : []),
+    ...(can('QueueView') ? [
+      { key: 'queue', label: 'Queue', content: <QueueTab key="queue" view="queue" /> },
+      { key: 'detection', label: 'Detection', content: <DetectionTab /> }
+    ] : []),
     ...(can('HistoryView') ? [{ key: 'history', label: 'History', content: <QueueTab key="history" view="history" /> }] : []),
     ...(can('LogsView') ? [{ key: 'logs', label: 'Delivery Logs', content: <DeliveryLogsTab /> }] : [])
   ];

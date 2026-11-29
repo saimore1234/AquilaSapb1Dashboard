@@ -1,4 +1,5 @@
 using SAPB1.Api.Interfaces;
+using SAPB1.Api.Services.Notifications.Detection;
 
 namespace SAPB1.Api.Services.Notifications;
 
@@ -49,7 +50,13 @@ public class NotificationWorker : BackgroundService
                 }
                 foreach (var company in companies)
                 {
-                    if (cleanNow) await Safely(company.Code, "clean-up", s => s.GetRequiredService<QueueStore>().CleanupAsync(company.Code, stoppingToken), stoppingToken);
+                    await Safely(company.Code, "expiry", s => s.GetRequiredService<QueueStore>().ExpireAsync(company.Code, stoppingToken), stoppingToken);
+                    if (cleanNow) await Safely(company.Code, "clean-up", async s =>
+                    {
+                        await s.GetRequiredService<QueueStore>().CleanupAsync(company.Code, stoppingToken);
+                        await s.GetRequiredService<DetectionStore>().CleanupLedgerAsync(company.Code, NotificationDelivery.BodyRetentionDays,
+                            DetectionOptions.From(_config).Overlap, stoppingToken);
+                    }, stoppingToken);
                     if (sending) await Safely(company.Code, "delivery", s => s.GetRequiredService<DeliveryProcessor>().RunAsync(company.Code, _id, stoppingToken), stoppingToken);
                 }
             }

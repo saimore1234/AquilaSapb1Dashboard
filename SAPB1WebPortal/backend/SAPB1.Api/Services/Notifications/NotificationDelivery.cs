@@ -29,6 +29,23 @@ public static class NotificationDelivery
 
     public const int BodyRetentionDays = 90;
 
+    /// <summary>An event message not sent within this time is cancelled. A scheduled reminder ends with its business day instead.</summary>
+    public const int NormalExpiryHours = 24;
+
+    public const string DefaultTimeZone = "India Standard Time";
+
+    /// <summary>Midnight at the end of that business day in that time zone, as UTC.</summary>
+    public static DateTime BusinessDayEndUtc(DateOnly day, string? timeZoneId)
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(string.IsNullOrWhiteSpace(timeZoneId) ? DefaultTimeZone : timeZoneId);
+        var local = day.AddDays(1).ToDateTime(TimeOnly.MinValue);
+        while (zone.IsInvalidTime(local)) local = local.AddMinutes(30); // a clock change at midnight
+        return TimeZoneInfo.ConvertTimeToUtc(local, zone);
+    }
+
+    public static DateOnly BusinessDate(DateTime utc, string? timeZoneId) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(
+        DateTime.SpecifyKind(utc, DateTimeKind.Utc), TimeZoneInfo.FindSystemTimeZoneById(string.IsNullOrWhiteSpace(timeZoneId) ? DefaultTimeZone : timeZoneId)));
+
     /// <summary>How long a worker holds a message. Far longer than one SMTP session, which is limited to 40 seconds.</summary>
     public const int LeaseSeconds = 300;
 

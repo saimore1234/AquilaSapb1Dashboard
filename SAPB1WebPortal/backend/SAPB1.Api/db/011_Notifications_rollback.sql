@@ -5,7 +5,9 @@ SET NOCOUNT ON;
 SET XACT_ABORT ON;
 BEGIN TRANSACTION;
 
--- tables added by 012 and 013, in case their own rollbacks were not run first
+-- tables added by 012 to 014, in case their own rollbacks were not run first
+DROP TABLE IF EXISTS dbo.NotificationDetectionLedger;
+DROP TABLE IF EXISTS dbo.NotificationDetectorState;
 DROP TABLE IF EXISTS dbo.NotificationSendAttempt;
 DROP TABLE IF EXISTS dbo.NotificationUserEmail;
 DROP TABLE IF EXISTS dbo.NotificationManager;

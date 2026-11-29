@@ -179,7 +179,11 @@ export default function QueueTab({ view }: { view: QueueView }) {
                     {(m.cc || m.bcc) && <div className="text-xs text-ink-tertiary">{m.cc ? 'with Cc' : ''}{m.cc && m.bcc ? ' and ' : ''}{m.bcc ? (m.cc ? 'Bcc' : 'with Bcc') : ''}</div>}
                   </td>
                   <td className="px-3 py-2.5"><StatusBadge status={m.status} /><div className="text-xs text-ink-tertiary mt-1">{m.attempts} attempt(s)</div></td>
-                  <td className="px-3 py-2.5 whitespace-nowrap">{formatWhen(view === 'queue' ? m.nextAttemptAtUtc : m.sentAtUtc)}</td>
+                  <td className="px-3 py-2.5 whitespace-nowrap">
+                    {formatWhen(view === 'queue' ? m.nextAttemptAtUtc : m.sentAtUtc)}
+                    {view === 'queue' && m.nextAttemptAtUtc && <div className="text-xs text-ink-tertiary">Expires {formatWhen(m.expiresAtUtc)}</div>}
+                    {m.cancelReason === 'Expired' && <div className="text-xs text-ink-tertiary">Expired</div>}
+                  </td>
                   <td className="px-3 py-2.5 text-ink-secondary min-w-[14rem] break-words">{m.failureReason ?? ''}</td>
                   <td className="px-3 py-2">{actions(m)}</td>
                 </tr>

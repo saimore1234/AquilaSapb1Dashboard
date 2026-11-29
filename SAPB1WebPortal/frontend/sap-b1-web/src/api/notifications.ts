@@ -117,6 +117,8 @@ export interface QueueRow {
   createdAtUtc: string;
   nextAttemptAtUtc: string | null;
   sentAtUtc: string | null;
+  expiresAtUtc: string | null;
+  cancelReason: string | null;
   canRetry: boolean;
   canCancel: boolean;
   canResolve: boolean;
@@ -166,3 +168,37 @@ export const resolveMessage = (id: number, body: { resolution: string; note: str
   call<{ id: number }>(apiClient.post(`${ROOT}/queue/${id}/resolve`, body), 'Could not record it.');
 export const getLogs = (filter: LogFilter & { skip: number; take: number }) =>
   call<LogEntry[]>(apiClient.get(`${ROOT}/logs`, { params: filled(filter) }), 'Failed to load the logs.');
+
+// ---- detection status (read only) ---------------------------------------------------------------
+
+export interface DetectorRow {
+  ruleId: number;
+  ruleName: string | null;
+  ruleActive: boolean;
+  eventId: string;
+  detector: string;
+  status: string;
+  note: string | null;
+  lastRunAtUtc: string | null;
+  lastSuccessAtUtc: string | null;
+  nextRunAtUtc: string | null;
+  consecutiveFailures: number;
+  queuedTotal: number;
+}
+export interface DetectionStatus {
+  engineEnabled: boolean;
+  engineActivatedAtUtc: string | null;
+  detectionEnabled: boolean;
+  configurationErrors: string[];
+  pollSeconds: number;
+  catchUpHours: number;
+  readConnectionConfigured: boolean;
+  deliveryAvailable: boolean;
+  registeredEvents: { eventId: string }[];
+  detectors: DetectorRow[];
+  queue: Record<string, number>;
+  expiredLast7Days: number;
+  oldestWaitingUtc: string | null;
+}
+
+export const getDetectionStatus = () => call<DetectionStatus>(apiClient.get(`${ROOT}/detection`), 'Failed to load the detection status.');

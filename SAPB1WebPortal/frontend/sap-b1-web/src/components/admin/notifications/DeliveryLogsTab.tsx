@@ -5,7 +5,7 @@ import { getLogs, type LogEntry, type LogFilter } from '../../../api/notificatio
 import { formatWhen } from './format';
 
 const PAGE_SIZE = 20;
-const STAGES = ['Queue', 'Check', 'Send', 'Recovery', 'Manual', 'Retention', 'Resolve', 'TestSend'];
+const STAGES = ['Detect', 'Queue', 'Check', 'Send', 'Expiry', 'Recovery', 'Manual', 'Retention', 'Resolve', 'TestSend'];
 const LEVEL: Record<string, string> = { Info: 'badge-neutral', Warning: 'badge-warning', Error: 'badge-danger' };
 const EMPTY: LogFilter = { level: '', stage: '', queueId: '', from: '', to: '', search: '' };
 

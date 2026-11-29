@@ -41,6 +41,16 @@ public sealed class QueueRecord
     public string? ResolvedBy { get; set; }
     public DateTime? ResolvedAtUtc { get; set; }
     public string? ResolutionNote { get; set; }
+    public DateTime? ExpiresAtUtc { get; set; }
+    public string? CancelReason { get; set; }
+}
+
+public enum InsertOutcome { Inserted, Duplicate, Refused }
+
+public sealed class QueueSummaryRecord
+{
+    public string Status { get; set; } = "";
+    public int Total { get; set; }
 }
 
 public sealed class AttemptRecord
@@ -66,9 +76,11 @@ public sealed class DeliverySettings
     public DateTime? PausedUntilUtc { get; set; }
     public string? PauseReason { get; set; }
     public bool Paused { get; set; }
+    /// <summary>Identifies the current "engine on" period; null while the engine is off.</summary>
+    public string? EngineEpoch { get; set; }
 }
 
-public enum ReserveStatus { Reserved, LimitReached, LeaseLost }
+public enum ReserveStatus { Reserved, LimitReached, LeaseLost, NotAllowed }
 
 public sealed record Reservation(ReserveStatus Status, long AttemptId = 0, int WaitMinutes = 0);
 
@@ -118,6 +130,7 @@ public class QueueStore
     public Task<DeliverySettings> GetSettingsAsync(string company, CancellationToken ct = default) => RunAsync(async db =>
         await db.QuerySingleOrDefaultAsync<DeliverySettings>(new CommandDefinition($@"
             SELECT EngineEnabled, HourlyLimit, MaxAttempts, RetryMinutes, BatchSize, MaxRecipientsPerRun, LogRetentionDays, PausedUntilUtc, PauseReason,
+                   CONVERT(varchar(33), EngineActivatedAtUtc, 126) AS EngineEpoch,
                    CAST(CASE WHEN PausedUntilUtc > SYSUTCDATETIME() THEN 1 ELSE 0 END AS BIT) AS Paused
             FROM {_p}Setting WHERE CompanyCode = @company", new { company }, cancellationToken: ct)) ?? new DeliverySettings(), ct);
 
@@ -128,25 +141,82 @@ public class QueueStore
 
     // ---- queueing -------------------------------------------------------------------------------
 
-    /// <summary>The unique key makes a second copy impossible, even when two callers try at the same moment.</summary>
-    public Task<(bool Inserted, long Id, string? RecipientSetHash)> InsertAsync(QueueRecord q, CancellationToken ct = default) => RunAsync(async db =>
+    /// <summary>
+    /// The only way into the queue, and the engine switch is part of the statement itself: with the engine off, or switched since
+    /// <paramref name="requiredEpoch"/>, or with an expiry already past, nothing is inserted. The unique key makes a second copy
+    /// impossible, even when two callers try at the same moment. Without <see cref="QueueRecord.ExpiresAtUtc"/> it expires in 24 hours.
+    /// </summary>
+    public Task<(InsertOutcome Outcome, long Id, string? RecipientSetHash)> InsertAsync(QueueRecord q, string? requiredEpoch = null, CancellationToken ct = default) =>
+        RunAsync(async db =>
+        {
+            var args = new DynamicParameters(q);
+            args.Add("RequiredEpoch", requiredEpoch);
+            args.Add("ExpiryHours", NotificationDelivery.NormalExpiryHours);
+            try
+            {
+                var id = await db.ExecuteScalarAsync<long?>(new CommandDefinition($@"
+                    INSERT INTO {_p}Queue (CompanyCode, RuleId, EventId, EventReference, DocumentNumber, ToAddresses, CcAddresses, BccAddresses, Subject, BodyHtml, BodyText,
+                        IdempotencyKey, SalespersonCode, ContextJson, RecipientDetailJson, RecipientSetHash, MessageId, ExpiresAtUtc, EngineActivatedAtUtc)
+                    OUTPUT INSERTED.Id
+                    SELECT @CompanyCode, @RuleId, @EventId, @EventReference, @DocumentNumber, @ToAddresses, @CcAddresses, @BccAddresses, @Subject, @BodyHtml, @BodyText,
+                        @IdempotencyKey, @SalespersonCode, @ContextJson, @RecipientDetailJson, @RecipientSetHash, @MessageId,
+                        ISNULL(@ExpiresAtUtc, DATEADD(hour, @ExpiryHours, SYSUTCDATETIME())), s.EngineActivatedAtUtc
+                    FROM {_p}Setting s
+                    WHERE s.CompanyCode = @CompanyCode AND s.EngineEnabled = 1 AND s.EngineActivatedAtUtc IS NOT NULL
+                      AND (@RequiredEpoch IS NULL OR CONVERT(varchar(33), s.EngineActivatedAtUtc, 126) = @RequiredEpoch)
+                      AND (@ExpiresAtUtc IS NULL OR @ExpiresAtUtc > SYSUTCDATETIME())", args, cancellationToken: ct));
+                return id is { } inserted ? (InsertOutcome.Inserted, inserted, q.RecipientSetHash) : (InsertOutcome.Refused, 0L, (string?)null);
+            }
+            catch (SqlException ex) when (ex.Number is 2601 or 2627)
+            {
+                var existing = await db.QuerySingleAsync<(long Id, string? Hash)>(new CommandDefinition(
+                    $"SELECT Id, RecipientSetHash FROM {_p}Queue WHERE IdempotencyKey = @IdempotencyKey", new { q.IdempotencyKey }, cancellationToken: ct));
+                return (InsertOutcome.Duplicate, existing.Id, existing.Hash);
+            }
+        }, ct);
+
+    // ---- expiry ---------------------------------------------------------------------------------
+
+    /// <summary>A message may be claimed or sent only while it is unexpired and the engine is in the period it was queued in.</summary>
+    private string Sendable(string q) => $@"{q}.ExpiresAtUtc > SYSUTCDATETIME() AND EXISTS (
+        SELECT 1 FROM {_p}Setting s WHERE s.CompanyCode = {q}.CompanyCode AND s.EngineEnabled = 1 AND s.EngineActivatedAtUtc = {q}.EngineActivatedAtUtc)";
+
+    /// <summary>
+    /// Cancels waiting messages that may never be sent: expired, or queued before the engine was last switched on. Runs whether or not
+    /// anything is being sent. Each cancellation is audited and logged.
+    /// </summary>
+    public Task<int> ExpireAsync(string company, CancellationToken ct = default) => InTransactionAsync(async (db, tx) =>
     {
-        try
+        var cancelled = (await db.QueryAsync<(long Id, int? RuleId, string Reason)>($@"
+            UPDATE TOP (500) q SET Status = 'Cancelled', LockedBy = NULL, LockedUntilUtc = NULL, FinishedAtUtc = SYSUTCDATETIME(),
+                CancelReason = CASE WHEN q.ExpiresAtUtc IS NULL OR q.ExpiresAtUtc <= SYSUTCDATETIME() THEN 'Expired' ELSE 'EngineRestarted' END,
+                LastError = CASE WHEN q.ExpiresAtUtc IS NULL OR q.ExpiresAtUtc <= SYSUTCDATETIME() THEN 'Cancelled: it expired before it could be sent.'
+                                 ELSE 'Cancelled: it was queued before the engine was last switched on.' END
+            OUTPUT INSERTED.Id, INSERTED.RuleId, INSERTED.CancelReason
+            FROM {_p}Queue q
+            WHERE q.CompanyCode = @company AND q.Status IN ('Pending', 'RetryPending')
+              AND (q.ExpiresAtUtc IS NULL OR q.ExpiresAtUtc <= SYSUTCDATETIME()
+                   OR EXISTS (SELECT 1 FROM {_p}Setting s WHERE s.CompanyCode = q.CompanyCode AND s.EngineEnabled = 1
+                              AND (q.EngineActivatedAtUtc IS NULL OR q.EngineActivatedAtUtc <> s.EngineActivatedAtUtc)))", new { company }, tx)).ToList();
+        foreach (var row in cancelled)
         {
-            var id = await db.ExecuteScalarAsync<long>(new CommandDefinition($@"
-                INSERT INTO {_p}Queue (CompanyCode, RuleId, EventId, EventReference, DocumentNumber, ToAddresses, CcAddresses, BccAddresses, Subject, BodyHtml, BodyText,
-                    IdempotencyKey, SalespersonCode, ContextJson, RecipientDetailJson, RecipientSetHash, MessageId)
-                OUTPUT INSERTED.Id
-                VALUES (@CompanyCode, @RuleId, @EventId, @EventReference, @DocumentNumber, @ToAddresses, @CcAddresses, @BccAddresses, @Subject, @BodyHtml, @BodyText,
-                    @IdempotencyKey, @SalespersonCode, @ContextJson, @RecipientDetailJson, @RecipientSetHash, @MessageId)", q, cancellationToken: ct));
-            return (true, id, q.RecipientSetHash);
+            var args = new { company, row.Id, row.RuleId, row.Reason, key = row.Id.ToString(CultureInfo.InvariantCulture) };
+            await db.ExecuteAsync($"INSERT INTO {_p}Audit (CompanyCode, Username, Action, Entity, EntityId, Detail) VALUES (@company, 'system', @Reason, 'Queue', @key, NULL)", args, tx);
+            await db.ExecuteAsync($@"INSERT INTO {_p}Log (CompanyCode, Level, Stage, RuleId, QueueId, Message) VALUES (@company, 'Warning', 'Expiry', @RuleId, @Id,
+                CASE WHEN @Reason = 'Expired' THEN 'Cancelled: expired before it could be sent.' ELSE 'Cancelled: queued before the engine was last switched on.' END)", args, tx);
         }
-        catch (SqlException ex) when (ex.Number is 2601 or 2627)
-        {
-            var existing = await db.QuerySingleAsync<(long Id, string? Hash)>(new CommandDefinition(
-                $"SELECT Id, RecipientSetHash FROM {_p}Queue WHERE IdempotencyKey = @IdempotencyKey", new { q.IdempotencyKey }, cancellationToken: ct));
-            return (false, existing.Id, existing.Hash);
-        }
+        return cancelled.Count;
+    }, ct);
+
+    public Task<(List<QueueSummaryRecord> ByStatus, int ExpiredLast7Days, DateTime? OldestWaitingUtc)> SummaryAsync(string company, CancellationToken ct = default) => RunAsync(async db =>
+    {
+        var byStatus = (await db.QueryAsync<QueueSummaryRecord>(new CommandDefinition(
+            $"SELECT Status, COUNT(*) AS Total FROM {_p}Queue WHERE CompanyCode = @company GROUP BY Status", new { company }, cancellationToken: ct))).ToList();
+        var expired = await db.ExecuteScalarAsync<int>(new CommandDefinition(
+            $"SELECT COUNT(*) FROM {_p}Queue WHERE CompanyCode = @company AND CancelReason = 'Expired' AND FinishedAtUtc > DATEADD(day, -7, SYSUTCDATETIME())", new { company }, cancellationToken: ct));
+        var oldest = await db.ExecuteScalarAsync<DateTime?>(new CommandDefinition(
+            $"SELECT MIN(CreatedAtUtc) FROM {_p}Queue WHERE CompanyCode = @company AND Status IN ('Pending', 'RetryPending')", new { company }, cancellationToken: ct));
+        return (byStatus, expired, oldest);
     }, ct);
 
     // ---- worker ---------------------------------------------------------------------------------
@@ -155,9 +225,9 @@ public class QueueStore
     public Task<QueueRecord?> ClaimAsync(string company, string worker, int leaseSeconds, CancellationToken ct = default) => RunAsync(db =>
         db.QuerySingleOrDefaultAsync<QueueRecord?>(new CommandDefinition($@"
             WITH next AS (
-                SELECT TOP (1) * FROM {_p}Queue WITH (UPDLOCK, READPAST, ROWLOCK)
-                WHERE CompanyCode = @company AND Status IN ('Pending', 'RetryPending') AND ScheduledAtUtc <= SYSUTCDATETIME()
-                ORDER BY ScheduledAtUtc, Id)
+                SELECT TOP (1) q.* FROM {_p}Queue q WITH (UPDLOCK, READPAST, ROWLOCK)
+                WHERE q.CompanyCode = @company AND q.Status IN ('Pending', 'RetryPending') AND q.ScheduledAtUtc <= SYSUTCDATETIME() AND {Sendable("q")}
+                ORDER BY q.ScheduledAtUtc, q.Id)
             UPDATE next SET Status = 'Processing', LockedBy = @worker, LockedUntilUtc = DATEADD(second, @leaseSeconds, SYSUTCDATETIME()), SendStartedAtUtc = NULL
             OUTPUT INSERTED.*", new { company, worker, leaseSeconds }, cancellationToken: ct)), ct);
 
@@ -225,6 +295,9 @@ public class QueueStore
             WHERE Id = @id AND CompanyCode = @company AND Status = 'Processing' AND LockedBy = @worker AND LockedUntilUtc > SYSUTCDATETIME() AND SendStartedAtUtc IS NULL",
             new { id, company, worker }, tx);
         if (held == 0) return new Reservation(ReserveStatus.LeaseLost);
+        // checked in the same transaction that marks it as sending: an expired message cannot slip through
+        var allowed = await db.ExecuteScalarAsync<int>($"SELECT COUNT(*) FROM {_p}Queue q WHERE q.Id = @id AND {Sendable("q")}", new { id }, tx);
+        if (allowed == 0) return new Reservation(ReserveStatus.NotAllowed);
         if (await RemainingAsync(db, tx, company) == 0) return new Reservation(ReserveStatus.LimitReached, WaitMinutes: await WaitMinutesAsync(db, tx));
 
         var attempt = await db.ExecuteScalarAsync<long>($@"
@@ -256,22 +329,23 @@ public class QueueStore
     /// <param name="delayMinutes">When to try again; null for a final state.</param>
     /// <param name="refundAttempt">The failure was the account's, not the message's: it does not use up an attempt.</param>
     public Task<bool> CompleteAsync(long id, string worker, string status, string? error, int? delayMinutes = null, bool refundAttempt = false,
-        CancellationToken ct = default) => RunAsync(async db =>
+        CancellationToken ct = default, string? cancelReason = null) => RunAsync(async db =>
         await db.ExecuteAsync(new CommandDefinition($@"
             UPDATE {_p}Queue SET Status = @status, LastError = @error, LockedBy = NULL, LockedUntilUtc = NULL,
                 SentAtUtc = CASE WHEN @status = 'Sent' THEN SYSUTCDATETIME() ELSE SentAtUtc END,
                 FinishedAtUtc = CASE WHEN @status IN ('Sent', 'Failed', 'Cancelled') THEN SYSUTCDATETIME() ELSE NULL END,
                 ScheduledAtUtc = CASE WHEN @delayMinutes IS NULL THEN ScheduledAtUtc ELSE DATEADD(minute, @delayMinutes, SYSUTCDATETIME()) END,
                 SendStartedAtUtc = CASE WHEN @status IN ('Pending', 'RetryPending') THEN NULL ELSE SendStartedAtUtc END,
-                Attempts = CASE WHEN @refundAttempt = 1 AND Attempts > 0 THEN Attempts - 1 ELSE Attempts END
+                Attempts = CASE WHEN @refundAttempt = 1 AND Attempts > 0 THEN Attempts - 1 ELSE Attempts END,
+                CancelReason = @cancelReason
             WHERE Id = @id AND LockedBy = @worker AND Status IN ('Processing', 'CheckNeeded')",
-            new { id, worker, status, error = Cut(error is null ? null : RecipientResolver.MaskText(error), 500), delayMinutes, refundAttempt }, cancellationToken: ct)) > 0, ct);
+            new { id, worker, status, error = Cut(error is null ? null : RecipientResolver.MaskText(error), 500), delayMinutes, refundAttempt, cancelReason }, cancellationToken: ct)) > 0, ct);
 
     // ---- screens --------------------------------------------------------------------------------
 
     private const string ListColumns = @"q.Id, q.CompanyCode, q.RuleId, r.Name AS RuleName, q.EventId, q.EventReference, q.DocumentNumber, q.ToAddresses, q.CcAddresses,
         q.BccAddresses, q.Subject, q.Status, q.Attempts, q.CreatedAtUtc, q.ScheduledAtUtc, q.SentAtUtc, q.LockedUntilUtc, q.LastError, q.SalespersonCode,
-        q.SendStartedAtUtc, q.FinishedAtUtc, q.BodyPurgedAtUtc, q.ResolvedBy, q.ResolvedAtUtc, q.ResolutionNote";
+        q.SendStartedAtUtc, q.FinishedAtUtc, q.BodyPurgedAtUtc, q.ResolvedBy, q.ResolvedAtUtc, q.ResolutionNote, q.ExpiresAtUtc, q.CancelReason";
 
     public Task<(List<QueueRecord> Items, int Total)> ListAsync(string company, QueueFilter f, CancellationToken ct = default) => RunAsync(async db =>
     {
@@ -312,15 +386,18 @@ public class QueueStore
     public Task<bool> ManualChangeAsync(string company, long id, string[] from, string to, bool needsBody, string user, string action, string? note,
         CancellationToken ct = default) => InTransactionAsync(async (db, tx) =>
     {
+        var requeue = to == "Pending" ? " AND " + Sendable("q") : "";
         var changed = await db.ExecuteAsync($@"
-            UPDATE {_p}Queue SET Status = @to, LockedBy = NULL, LockedUntilUtc = NULL,
+            UPDATE q SET Status = @to,
+                CancelReason = CASE WHEN @to = 'Cancelled' THEN 'Manual' ELSE NULL END, LockedBy = NULL, LockedUntilUtc = NULL,
                 Attempts = CASE WHEN @to = 'Pending' THEN 0 ELSE Attempts END,
                 ScheduledAtUtc = CASE WHEN @to = 'Pending' THEN SYSUTCDATETIME() ELSE ScheduledAtUtc END,
                 SendStartedAtUtc = CASE WHEN @to = 'Pending' THEN NULL ELSE SendStartedAtUtc END,
                 SentAtUtc = CASE WHEN @to = 'Sent' THEN ISNULL(SendStartedAtUtc, SYSUTCDATETIME()) ELSE SentAtUtc END,
                 FinishedAtUtc = CASE WHEN @to IN ('Sent', 'Cancelled') THEN SYSUTCDATETIME() ELSE NULL END,
                 ResolvedBy = @user, ResolvedAtUtc = SYSUTCDATETIME(), ResolutionNote = @note
-            WHERE Id = @id AND CompanyCode = @company AND Status IN @from AND (@needsBody = 0 OR BodyPurgedAtUtc IS NULL)",
+            FROM {_p}Queue q
+            WHERE q.Id = @id AND q.CompanyCode = @company AND q.Status IN @from AND (@needsBody = 0 OR q.BodyPurgedAtUtc IS NULL){requeue}",
             new { id, company, from, to, needsBody, user, note }, tx);
         if (changed == 0) return false;
         await db.ExecuteAsync($"INSERT INTO {_p}Audit (CompanyCode, Username, Action, Entity, EntityId, Detail) VALUES (@company, @user, @action, 'Queue', @key, @note)",
@@ -362,7 +439,7 @@ public class QueueStore
             }
 
             var bodyArgs = new { company, days = NotificationDelivery.BodyRetentionDays };
-            var expired = await InBatches($@"UPDATE TOP (1000) {_p}Queue SET Status = 'Cancelled', FinishedAtUtc = SYSUTCDATETIME(),
+            var expired = await InBatches($@"UPDATE TOP (1000) {_p}Queue SET Status = 'Cancelled', CancelReason = 'Expired', FinishedAtUtc = SYSUTCDATETIME(),
                     LastError = 'Cancelled: it was never sent and is older than the retention period.'
                 WHERE CompanyCode = @company AND Status IN ('Pending', 'RetryPending') AND CreatedAtUtc < DATEADD(day, -@days, SYSUTCDATETIME())", bodyArgs);
             var bodies = await InBatches($@"UPDATE TOP (500) {_p}Queue SET BodyHtml = N'', BodyText = NULL, ContextJson = NULL, BodyPurgedAtUtc = SYSUTCDATETIME()

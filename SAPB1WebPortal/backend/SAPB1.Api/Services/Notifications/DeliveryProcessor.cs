@@ -1,5 +1,6 @@
 using SAPB1.Api.Interfaces;
 using SAPB1.Api.Services.Email;
+using SAPB1.Api.Services.Notifications.Detection;
 
 namespace SAPB1.Api.Services.Notifications;
 
@@ -27,16 +28,28 @@ public class DeliveryProcessor
     private readonly IConfiguration _config;
     private readonly ILogger<DeliveryProcessor> _log;
     private readonly IDeliveryGate _gate;
+    private readonly EventRegistry _registry;
 
     public DeliveryProcessor(QueueStore queue, RecipientStore settings, NotificationStore rules, IEmailStore email, ISecretProtector protector, ISmtpSender smtp,
-        IBackgroundSapDirectory sap, IAdminService admin, INotificationCatalog catalog, IConfiguration config, ILogger<DeliveryProcessor> log, IDeliveryGate gate)
+        IBackgroundSapDirectory sap, IAdminService admin, INotificationCatalog catalog, IConfiguration config, ILogger<DeliveryProcessor> log, IDeliveryGate gate, EventRegistry registry)
     {
         _gate = gate;
+        _registry = registry;
         _queue = queue; _settings = settings; _rules = rules; _email = email; _protector = protector; _smtp = smtp;
         _sap = sap; _admin = admin; _catalog = catalog; _config = config; _log = log;
     }
 
-    private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow.AddMinutes(330));
+    private async Task<RevalidationResult> RevalidateAsync(IDeliveryRevalidator revalidator, RevalidationRequest request, long queueId, CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(DetectionOptions.CallTimeoutSeconds));
+        try { return await revalidator.CheckAsync(request, limit.Token).WaitAsync(limit.Token); }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _log.LogError("Notification {QueueId}: delivery check failed with {Error}", queueId, ex.GetType().Name);
+            return new RevalidationResult(RevalidationOutcome.Unavailable, $"[{ex.GetType().Name}]");
+        }
+    }
 
     public async Task<RunResult> RunAsync(string company, string worker, CancellationToken ct = default)
     {
@@ -45,6 +58,9 @@ public class DeliveryProcessor
                 ? "Interrupted after sending began: delivery outcome unknown. Held for manual review."
                 : "Interrupted before sending began: returned to the queue.", ct);
 
+        // before anything else, and whether or not sending is possible: nothing stale stays waiting
+        await _queue.ExpireAsync(company, ct);
+
         var attempts = 0;
         var batch = (await _queue.GetSettingsAsync(company, ct)).BatchSize;
         for (var i = 0; i < batch; i++)
@@ -52,7 +68,7 @@ public class DeliveryProcessor
             ct.ThrowIfCancellationRequested();
             // read again for every message: switching the engine or the email service off takes effect at once
             var settings = await _queue.GetSettingsAsync(company, ct);
-            if (!settings.EngineEnabled) return new(RunStop.EngineOff, attempts);
+            if (!settings.EngineEnabled || settings.EngineEpoch is null) return new(RunStop.EngineOff, attempts);
             if (settings.Paused) return new(RunStop.Paused, attempts);
             var email = await _email.GetAsync(company, ct);
             if (email is null || !email.IsEnabled) return new(RunStop.EmailOff, attempts);
@@ -83,9 +99,16 @@ public class DeliveryProcessor
 
     private async Task<(bool Attempted, RunStop? Stop)> ProcessAsync(string company, string worker, QueueRecord q, SmtpSettings session, DeliverySettings settings, CancellationToken ct)
     {
-        async Task<(bool, RunStop?)> Cancel(string why)
+        // not sent, tried again later; expiry bounds how long. Other messages carry on
+        async Task<(bool, RunStop?)> Hold(string why)
         {
-            if (await _queue.CompleteAsync(q.Id, worker, "Cancelled", why, ct: ct))
+            if (await _queue.CompleteAsync(q.Id, worker, "RetryPending", why, settings.RetryMinutes, ct: ct))
+                await _queue.LogAsync(company, "Warning", "Check", q.RuleId, q.Id, $"Held: {why}", ct);
+            return (false, null);
+        }
+        async Task<(bool, RunStop?)> Cancel(string why, string reason = "Check")
+        {
+            if (await _queue.CompleteAsync(q.Id, worker, "Cancelled", why, ct: ct, cancelReason: reason))
                 await _queue.LogAsync(company, "Warning", "Check", q.RuleId, q.Id, $"Cancelled before sending: {why}", ct);
             return (false, null);
         }
@@ -99,12 +122,24 @@ public class DeliveryProcessor
             var ev = _catalog.Find(q.EventId);
             if (ev is null || ev.Id != rule.EventId) return await Cancel("The rule's event has changed.");
 
+            // the business fact the message is about must still hold. No registration or no check available: not sent
+            if (_registry.Find(q.EventId, company) is not { } registered) return await Hold("No detector or delivery check is registered for this event.");
+            var asOf = StoredContext.ReadAsOf(q.ContextJson) ?? NotificationDelivery.BusinessDate(DateTime.UtcNow, rule.Schedule?.TimeZoneId);
+            if (registered.Registration.Revalidation != Revalidations.NotRequired)
+            {
+                if (_registry.Revalidator(registered.Registration.Revalidation) is not { } revalidator) return await Hold("The delivery check this event needs is not available.");
+                var verdict = await RevalidateAsync(revalidator, new RevalidationRequest(company, q.EventId, q.EventReference, StoredContext.ReadAsOf(q.ContextJson),
+                    StoredContext.Restore(q.ContextJson, ev)), q.Id, ct);
+                if (verdict.Outcome == RevalidationOutcome.NoLongerValid) return await Cancel($"No longer applies: {verdict.Reason}", "Revalidation");
+                if (verdict.Outcome != RevalidationOutcome.StillValid) return await Hold($"The delivery check could not be completed. {verdict.Reason}".Trim());
+            }
+
             // the same resolver as at queueing time, with today's data: inactive salespersons, switches, domains, users, mappings
             var sap = _sap.For(company);
             await SapReadiness.RequireAsync(sap, ct);
             var resolver = new RecipientResolver(_settings, _email, sap, _admin, _config);
             var entries = rule.Recipients.Select(r => new RecipientEntry(r.Kind, r.RecipientType, r.Value, NotificationService.FromJson(r.ConditionsJson))).ToList();
-            var resolved = await resolver.ResolveAsync(company, ev, entries, StoredContext.Restore(q.ContextJson, ev), Today, ct);
+            var resolved = await resolver.ResolveAsync(company, ev, entries, StoredContext.Restore(q.ContextJson, ev), asOf, ct);
             var allowed = resolved.Where(r => r.Eligible).Select(r => r.Address!).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             // only addresses that were queued AND are still allowed: a check can remove a recipient, never add one
@@ -139,6 +174,8 @@ public class DeliveryProcessor
 
         var reservation = await _queue.ReserveSendAsync(company, q.Id, worker, to, cc, bcc, ct);
         if (reservation.Status == ReserveStatus.LeaseLost) return (false, null);
+        // expired, or the engine was switched, while it was being checked: the next expiry pass cancels it
+        if (reservation.Status == ReserveStatus.NotAllowed) return await Hold("It expired or the engine was switched before sending.");
         if (reservation.Status == ReserveStatus.LimitReached)
         {
             await _queue.CompleteAsync(q.Id, worker, q.Attempts > 0 ? "RetryPending" : "Pending", "Waiting: the hourly sending limit was reached.", reservation.WaitMinutes, ct: ct);

@@ -80,7 +80,7 @@ public sealed class NotificationDeliveryTests : IDisposable
         }));
         await Ok(_admin.PutAsJsonAsync(Root + "/managers", new { items = new[] { new { slpCode = 2, managerName = "Boss Person", managerEmail = Boss, active = true } } }));
         await Ok(_admin.PutAsJsonAsync(Root + "/settings", Settings()));
-        _api.Db.Execute("UPDATE dbo.NotificationSetting SET EngineEnabled = 1"); // there is no screen or API for this
+        _api.EngineOn(); // there is no screen or API for this
         _templateId = (await Ok(_admin.PostAsJsonAsync(Root + "/templates", new
         {
             name = "Invoice mail", eventId = TestCatalog.Ready, subject = "Invoice {{DocumentNumber}}", bodyHtml = "<p>Invoice <b>{{DocumentNumber}}</b> for {{CustomerName}}</p>"
@@ -249,9 +249,13 @@ public sealed class NotificationDeliveryTests : IDisposable
     {
         var id = await Queued();
 
-        _api.Db.Execute("UPDATE dbo.NotificationSetting SET EngineEnabled = 0");
+        _api.EngineOff();
         Assert.Equal(RunStop.EngineOff, (await Run()).Stop);
-        _api.Db.Execute("UPDATE dbo.NotificationSetting SET EngineEnabled = 1");
+        Assert.Equal("Pending", Status(id));
+        _api.EngineOn();
+        await Run();
+        Assert.Equal("Cancelled", Status(id)); // queued before the engine was last switched on: never released
+        id = await Queued("OINV:2");
 
         _api.Db.Execute("UPDATE dbo.EmailConfiguration SET IsEnabled = 0");
         Assert.Equal(RunStop.EmailOff, (await Run()).Stop);
@@ -310,7 +314,7 @@ public sealed class NotificationDeliveryTests : IDisposable
             var status = (await _admin.PostAsJsonAsync(Root + path, new { })).StatusCode;
             Assert.True(status is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed, $"{path} {(int)status}");
         }
-        _api.Db.Execute("UPDATE dbo.NotificationSetting SET EngineEnabled = 0");
+        _api.EngineOff();
         var saved = await Ok(_admin.PutAsJsonAsync(Root + "/settings", new { engineEnabled = true, productionSendingAvailable = true, testRecipients = Qa, confirm = true }));
         Assert.False(saved.GetProperty("engineEnabled").GetBoolean());
         Assert.False(saved.GetProperty("productionSendingAvailable").GetBoolean());
@@ -1078,7 +1082,8 @@ public sealed class NotificationDeliveryTests : IDisposable
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["CompanyConnectionStrings:AOPL"] = "Server=127.0.0.1,1;Database=none;User Id=x;Password=y;Connect Timeout=1;TrustServerCertificate=true"
+            ["CompanyConnectionStrings:AOPL"] = "Server=127.0.0.1,1;Database=none;User Id=x;Password=y;Connect Timeout=1;TrustServerCertificate=true",
+            ["Notifications:SapReadConnectionStrings:AOPL"] = "Server=127.0.0.1,1;Database=none;User Id=reader;Password=y;Connect Timeout=1;TrustServerCertificate=true"
         }).Build();
         var sap = new BackgroundSapDirectory(_api.Factory.Services.GetRequiredService<ICompanyRegistry>(),
             _api.Factory.Services.GetRequiredService<ICompanyConfigurationProvider>(), config);
@@ -1097,13 +1102,13 @@ public sealed class NotificationDeliveryMigrationTests : IDisposable
 
     private int Column(string table, string column) => _db.Scalar<int>($"SELECT ISNULL(COL_LENGTH('dbo.{table}', '{column}'), 0)");
 
-    private static readonly string[] All = { "Setting", "Template", "Rule", "RuleRecipient", "Schedule", "ScheduleRun", "EventPosition", "Queue", "Log", "Audit", "Manager", "UserEmail", "SendAttempt" };
+    private static readonly string[] All = { "Setting", "Template", "Rule", "RuleRecipient", "Schedule", "ScheduleRun", "EventPosition", "Queue", "Log", "Audit", "Manager", "UserEmail", "SendAttempt", "DetectorState", "DetectionLedger" };
 
     private int Existing() => All.Count(t => _db.Scalar<int>($"SELECT CASE WHEN OBJECT_ID('dbo.Notification{t}', 'U') IS NULL THEN 0 ELSE 1 END") == 1);
 
     private void Forward()
     {
-        foreach (var script in new[] { "011_Notifications.sql", "012_NotificationRecipients.sql", "013_NotificationDelivery.sql" })
+        foreach (var script in new[] { "011_Notifications.sql", "012_NotificationRecipients.sql", "013_NotificationDelivery.sql", "014_NotificationDetection.sql" })
         {
             _db.RunScript(script);
             _db.RunScript(script);
@@ -1111,12 +1116,12 @@ public sealed class NotificationDeliveryMigrationTests : IDisposable
     }
 
     [Fact]
-    public void All_three_install_remove_in_reverse_order_and_reinstall_without_touching_other_data()
+    public void All_scripts_install_remove_in_reverse_order_and_reinstall_without_touching_other_data()
     {
         _db.Execute("INSERT INTO dbo.Permissions (Module, Action, PermissionKey) VALUES ('Sales', 'View', 'Sales.View'); INSERT INTO dbo.RolePermissions SELECT 1, Id FROM dbo.Permissions WHERE Module = 'Sales'");
         Forward();
         Assert.Equal(All.Length, Existing());
-        foreach (var script in new[] { "013_NotificationDelivery_rollback.sql", "012_NotificationRecipients_rollback.sql", "011_Notifications_rollback.sql" })
+        foreach (var script in new[] { "014_NotificationDetection_rollback.sql", "013_NotificationDelivery_rollback.sql", "012_NotificationRecipients_rollback.sql", "011_Notifications_rollback.sql" })
         {
             _db.RunScript(script);
             _db.RunScript(script);

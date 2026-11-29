@@ -4,6 +4,7 @@ using SAPB1.Api.Auth;
 using SAPB1.Api.DTOs.Admin;
 using SAPB1.Api.DTOs.Common;
 using SAPB1.Api.Services.Notifications;
+using SAPB1.Api.Services.Notifications.Detection;
 
 namespace SAPB1.Api.Controllers.Admin;
 
@@ -20,8 +21,13 @@ namespace SAPB1.Api.Controllers.Admin;
 public class AdminNotificationQueueController : ControllerBase
 {
     private readonly QueueService _service;
+    private readonly DetectionStatusService _detection;
 
-    public AdminNotificationQueueController(QueueService service) => _service = service;
+    public AdminNotificationQueueController(QueueService service, DetectionStatusService detection)
+    {
+        _service = service;
+        _detection = detection;
+    }
 
     private ActionResult<ApiResponse<object>> Done(object data, string? message = null) => Ok(ApiResponse<object>.Ok(data, message!));
 
@@ -32,6 +38,11 @@ public class AdminNotificationQueueController : ControllerBase
     public async Task<ActionResult<ApiResponse<object>>> Queue([FromQuery] string? status, [FromQuery] int? ruleId, [FromQuery] string? from, [FromQuery] string? to,
         [FromQuery] string? search, [FromQuery] int page, [FromQuery] int pageSize, CancellationToken ct)
         => Done(await _service.ListAsync(false, await HasAsync("HistoryView"), status, ruleId, from, to, search, page, pageSize, ct));
+
+    /// <summary>Read only: the engine, detection and queue state of the signed-in company. No addresses and no connection details.</summary>
+    [HttpGet("detection")]
+    [RequirePermission("Notification.QueueView")]
+    public async Task<ActionResult<ApiResponse<object>>> Detection(CancellationToken ct) => Done(await _detection.GetAsync(ct));
 
     [HttpGet("history")]
     [RequirePermission("Notification.HistoryView")]

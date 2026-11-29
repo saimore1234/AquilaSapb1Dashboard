@@ -20,6 +20,9 @@ public class QueueRowDto
     public DateTime CreatedAtUtc { get; set; }
     public DateTime? NextAttemptAtUtc { get; set; }
     public DateTime? SentAtUtc { get; set; }
+    public DateTime? ExpiresAtUtc { get; set; }
+    /// <summary>Why a cancelled message was cancelled: Expired, EngineRestarted, Revalidation, Check, Manual or RuleDeleted.</summary>
+    public string? CancelReason { get; set; }
     public bool CanRetry { get; set; }
     public bool CanCancel { get; set; }
     public bool CanResolve { get; set; }

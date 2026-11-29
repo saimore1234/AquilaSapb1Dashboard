@@ -5,15 +5,18 @@ namespace SAPB1.Api.Services.Notifications;
 
 /// <summary>What was known when a message was queued, kept so that recipients can be checked again just before sending.</summary>
 public sealed record StoredContext(int? SalespersonCode, string? CustomerEmail, string? SupplierEmail, string? DocumentOwnerEmail,
-    string? DocumentCreatorEmail, Dictionary<string, string> Data)
+    string? DocumentCreatorEmail, Dictionary<string, string> Data, DateOnly? AsOf = null)
 {
-    public static string Serialize(RecipientContext c) => JsonSerializer.Serialize(new StoredContext(c.SalespersonCode, c.CustomerEmail, c.SupplierEmail,
+    /// <summary>The business date the message was judged for, when it was given.</summary>
+    public static DateOnly? ReadAsOf(string json) => JsonSerializer.Deserialize<StoredContext>(json)?.AsOf;
+
+    public static string Serialize(RecipientContext c, DateOnly? asOf = null) => JsonSerializer.Serialize(new StoredContext(c.SalespersonCode, c.CustomerEmail, c.SupplierEmail,
         c.DocumentOwnerEmail, c.DocumentCreatorEmail, c.Data.Where(d => d.Value is not null).ToDictionary(d => d.Key, d => d.Value switch
         {
             DateOnly date => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             DateTime moment => moment.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), // fields hold dates, not times
             _ => Convert.ToString(d.Value, CultureInfo.InvariantCulture) ?? ""
-        })));
+        }), asOf));
 
     /// <summary>The values get back the types the event's fields declare, so conditions compare them as they did before.</summary>
     public static RecipientContext Restore(string json, NotificationEvent ev)

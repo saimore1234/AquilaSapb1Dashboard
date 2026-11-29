@@ -16,6 +16,7 @@ using SAPB1.Api.Interfaces;
 using SAPB1.Api.Models;
 using SAPB1.Api.Services;
 using SAPB1.Api.Services.Notifications;
+using SAPB1.Api.Services.Notifications.Detection;
 using Xunit;
 
 namespace SAPB1.Api.Tests;
@@ -58,12 +59,82 @@ public sealed class TempNotificationSchema : IDisposable, IPortalConnectionFacto
         RunScript("011_Notifications.sql");
         RunScript("012_NotificationRecipients.sql");
         RunScript("013_NotificationDelivery.sql");
+        RunScript("014_NotificationDetection.sql");
     }
 
     public T Scalar<T>(string sql) => _holder.ExecuteScalar<T>(Rewrite(sql))!;
     public void Execute(string sql) => _holder.Execute(Rewrite(sql));
     public IDbConnection CreateConnection() => new SqlConnection(_connection);
     public void Dispose() => _holder.Dispose();
+}
+
+/// <summary>Test events only: stands in for a detector. The application itself registers none.</summary>
+public sealed class FakeDetector : IEventDetector
+{
+    private readonly List<(string Company, DetectedEvent Item)> _items = new();
+
+    public string Name { get; set; } = "test.detector";
+    public bool Registered { get; set; } = true;
+    public string Revalidation { get; set; } = Revalidations.NotRequired;
+    public string Strategy { get; set; } = DetectionStrategies.Position;
+    public IReadOnlyList<string>? Companies { get; set; }
+    public string[] EventIds { get; set; } = { TestCatalog.Ready, TestCatalog.ReadyScheduled };
+    /// <summary>Limits <see cref="Fail"/> to one company.</summary>
+    public string? FailOnlyFor { get; set; }
+    /// <summary>Thrown by the next calls, to act as SAP being unreachable.</summary>
+    public Exception? Fail { get; set; }
+    /// <summary>Runs inside the next read: lets a test change something while a run is in progress.</summary>
+    public Func<Task>? OnRead { get; set; }
+    public bool Hang { get; set; }
+
+    public IReadOnlyList<EventRegistration> Events => !Registered ? Array.Empty<EventRegistration>() : EventIds
+        .Select(id => new EventRegistration(id, "Invoice", "Sales", Strategy, new[] { "DocumentNumber" }, Revalidation, Companies)).ToArray();
+
+    public void Add(long position, string company = "AOPL", int salesperson = 2, decimal total = 5000, string occurrence = "created", DateTime? occurredAtUtc = null)
+    {
+        lock (_items) _items.Add((company, new DetectedEvent(position, "OINV:" + position, occurrence,
+            new RecipientContext { SalespersonCode = salesperson, Data = new Dictionary<string, object?> { ["TotalAmount"] = total, ["DocumentNumber"] = position.ToString() } },
+            position.ToString(), OccurredAtUtc: occurredAtUtc)));
+    }
+
+    /// <summary>As after restoring an older copy of the source: numbering starts lower again.</summary>
+    public void Clear() { lock (_items) _items.Clear(); }
+
+    private async Task Check(string company, CancellationToken ct)
+    {
+        if (Hang) await Task.Delay(Timeout.Infinite, ct);
+        if (Fail is not null && (FailOnlyFor is null || FailOnlyFor == company)) throw Fail;
+    }
+
+    public async Task<long> CurrentPositionAsync(string companyCode, string eventId, CancellationToken ct)
+    {
+        await Check(companyCode, ct);
+        lock (_items) return _items.Where(i => i.Company == companyCode).Select(i => i.Item.Position).DefaultIfEmpty(0).Max();
+    }
+
+    public async Task<IReadOnlyList<DetectedEvent>> ReadAsync(string companyCode, string eventId, long after, long upTo, int take, CancellationToken ct)
+    {
+        await Check(companyCode, ct);
+        var during = OnRead;
+        OnRead = null;
+        if (during is not null) await during();
+        lock (_items) return _items.Where(i => i.Company == companyCode && i.Item.Position > after && i.Item.Position <= upTo)
+            .Select(i => i.Item).OrderBy(i => i.Position).Take(take).ToList();
+    }
+}
+
+public sealed class FakeRevalidator : IDeliveryRevalidator
+{
+    public string Key => "test.check";
+    public RevalidationResult Answer { get; set; } = RevalidationResult.Valid;
+    public Exception? Fail { get; set; }
+    public List<RevalidationRequest> Asked { get; } = new();
+
+    public Task<RevalidationResult> CheckAsync(RevalidationRequest request, CancellationToken ct)
+    {
+        lock (Asked) Asked.Add(request);
+        return Fail is null ? Task.FromResult(Answer) : Task.FromException<RevalidationResult>(Fail);
+    }
 }
 
 /// <summary>Only for tests: lets the in-process fake mail server receive. The application's own gate allows nothing.</summary>
@@ -153,6 +224,9 @@ public sealed class NotificationApi : IDisposable
             s.AddScoped(_ => new NotificationStore(Db, Db.Prefix));
             s.AddScoped(_ => new RecipientStore(Db, Db.Prefix));
             s.AddScoped(_ => new QueueStore(Db, Db.Prefix));
+            s.AddScoped(_ => new DetectionStore(Db, Db.Prefix));
+            s.AddSingleton<IEventDetector>(Detector);
+            s.AddSingleton<IDeliveryRevalidator>(Revalidator);
             s.AddSingleton<IBackgroundSapDirectory>(Sap);
             if (testGate) s.AddSingleton<IDeliveryGate, LoopbackTestGate>();
             s.AddScoped<IEmailStore>(_ => new SAPB1.Api.Services.Email.SqlEmailStore(Db, Db.Prefix));
@@ -197,6 +271,15 @@ public sealed class NotificationApi : IDisposable
     public Dictionary<int, List<int>> Links { get; } = new();
     public FakeSmtpServer Smtp { get; } = new();
     public SwitchableSap Sap { get; } = new();
+    public FakeDetector Detector { get; } = new();
+    public FakeRevalidator Revalidator { get; } = new();
+
+    /// <summary>The way an operator turns the switch: SQL, with a new activation time. There is no API for it.</summary>
+    public void EngineOn(string company = "AOPL") =>
+        Db.Execute($"UPDATE dbo.NotificationSetting SET EngineEnabled = 1, EngineActivatedAtUtc = SYSUTCDATETIME() WHERE CompanyCode = '{company}' AND EngineEnabled = 0");
+
+    public void EngineOff(string company = "AOPL") =>
+        Db.Execute($"UPDATE dbo.NotificationSetting SET EngineEnabled = 0, EngineActivatedAtUtc = NULL WHERE CompanyCode = '{company}'");
 
     public HttpClient Client(string? role, string company = "AOPL")
     {

@@ -11,13 +11,13 @@ namespace SAPB1.Api.Data;
 /// </summary>
 public static class ReadOnlySql
 {
-    // Dapper turns "IN @cardTypes" into "IN (@cardTypes1,@cardTypes2)" before the command runs
-    private static readonly Regex ExpandedList = new(@"\(@cardTypes\d+(,\s*@cardTypes\d+)*\)", RegexOptions.Compiled);
+    // Dapper turns "IN @name" into "IN (@name1,@name2)" before the command runs; every number must belong to the same name
+    private static readonly Regex ExpandedList = new(@"\(@([A-Za-z_]+)1(?!\d)(,\s*@\1\d+)*\)", RegexOptions.Compiled);
 
     private static readonly HashSet<string> Allowed = SapEmailDirectory.Statements.Select(Normal).ToHashSet(StringComparer.Ordinal);
 
     // only line breaks and indentation are evened out; every other character must match
-    private static string Normal(string sql) => Regex.Replace(ExpandedList.Replace(sql, "@cardTypes"), @"\s+", " ").Trim();
+    private static string Normal(string sql) => Regex.Replace(ExpandedList.Replace(sql, "@$1"), @"\s+", " ").Trim();
 
     public static string Require(string sql) =>
         Allowed.Contains(Normal(sql)) ? sql : throw new InvalidOperationException("Background SAP access is read-only: the command was refused.");

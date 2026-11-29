@@ -10,7 +10,7 @@ namespace SAPB1.Api.Services.Notifications;
 public class NotificationSchemaMissingException : Exception
 {
     public NotificationSchemaMissingException(Exception inner)
-        : base("Notification tables are not set up yet. Run backend/SAPB1.Api/db/011_Notifications.sql, then 012 and 013, in SSMS against the portal database.", inner) { }
+        : base("Notification tables are not set up yet. Run backend/SAPB1.Api/db/011_Notifications.sql, then 012 to 014, in SSMS against the portal database.", inner) { }
 }
 
 /// <summary>Someone else changed the record since it was read, or the name is taken.</summary>
@@ -102,7 +102,7 @@ public class NotificationStore
             await db.OpenAsync(ct);
             return await work(db);
         }
-        catch (SqlException ex) when (ex.Number == 208) { throw new NotificationSchemaMissingException(ex); }
+        catch (SqlException ex) when (ex.Number is 208 or 207) { throw new NotificationSchemaMissingException(ex); }
         catch (SqlException ex) when (ex.Number is 2601 or 2627) { throw new NotificationConflictException("That name is already used."); }
     }
 
@@ -198,7 +198,12 @@ public class NotificationStore
     {
         await CheckVersionAsync(db, tx, $"{_p}Rule", company, id, expectedVersion, " AND IsDeleted = 0");
         await db.ExecuteAsync($"UPDATE {_p}Rule SET IsDeleted = 1, Status = 'Disabled', UpdatedBy = @user, UpdatedAtUtc = SYSUTCDATETIME() WHERE Id = @id AND CompanyCode = @company", new { user, id, company }, tx);
-        await db.ExecuteAsync($"UPDATE {_p}Queue SET Status = 'Cancelled', LockedBy = NULL, LockedUntilUtc = NULL WHERE RuleId = @id AND Status IN ('Pending', 'RetryPending')", new { id }, tx);
+        var cancelled = (await db.QueryAsync<long>($@"UPDATE {_p}Queue SET Status = 'Cancelled', CancelReason = 'RuleDeleted', FinishedAtUtc = SYSUTCDATETIME(),
+                LastError = 'Cancelled: the rule was deleted.', LockedBy = NULL, LockedUntilUtc = NULL
+            OUTPUT INSERTED.Id WHERE RuleId = @id AND CompanyCode = @company AND Status IN ('Pending', 'RetryPending')", new { id, company }, tx)).ToList();
+        foreach (var message in cancelled)
+            await db.ExecuteAsync($"INSERT INTO {_p}Audit (CompanyCode, Username, Action, Entity, EntityId) VALUES (@company, @user, 'RuleDeleted', 'Queue', @key)",
+                new { company, user, key = message.ToString(System.Globalization.CultureInfo.InvariantCulture) }, tx);
         await AuditAsync(db, tx, company, user, "Delete", "Rule", id, null);
         return true;
     }, ct);

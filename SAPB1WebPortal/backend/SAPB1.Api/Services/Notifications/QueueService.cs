@@ -79,7 +79,8 @@ public class QueueService
     }
 
     public Task RetryAsync(long id, CancellationToken ct) =>
-        ChangeAsync(id, new[] { "Failed" }, "Pending", needsBody: true, "Retry", null, "Only a failed message whose content is still stored can be retried.", ct);
+        ChangeAsync(id, new[] { "Failed" }, "Pending", needsBody: true, "Retry", null,
+            "Only a failed message that has not expired, with its content still stored and the engine on since it was queued, can be retried.", ct);
 
     public Task CancelAsync(long id, CancellationToken ct) =>
         ChangeAsync(id, new[] { "Pending", "RetryPending" }, "Cancelled", needsBody: false, "Cancel", null, "Only a message that is waiting can be cancelled.", ct);
@@ -98,7 +99,7 @@ public class QueueService
         if (note.Length is < 5 or > 500) throw new ArgumentException("Write what you checked (5 to 500 characters).");
         if (!input.Confirm) throw new ArgumentException("Confirm your choice.");
         return ChangeAsync(id, new[] { "CheckNeeded" }, to, needsBody, "Resolve" + input.Resolution, note,
-            "Only a message with an unknown outcome can be resolved" + (needsBody ? ", and sending again needs its content, which is removed after 90 days." : "."), ct);
+            "Only a message with an unknown outcome can be resolved" + (needsBody ? ", and sending again needs it to be unexpired and queued in the current engine period." : "."), ct);
     }
 
     private async Task ChangeAsync(long id, string[] from, string to, bool needsBody, string action, string? note, string refusal, CancellationToken ct)
@@ -118,7 +119,10 @@ public class QueueService
         dto.CreatedAtUtc = Utc(q.CreatedAtUtc)!.Value;
         dto.NextAttemptAtUtc = q.Status is "Pending" or "RetryPending" ? Utc(q.ScheduledAtUtc) : null;
         dto.SentAtUtc = Utc(q.SentAtUtc);
-        dto.CanRetry = q.Status == "Failed" && q.BodyPurgedAtUtc is null;
+        dto.ExpiresAtUtc = Utc(q.ExpiresAtUtc);
+        dto.CancelReason = q.CancelReason;
+        var expired = q.ExpiresAtUtc is null || q.ExpiresAtUtc <= DateTime.UtcNow;
+        dto.CanRetry = q.Status == "Failed" && q.BodyPurgedAtUtc is null && !expired;
         dto.CanCancel = q.Status is "Pending" or "RetryPending";
         dto.CanResolve = q.Status == "CheckNeeded";
         return dto;

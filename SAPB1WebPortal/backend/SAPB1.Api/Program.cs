@@ -116,6 +116,13 @@ builder.Services.AddScoped<SAPB1.Api.Services.Notifications.NotificationEnqueuer
 builder.Services.AddSingleton<SAPB1.Api.Services.Notifications.IDeliveryGate, SAPB1.Api.Services.Notifications.ClosedDeliveryGate>();
 builder.Services.AddScoped<SAPB1.Api.Services.Notifications.DeliveryProcessor>();
 builder.Services.AddScoped<SAPB1.Api.Services.Notifications.QueueService>();
+// Event detection (infrastructure only): no IEventDetector or IDeliveryRevalidator is registered, so nothing is detected, and the
+// polling loop is off unless Notifications:Detector:Enabled is true.
+builder.Services.AddScoped(sp => new SAPB1.Api.Services.Notifications.Detection.DetectionStore(sp.GetRequiredService<IPortalConnectionFactory>()));
+builder.Services.AddScoped<SAPB1.Api.Services.Notifications.Detection.EventRegistry>();
+builder.Services.AddScoped<SAPB1.Api.Services.Notifications.Detection.DetectionRunner>();
+builder.Services.AddScoped<SAPB1.Api.Services.Notifications.Detection.DetectionStatusService>();
+builder.Services.AddHostedService<SAPB1.Api.Services.Notifications.Detection.NotificationDetectionWorker>();
 builder.Services.AddHostedService<SAPB1.Api.Services.Notifications.NotificationWorker>();
 builder.Services.AddScoped<IProductionService, SqlProductionService>();
 builder.Services.AddScoped<IFinanceService, SqlFinanceService>();
