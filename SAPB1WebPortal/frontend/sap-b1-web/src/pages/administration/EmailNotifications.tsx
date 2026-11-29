@@ -6,6 +6,7 @@ import PreviewTestTab from '../../components/admin/notifications/PreviewTestTab'
 import QueueTab from '../../components/admin/notifications/QueueTab';
 import DeliveryLogsTab from '../../components/admin/notifications/DeliveryLogsTab';
 import DetectionTab from '../../components/admin/notifications/DetectionTab';
+import SalesOrderRulesTab from '../../components/admin/notifications/SalesOrderRulesTab';
 import { useAuth } from '../../context/AuthContext';
 
 export default function EmailNotificationsPage() {
@@ -19,6 +20,7 @@ export default function EmailNotificationsPage() {
       { key: 'safeguards', label: 'Safeguard Settings', content: <SafeguardsTab /> }
     ] : []),
     ...(can('Test') ? [{ key: 'preview', label: 'Preview & Test', content: <PreviewTestTab /> }] : []),
+    ...(can('View') ? [{ key: 'orders', label: 'Sales Order Rules', content: <SalesOrderRulesTab /> }] : []),
     ...(can('QueueView') ? [
       { key: 'queue', label: 'Queue', content: <QueueTab key="queue" view="queue" /> },
       { key: 'detection', label: 'Detection', content: <DetectionTab /> }
@@ -33,7 +35,7 @@ export default function EmailNotificationsPage() {
         <h1 className="text-xl sm:text-2xl font-semibold text-ink-primary">Email Notifications</h1>
         <p className="text-sm text-ink-secondary mt-0.5">Who may receive notifications, what they would receive, and what happened to each message. Production sending is not available yet.</p>
       </div>
-      {tabs.length ? <Tabs tabs={tabs} /> : <div className="card text-sm text-ink-secondary">Your login can view notification rules but cannot manage recipients, run previews or see messages.</div>}
+      {tabs.length ? <Tabs tabs={tabs} /> : <div className="card text-sm text-ink-secondary">Your login cannot view notification rules, manage recipients, run previews or see messages.</div>}
     </div>
   );
 }

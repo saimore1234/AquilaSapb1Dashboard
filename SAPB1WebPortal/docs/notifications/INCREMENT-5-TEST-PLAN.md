@@ -1,6 +1,6 @@
 # Increment 5 test plan
 
-For: developers and reviewers. Prepared 28 November 2026. Status: group A and the infrastructure parts of "Failures" **implemented in Phase 5A** (`NotificationDetectionTests`) against a fake detector; groups B to E are **PROPOSED**.
+For: developers and reviewers. Prepared 28 November 2026. Status: group A and the infrastructure parts of "Failures" **implemented in Phase 5A** (`NotificationDetectionTests`) against a fake detector; group B is covered by [phase 5B's tests](INCREMENT-5B-TEST-PLAN.md); groups C to E are **PROPOSED**.
 
 | Planned | Implemented in 5A as |
 |---|---|

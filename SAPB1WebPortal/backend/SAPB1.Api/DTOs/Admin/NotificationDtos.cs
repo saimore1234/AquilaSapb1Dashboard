@@ -69,6 +69,8 @@ public class NotificationRuleDto : NotificationRuleSummaryDto
     public DateTime CreatedAtUtc { get; set; }
     public string? LastError { get; set; }
     public long Version { get; set; }
+    /// <summary>The same number as text: browsers cannot hold a number this large exactly. Send this back as "version".</summary>
+    public string VersionTag => Version.ToString(System.Globalization.CultureInfo.InvariantCulture);
     /// <summary>Why the rule cannot be activated; empty when it can.</summary>
     public List<string> ActivationBlockers { get; set; } = new();
 }
@@ -91,6 +93,8 @@ public class NotificationTemplateDto : NotificationTemplateInput
     public string UpdatedBy { get; set; } = "";
     public DateTime UpdatedAtUtc { get; set; }
     public int UsedByRules { get; set; }
+    /// <summary>The version as text, for browsers; send it back as "version".</summary>
+    public string VersionTag => Version?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
 }
 
 public class ConditionCheckInput

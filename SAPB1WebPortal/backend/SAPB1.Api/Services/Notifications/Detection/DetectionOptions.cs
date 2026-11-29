@@ -8,6 +8,9 @@ public sealed record DetectionOptions(bool Enabled, int PollSeconds, int Overlap
 {
     public const int MaxCatchUpHours = 24, MaxRunLimit = 200, LeaseSeconds = 120, CallTimeoutSeconds = 60, MaxPages = 25;
 
+    /// <summary>For recording what already exists when change detection starts: at most 200,000 documents.</summary>
+    public const int StartPageSize = 500, MaxStartPages = 400;
+
     public bool Active => Enabled && Errors.Count == 0;
 
     public static DetectionOptions From(IConfiguration config)

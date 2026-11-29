@@ -1,6 +1,6 @@
 # Increment 5 technical design: SAP Business One event detection
 
-For: the project owner and developers. Prepared 28 November 2026 against commit `db55b5e`. Sections 1 to 13 are the analysis as written then. **Phase 5A has since been built; section 14 says what was built and where it differs.** Nothing was run against SAP.
+For: the project owner and developers. Prepared 28 November 2026 against commit `db55b5e`. Sections 1 to 13 are the analysis as written then. **Phase 5A has since been built; section 14 says what was built and where it differs. Phase 5B is described in [its own document](INCREMENT-5B-TECHNICAL-DESIGN.md), which replaces sections 5.1 and 6.3 for sales orders.** Nothing was run against SAP.
 
 Companion documents: [DBA read-only access](INCREMENT-5-DBA-READONLY-ACCESS.md), [test plan](INCREMENT-5-TEST-PLAN.md), [short plan](INCREMENT-5-PLAN.md).
 

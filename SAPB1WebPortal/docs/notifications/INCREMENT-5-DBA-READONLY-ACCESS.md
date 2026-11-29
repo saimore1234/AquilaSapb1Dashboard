@@ -4,6 +4,8 @@ For: the SQL Server database administrator, and the project owner who approves i
 
 **Status: REQUIRES DBA APPROVAL. DRAFT. Nothing in this document has been run.** It was syntax-checked offline only.
 
+Updated 29 November 2026 for phase 5B: the `ORDR` and `RDR1` columns are now exactly those the built [sales order queries](INCREMENT-5B-SALES-ORDER-QUERIES.md) use (`NumAtCard` added; unused columns removed). The script grants only what a sales order trial needs; grants for later phases are commented out.
+
 ## What we ask for
 
 One SQL login used only by the portal's background notification checks, able to **read the listed columns and nothing else**, in each SAP B1 company database the portal serves (today: one company, database `AOPL_LIVE_BRANCH`).
@@ -47,9 +49,9 @@ Derived from the proposed queries and the two committed lookups. The **Needed fr
 | `OCRG` | `GroupCode, GroupName` | 5B |
 | `OTER` | `descript, territryID` | 5B |
 | `OBPL` | `BPLId, BPLName` | 5B |
-| `OWHS` | `WhsCode, WhsName` | 5B |
-| `ORDR` | `BPLId, CANCELED, CardCode, CardName, CreateDate, CreateTS, DocCur, DocDate, DocDueDate, DocEntry, DocNum, DocStatus, DocTotal, SlpCode, UpdateDate, UpdateTS` | 5B |
-| `RDR1` | `DocEntry, Dscription, ItemCode, LineNum, LineStatus, LineTotal, OpenQty, Quantity, ShipDate, WhsCode` | 5B |
+| `OWHS` | `WhsCode, WhsName` | later (5C onward) |
+| `ORDR` | `BPLId, CANCELED, CardCode, CardName, DocCur, DocDate, DocDueDate, DocEntry, DocNum, DocStatus, DocTotal, NumAtCard, SlpCode, UpdateDate` | 5B |
+| `RDR1` | `DocEntry, Dscription, ItemCode, LineNum, LineTotal, Quantity` | 5B (delivery status in 5E will need `LineStatus, OpenQty, ShipDate, WhsCode`) |
 | `OINV` | `BPLId, CANCELED, CardCode, CardName, CreateDate, CreateTS, DocCur, DocDate, DocDueDate, DocEntry, DocNum, DocStatus, DocTotal, PaidToDate, SlpCode, UpdateDate, UpdateTS` | 5C |
 | `INV1` | `DocEntry, Dscription, ItemCode, LineNum, LineTotal, Quantity, WhsCode` | 5C |
 | `ORCT` | `Canceled, CardCode, CreateDate, DocCurr, DocDate, DocEntry, DocNum, DocTotal, DocType` | 5C |
@@ -84,21 +86,19 @@ GRANT SELECT ON dbo.OHEM (email, empID, salesPrson) TO [portal_notify_reader];
 GRANT SELECT ON dbo.OCRD (CardCode, CardType, E_Mail, GroupCode, Territory) TO [portal_notify_reader];
 GRANT SELECT ON dbo.OCPR (CardCode, E_MailL) TO [portal_notify_reader];
 
--- reference names
+-- sales orders (phase 5B)
+GRANT SELECT ON dbo.ORDR (BPLId, CANCELED, CardCode, CardName, DocCur, DocDate, DocDueDate, DocEntry, DocNum, DocStatus, DocTotal, NumAtCard, SlpCode, UpdateDate) TO [portal_notify_reader];
+GRANT SELECT ON dbo.RDR1 (DocEntry, Dscription, ItemCode, LineNum, LineTotal, Quantity) TO [portal_notify_reader];
 GRANT SELECT ON dbo.OCRG (GroupCode, GroupName) TO [portal_notify_reader];
 GRANT SELECT ON dbo.OTER (descript, territryID) TO [portal_notify_reader];
 GRANT SELECT ON dbo.OBPL (BPLId, BPLName) TO [portal_notify_reader];
-GRANT SELECT ON dbo.OWHS (WhsCode, WhsName) TO [portal_notify_reader];
 
--- sales orders
-GRANT SELECT ON dbo.ORDR (BPLId, CANCELED, CardCode, CardName, CreateDate, CreateTS, DocCur, DocDate, DocDueDate, DocEntry, DocNum, DocStatus, DocTotal, SlpCode, UpdateDate, UpdateTS) TO [portal_notify_reader];
-GRANT SELECT ON dbo.RDR1 (DocEntry, Dscription, ItemCode, LineNum, LineStatus, LineTotal, OpenQty, Quantity, ShipDate, WhsCode) TO [portal_notify_reader];
-
--- invoices and payments
-GRANT SELECT ON dbo.OINV (BPLId, CANCELED, CardCode, CardName, CreateDate, CreateTS, DocCur, DocDate, DocDueDate, DocEntry, DocNum, DocStatus, DocTotal, PaidToDate, SlpCode, UpdateDate, UpdateTS) TO [portal_notify_reader];
-GRANT SELECT ON dbo.INV1 (DocEntry, Dscription, ItemCode, LineNum, LineTotal, Quantity, WhsCode) TO [portal_notify_reader];
-GRANT SELECT ON dbo.ORCT (Canceled, CardCode, CreateDate, DocCurr, DocDate, DocEntry, DocNum, DocTotal, DocType) TO [portal_notify_reader];
-GRANT SELECT ON dbo.RCT2 (DocEntry, DocNum, InvType, SumApplied) TO [portal_notify_reader];
+-- LATER PHASES: not needed today. Leave commented out until that phase is approved.
+-- GRANT SELECT ON dbo.OWHS (WhsCode, WhsName) TO [portal_notify_reader];
+-- GRANT SELECT ON dbo.OINV (BPLId, CANCELED, CardCode, CardName, CreateDate, CreateTS, DocCur, DocDate, DocDueDate, DocEntry, DocNum, DocStatus, DocTotal, PaidToDate, SlpCode, UpdateDate, UpdateTS) TO [portal_notify_reader];
+-- GRANT SELECT ON dbo.INV1 (DocEntry, Dscription, ItemCode, LineNum, LineTotal, Quantity, WhsCode) TO [portal_notify_reader];
+-- GRANT SELECT ON dbo.ORCT (Canceled, CardCode, CreateDate, DocCurr, DocDate, DocEntry, DocNum, DocTotal, DocType) TO [portal_notify_reader];
+-- GRANT SELECT ON dbo.RCT2 (DocEntry, DocNum, InvType, SumApplied) TO [portal_notify_reader];
 
 -- only if the company uses payment installments
 -- GRANT SELECT ON dbo.INV6 (DocEntry, DueDate, InstlmntID, InsTotal, PaidToDate) TO [portal_notify_reader];

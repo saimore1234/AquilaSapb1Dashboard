@@ -43,7 +43,10 @@ public class BackgroundSapDirectory : IBackgroundSapDirectory
 
     public static string SettingName(string companyCode) => $"Notifications:SapReadConnectionStrings:{companyCode}";
 
-    public ISapEmailDirectory For(string companyCode) => new SapEmailDirectory(new ReadOnlyConnections(() => Open(companyCode)));
+    public ISapEmailDirectory For(string companyCode) => new SapEmailDirectory(new ReadOnlyConnections(() => Connect(companyCode)));
+
+    /// <summary>A read-only, allow-listed connection for background work, or an exception. Detectors use this and nothing else.</summary>
+    public IDbConnection Connect(string companyCode) => ReadOnlySql.Wrap(new SqlConnection(ReadConnectionString(companyCode)));
 
     /// <summary>The checked read connection string. Throws, without repeating any of its content, when it may not be used.</summary>
     public string ReadConnectionString(string companyCode)
@@ -87,8 +90,6 @@ public class BackgroundSapDirectory : IBackgroundSapDirectory
         try { return new SqlConnectionStringBuilder(_config["PortalDb:ConnectionString"] ?? "").UserID; }
         catch (Exception ex) when (ex is ArgumentException or FormatException or KeyNotFoundException) { return ""; }
     }
-
-    private IDbConnection Open(string companyCode) => ReadOnlySql.Wrap(new SqlConnection(ReadConnectionString(companyCode)));
 
     private sealed record Company(string CompanyCode) : ICompanyContext
     {

@@ -184,8 +184,11 @@ export interface DetectorRow {
   nextRunAtUtc: string | null;
   consecutiveFailures: number;
   queuedTotal: number;
+  outcomes: Record<string, number>;
 }
 export interface DetectionStatus {
+  companyCode: string;
+  builtDetectors: { detector: string; label: string; events: string[]; connected: boolean }[];
   engineEnabled: boolean;
   engineActivatedAtUtc: string | null;
   detectionEnabled: boolean;
@@ -202,3 +205,29 @@ export interface DetectionStatus {
 }
 
 export const getDetectionStatus = () => call<DetectionStatus>(apiClient.get(`${ROOT}/detection`), 'Failed to load the detection status.');
+
+// ---- rules and templates (sales order screen) ------------------------------------------------
+
+export interface ConditionNode { logic?: 'And' | 'Or'; items?: ConditionNode[]; field?: string; operator?: string; values?: string[] }
+export interface EventDetail { id: string; name: string; status: string; statusNote: string | null; defaultTemplate: { name: string; subject: string; bodyHtml: string } | null }
+export interface RuleSummary { id: number; name: string; eventId: string; status: string }
+/** versionTag, not the numeric version: that one is too large for a JavaScript number to hold exactly. */
+export interface RuleDetail extends RuleSummary { conditionsText: string; recipients: RecipientInput[]; versionTag: string; activationBlockers: string[] }
+export interface Template { id: number; name: string; eventId: string; subject: string; bodyHtml: string; isEnabled: boolean }
+export interface TemplateInput { name: string; eventId: string; subject: string; bodyHtml: string }
+export interface RuleInput {
+  name: string; eventId: string; triggerType: 'Event'; priority: 'Normal'; templateId: number;
+  conditions: ConditionNode | null; recipients: RecipientInput[];
+}
+
+export const getEvent = (id: string) => call<EventDetail>(apiClient.get(`${ROOT}/events/${encodeURIComponent(id)}`), 'Failed to load the event.');
+export const getRules = (eventId: string) =>
+  call<{ items: RuleSummary[]; total: number }>(apiClient.get(`${ROOT}/rules`, { params: { eventId, pageSize: 100 } }), 'Failed to load the rules.');
+export const getRule = (id: number) => call<RuleDetail>(apiClient.get(`${ROOT}/rules/${id}`), 'Failed to load the rule.');
+export const createRule = (body: RuleInput) => call<RuleDetail>(apiClient.post(`${ROOT}/rules`, body), 'Failed to save the rule.');
+export const activateRule = (id: number, version: string) => call<RuleDetail>(apiClient.post(`${ROOT}/rules/${id}/activate`, { version }), 'Activation failed.');
+export const disableRule = (id: number, version: string) => call<RuleDetail>(apiClient.post(`${ROOT}/rules/${id}/disable`, { version }), 'Failed to disable the rule.');
+export const deleteRule = (id: number, version: string) => call<object>(apiClient.delete(`${ROOT}/rules/${id}`, { params: { version } }), 'Failed to delete the rule.');
+export const getTemplates = (eventId: string) => call<Template[]>(apiClient.get(`${ROOT}/templates`, { params: { eventId } }), 'Failed to load the message texts.');
+export const createTemplate = (body: TemplateInput) => call<Template>(apiClient.post(`${ROOT}/templates`, body), 'Failed to save the message text.');
+export const previewTemplate = (body: TemplateInput) => call<{ html: string }>(apiClient.post(`${ROOT}/templates/preview`, body), 'Preview failed.');

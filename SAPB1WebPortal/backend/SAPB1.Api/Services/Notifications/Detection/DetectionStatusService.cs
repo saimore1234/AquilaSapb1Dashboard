@@ -1,4 +1,5 @@
 using SAPB1.Api.Interfaces;
+using SAPB1.Api.Services.Notifications.Detection.SalesOrders;
 
 namespace SAPB1.Api.Services.Notifications.Detection;
 
@@ -17,12 +18,19 @@ public sealed class DetectorRowDto
     public DateTime? NextRunAtUtc { get; set; }
     public int ConsecutiveFailures { get; set; }
     public int QueuedTotal { get; set; }
+    /// <summary>Items in the detection ledger by what happened to them (queued, not queued, failed, recorded at the start).</summary>
+    public Dictionary<string, int> Outcomes { get; set; } = new();
 }
+
+/// <summary>A detector that exists in the program, whether or not the application has connected it.</summary>
+public sealed record BuiltDetectorDto(string Detector, string Label, IReadOnlyList<string> Events, bool Connected);
 
 public sealed record RegisteredEventDto(string EventId, string Detector, string Strategy, string Revalidation, bool RevalidationAvailable);
 
 public sealed class DetectionStatusDto
 {
+    public string CompanyCode { get; set; } = "";
+    public List<BuiltDetectorDto> BuiltDetectors { get; set; } = new();
     public bool EngineEnabled { get; set; }
     public DateTime? EngineActivatedAtUtc { get; set; }
     public bool DetectionEnabled { get; set; }
@@ -58,8 +66,11 @@ public class DetectionStatusService
         var options = DetectionOptions.From(_config);
         var settings = await _queue.GetSettingsAsync(company, ct);
         var (byStatus, expired, oldest) = await _queue.SummaryAsync(company, ct);
+        var outcomes = (await _store.OutcomeCountsAsync(company, ct)).ToLookup(o => o.RuleId);
         return new DetectionStatusDto
         {
+            CompanyCode = company,
+            BuiltDetectors = new() { new(SalesOrderEvents.Key, "Sales orders", SalesOrderEvents.All, SalesOrderEvents.All.All(e => _registry.Find(e, company) is not null)) },
             EngineEnabled = settings.EngineEnabled,
             EngineActivatedAtUtc = DateTime.TryParse(settings.EngineEpoch, System.Globalization.CultureInfo.InvariantCulture,
                 System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out var at) ? at : null,
@@ -73,7 +84,8 @@ public class DetectionStatusService
             {
                 RuleId = s.RuleId, RuleName = s.RuleName, RuleActive = s.RuleStatus == "Active", EventId = s.EventId, Detector = s.Detector, Status = s.Status, Note = s.Note,
                 LastRunAtUtc = Utc(s.LastRunAtUtc), LastSuccessAtUtc = Utc(s.LastSuccessAtUtc), NextRunAtUtc = Utc(s.NextRunAtUtc),
-                ConsecutiveFailures = s.ConsecutiveFailures, QueuedTotal = s.QueuedTotal
+                ConsecutiveFailures = s.ConsecutiveFailures, QueuedTotal = s.QueuedTotal,
+                Outcomes = outcomes[s.RuleId].ToDictionary(o => o.Outcome, o => o.Total)
             }).ToList(),
             Queue = byStatus.ToDictionary(r => r.Status, r => r.Total), ExpiredLast7Days = expired, OldestWaitingUtc = Utc(oldest)
         };

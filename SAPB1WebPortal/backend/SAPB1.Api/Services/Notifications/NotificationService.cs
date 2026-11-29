@@ -13,10 +13,26 @@ public interface INotificationCatalog
     NotificationEvent? Find(string? id);
 }
 
+/// <summary>
+/// The events whose detector the application has registered. Only these are offered as available, so a rule can be activated only
+/// when something can actually detect its event.
+/// </summary>
+public sealed record ConnectedEvents(IReadOnlyList<string> EventIds);
+
 public sealed class DefaultNotificationCatalog : INotificationCatalog
 {
-    public IReadOnlyList<NotificationEvent> All => EventCatalog.All;
-    public NotificationEvent? Find(string? id) => EventCatalog.Find(id);
+    private readonly Dictionary<string, NotificationEvent> _byId;
+
+    public DefaultNotificationCatalog(IEnumerable<ConnectedEvents> connected)
+    {
+        var ids = connected.SelectMany(c => c.EventIds).ToHashSet(StringComparer.Ordinal);
+        All = EventCatalog.All.Select(e => ids.Contains(e.Id) && e.Status == EventStatus.PendingIntegration
+            ? e with { Status = EventStatus.Implemented, StatusNote = null } : e).ToList();
+        _byId = All.ToDictionary(e => e.Id, StringComparer.Ordinal);
+    }
+
+    public IReadOnlyList<NotificationEvent> All { get; }
+    public NotificationEvent? Find(string? id) => id is not null && _byId.TryGetValue(id, out var e) ? e : null;
 }
 
 /// <summary>Rules and templates: validation, lifecycle and audit. Nothing here sends anything.</summary>

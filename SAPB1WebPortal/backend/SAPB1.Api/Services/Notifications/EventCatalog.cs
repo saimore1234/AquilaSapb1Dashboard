@@ -19,7 +19,8 @@ public sealed record NotificationEvent(
 
 /// <summary>
 /// The approved events. Adding an event means adding an entry here and a detector; the rule, condition and template engines do not change.
-/// No detector has been built yet, so nothing is marked Implemented.
+/// Nothing here is marked Implemented: an event becomes available only when the application registers its detector
+/// (see <see cref="DefaultNotificationCatalog"/>), and it registers none.
 /// </summary>
 public static class EventCatalog
 {
@@ -51,6 +52,13 @@ public static class EventCatalog
     private static readonly EventField[] Summary =
         { D("PeriodFrom", "From"), D("PeriodTo", "To"), N("TotalAmount", "Total amount"), N("DocumentCount", "Documents"), N("SalespersonCode", "Salesperson code"), T("SalespersonName", "Salesperson") };
 
+    // sales orders offer exactly what their detector supplies. No warehouse (it is per line) and no salesperson email (it comes from
+    // the portal's mapping, not the document). SAP's delivery date on an order is the due date column.
+    private static readonly EventField[] SalesOrder = Document.Where(f => f.Name != "WarehouseName")
+        .Concat(new[] { T("DocumentEntry", "SAP document entry"), D("DeliveryDate", "Delivery date"), T("Currency", "Document currency"),
+            T("Cancelled", "Cancelled (Yes or No)"), T("CustomerReference", "Customer reference number"), T("EventType", "What happened"), T("CompanyCode", "Company code") })
+        .Concat(Customer).Concat(Sales.Where(f => f.Name != "SalespersonEmail")).ToArray();
+
     private static readonly string[] Internal = { "PortalAdministrator", "UsersWithRole", "SelectedUser", "Salesperson", "SelectedAddress" };
     private static readonly string[] SalesRecipients = new[] { "AssignedSalesperson", "SalespersonManager", "DocumentOwner", "DocumentCreator", "Customer" }.Concat(Internal).ToArray();
     private static readonly string[] PurchaseRecipients = new[] { "DocumentOwner", "DocumentCreator", "Supplier" }.Concat(Internal).ToArray();
@@ -58,6 +66,9 @@ public static class EventCatalog
     private static readonly string[] SummaryRecipients = new[] { "AssignedSalesperson", "SalespersonManager" }.Concat(Internal).ToArray();
 
     private const string Pending = "Not connected to SAP yet.";
+    private const string BuiltNotConnected = "Built and tested with made-up data. Not connected to SAP.";
+    // no SAP data is read for the owner or creator of an order, so they are not offered
+    private static readonly string[] SalesOrderRecipients = new[] { "AssignedSalesperson", "SalespersonManager", "Customer", "PortalAdministrator", "UsersWithRole", "SelectedUser", "Salesperson", "SelectedAddress" };
 
     private static NotificationEvent E(string id, string name, string category, string trigger, string document, EventField[] fields, string[] recipients,
         EventStatus status = EventStatus.PendingIntegration, string? note = Pending) =>
@@ -73,7 +84,9 @@ public static class EventCatalog
             ("sales.creditmemo.created", "A/R Credit Memo Created", "CreditMemo"), ("sales.quotation.created", "Quotation Created", "Quotation"),
             ("sales.quotation.updated", "Quotation Updated", "Quotation"), ("sales.quotation.converted", "Quotation Converted to Sales Order", "Quotation")
         })
-            yield return E(id, name, "Sales", "Event", doc, SalesDoc, SalesRecipients);
+            yield return id is "sales.order.created" or "sales.order.cancelled"
+                ? E(id, name, "Sales", "Event", doc, SalesOrder, SalesOrderRecipients, note: BuiltNotConnected)
+                : E(id, name, "Sales", "Event", doc, SalesDoc, SalesRecipients);
 
         foreach (var (id, name) in new[] { ("sales.order.pendingapproval", "Sales Order Pending Approval"), ("sales.order.approved", "Sales Order Approved"), ("sales.order.rejected", "Sales Order Rejected") })
             yield return E(id, name, "Sales", "Event", "SalesOrder", SalesApproval, SalesRecipients);

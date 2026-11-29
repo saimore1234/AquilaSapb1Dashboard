@@ -92,10 +92,12 @@ public class DetectionStore
             new { company, ruleId, detector, owner, leaseSeconds }, cancellationToken: ct)) == 1, ct);
 
     /// <summary>Start (again) from the present: nothing up to <paramref name="current"/> will be announced.</summary>
-    public Task<bool> BaselineAsync(string company, int ruleId, string detector, string owner, long ruleVersion, string epoch, long current, string note, CancellationToken ct = default) =>
+    /// <param name="floor">The lowest position ever read from; the same as <paramref name="current"/> unless said otherwise.</param>
+    public Task<bool> BaselineAsync(string company, int ruleId, string detector, string owner, long ruleVersion, string epoch, long current, string note,
+        long? floor = null, CancellationToken ct = default) =>
         RunAsync(async db => await db.ExecuteAsync(new CommandDefinition($@"
-            UPDATE {_p}DetectorState SET RuleVersion = @ruleVersion, EngineEpoch = @epoch, FloorPosition = @current, HighPosition = @current, Note = @note
-            WHERE {Owned}", new { company, ruleId, detector, owner, ruleVersion, epoch, current, note }, cancellationToken: ct)) == 1, ct);
+            UPDATE {_p}DetectorState SET RuleVersion = @ruleVersion, EngineEpoch = @epoch, FloorPosition = @floor, HighPosition = @current, Note = @note
+            WHERE {Owned}", new { company, ruleId, detector, owner, ruleVersion, epoch, current, floor = floor ?? current, note }, cancellationToken: ct)) == 1, ct);
 
     /// <summary>Moves the position forward only, and only for the lease owner.</summary>
     public Task<bool> AdvanceAsync(string company, int ruleId, string detector, string owner, long high, int queued, CancellationToken ct = default) => RunAsync(async db =>
@@ -120,6 +122,20 @@ public class DetectionStore
         UPDATE {_p}DetectorState SET Status = 'EngineOff', EngineEpoch = NULL, Note = 'The engine is off. Detection will restart from the present.'
         WHERE CompanyCode = @company AND Status <> 'EngineOff'", new { company }, cancellationToken: ct)), ct);
 
+    /// <summary>
+    /// Detection was switched off in the server configuration: positions are forgotten, so switching it on again starts from the
+    /// present. A halted rule stays halted.
+    /// </summary>
+    public Task<int> MarkDetectionOffAsync(string company, CancellationToken ct = default) => RunAsync(db => db.ExecuteAsync(new CommandDefinition($@"
+        UPDATE {_p}DetectorState SET EngineEpoch = NULL, Note = 'Detection was switched off. It restarts from the present.'
+        WHERE CompanyCode = @company AND Status <> 'Halted' AND EngineEpoch IS NOT NULL", new { company }, cancellationToken: ct)), ct);
+
+    /// <summary>How many items each rule's ledger holds, by outcome.</summary>
+    public Task<List<(int RuleId, string Outcome, int Total)>> OutcomeCountsAsync(string company, CancellationToken ct = default) => RunAsync(async db =>
+        (await db.QueryAsync<(int RuleId, string Outcome, int Total)>(new CommandDefinition(
+            $"SELECT RuleId, Outcome, COUNT(*) AS Total FROM {_p}DetectionLedger WHERE CompanyCode = @company GROUP BY RuleId, Outcome",
+            new { company }, cancellationToken: ct))).ToList(), ct);
+
     public Task<List<DetectorStateRecord>> ListAsync(string company, CancellationToken ct = default) => RunAsync(async db =>
         (await db.QueryAsync<DetectorStateRecord>(new CommandDefinition($@"
             SELECT {string.Join(", ", Columns.Split(", ").Select(c => "s." + c))}, r.Name AS RuleName, r.Status AS RuleStatus
@@ -131,7 +147,29 @@ public class DetectionStore
     public Task<bool> SeenAsync(string company, int ruleId, string fingerprint, CancellationToken ct = default) => RunAsync(async db =>
         await db.ExecuteScalarAsync<int>(new CommandDefinition(
             $"SELECT COUNT(*) FROM {_p}DetectionLedger WHERE CompanyCode = @company AND RuleId = @ruleId AND Fingerprint = @fingerprint",
-            new { company, ruleId, fingerprint }, cancellationToken: ct)) > 0, ct);
+            new { company, ruleId, fingerprint = Key(fingerprint) }, cancellationToken: ct)) > 0, ct);
+
+    // sent as the column's own type, so that SQL Server can look it up in the index instead of converting every row
+    private static DbString Key(string fingerprint) => new() { Value = fingerprint, IsAnsi = true, IsFixedLength = true, Length = 64 };
+
+    /// <summary>Records, in one statement, items that existed when detection started. Those already recorded are left as they are.</summary>
+    public Task<int> RecordExistingAsync(string company, int ruleId, IReadOnlyList<(string Fingerprint, string Reference)> items, long position, CancellationToken ct = default) =>
+        RunAsync(db =>
+        {
+            var args = new DynamicParameters(new { company, ruleId, position });
+            for (var i = 0; i < items.Count; i++)
+            {
+                args.Add("f" + i, Key(items[i].Fingerprint));
+                args.Add("r" + i, Cut(items[i].Reference, 100));
+            }
+            // only parameter names are composed here, never values
+            var rows = string.Join(", ", Enumerable.Range(0, items.Count).Select(i => $"(@f{i}, @r{i})"));
+            return db.ExecuteAsync(new CommandDefinition($@"
+                INSERT INTO {_p}DetectionLedger (CompanyCode, RuleId, Fingerprint, Position, EventReference, Outcome)
+                SELECT @company, @ruleId, v.Fingerprint, @position, v.Reference, 'Baseline' FROM (VALUES {rows}) AS v (Fingerprint, Reference)
+                WHERE NOT EXISTS (SELECT 1 FROM {_p}DetectionLedger l WHERE l.CompanyCode = @company AND l.RuleId = @ruleId AND l.Fingerprint = v.Fingerprint)",
+                args, cancellationToken: ct));
+        }, ct);
 
     /// <summary>Written after the queue insert: if the process stops in between, the queue's unique key absorbs the repeat.</summary>
     public Task<bool> RecordAsync(string company, int ruleId, string fingerprint, long position, string reference, string outcome, long? queueId, CancellationToken ct = default) =>

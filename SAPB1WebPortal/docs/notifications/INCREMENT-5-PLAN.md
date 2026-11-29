@@ -1,6 +1,8 @@
 # Increment 5 plan: event detection and scheduling
 
-For: the project owner and developers. Status: **Phase 5A built and tested with mock data, not committed. 5B to 5F not started.** Builds on increment 4.
+For: the project owner and developers. Status: **Phase 5A committed. Phase 5B (sales order created and cancelled) built and tested with mock data, not committed, not connected to SAP. 5C to 5F not started.** Builds on increment 4.
+
+Phase 5B: [design](INCREMENT-5B-TECHNICAL-DESIGN.md), [queries and SAP schema notes](INCREMENT-5B-SALES-ORDER-QUERIES.md), [tests](INCREMENT-5B-TEST-PLAN.md).
 
 ## Detailed analysis
 
@@ -10,14 +12,16 @@ The analysis that followed this short plan is in [INCREMENT-5-TECHNICAL-DESIGN.m
 
 Sequence 5A to 5F. Dedicated read-only SAP login before any live trial. Reminders eventually grouped into one summary per salesperson. Catch-up at most 24 hours. Event messages expire after 24 hours, reminders at the end of their business day. With the engine off nothing is queued and detection restarts from the present. No live SAP access and no live email in 5A.
 
-A minimal rule screen was **not** built in 5A: no SAP event can be activated yet, so nothing needs it to work. Proposed for 5B, when the first event becomes available.
+A minimal rule screen was not built in 5A. Phase 5B added one for the two sales order events only.
 
-## Phase 5B prerequisites
+## Before a sales order trial
+
+Phase 5B was built on mock data without waiting for these; each is still needed before anything reads SAP.
 
 1. Confirm in a test company: document numbers only increase (U1), how cancellation is marked (U2), which actions change the update date (U3), drafts awaiting approval (U8).
 2. The database administrator creates the read-only login (needed before any live trial; 5B itself can be built on mock data).
-3. Add each detector query to the read-only statement list, with tests on mock tables.
-4. Decide whether to include a minimal rule screen.
+3. Done in 5B: the six sales order queries are on the read-only list and tested on mock tables.
+4. Done in 5B: minimal rule screen.
 5. Delivery stays closed.
 
 ## Outcome

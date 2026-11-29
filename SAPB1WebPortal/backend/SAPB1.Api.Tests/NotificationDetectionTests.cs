@@ -401,8 +401,16 @@ public sealed class NotificationDetectionTests : IDisposable
     [Fact]
     public void The_application_itself_registers_no_detector_or_check_and_duplicates_are_refused()
     {
-        var types = typeof(DeliveryProcessor).Assembly.GetTypes().Where(t => t.IsClass && !t.IsAbstract);
-        Assert.DoesNotContain(types, t => typeof(IEventDetector).IsAssignableFrom(t) || typeof(IDeliveryRevalidator).IsAssignableFrom(t));
+        // the application as registered, with only its background loops removed
+        using var factory = new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program>().WithWebHostBuilder(b =>
+            Microsoft.AspNetCore.TestHost.WebHostBuilderExtensions.ConfigureTestServices(b, s =>
+                Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.RemoveAll<Microsoft.Extensions.Hosting.IHostedService>(s)));
+        using var scope = factory.Services.CreateScope();
+        Assert.Empty(scope.ServiceProvider.GetServices<IEventDetector>());
+        Assert.Empty(scope.ServiceProvider.GetServices<IDeliveryRevalidator>());
+        Assert.Empty(scope.ServiceProvider.GetServices<ConnectedEvents>());
+        Assert.Null(scope.ServiceProvider.GetService<SAPB1.Api.Services.Notifications.Detection.SalesOrders.ISalesOrderSource>());
+        Assert.DoesNotContain(scope.ServiceProvider.GetRequiredService<INotificationCatalog>().All, e => e.Status == EventStatus.Implemented);
         Assert.Throws<InvalidOperationException>(() => new EventRegistry(new[] { new FakeDetector(), new FakeDetector { Name = "second" } }, Array.Empty<IDeliveryRevalidator>()));
         Assert.Throws<InvalidOperationException>(() => new EventRegistry(new[] { new FakeDetector { Revalidation = "" } }, Array.Empty<IDeliveryRevalidator>()));
         Assert.Throws<InvalidOperationException>(() => new EventRegistry(Array.Empty<IEventDetector>(), new[] { new FakeRevalidator(), new FakeRevalidator() }));

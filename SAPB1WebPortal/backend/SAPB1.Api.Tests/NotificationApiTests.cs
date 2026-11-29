@@ -204,7 +204,8 @@ public sealed class NotificationApi : IDisposable
 
     /// <param name="migrate">Run the migration scripts.</param>
     /// <param name="testGate">False keeps the application's own delivery gate, which is closed.</param>
-    public NotificationApi(bool migrate = true, bool testGate = true)
+    /// <param name="more">Further registrations, applied last so that they win.</param>
+    public NotificationApi(bool migrate = true, bool testGate = true, Action<IServiceCollection>? more = null)
     {
         if (migrate) Db.RunMigration();
         foreach (var (k, v) in new Dictionary<string, string>
@@ -245,6 +246,7 @@ public sealed class NotificationApi : IDisposable
                 "GetSalespersonLinksAsync" => Task.FromResult(Links),
                 _ => throw new NotSupportedException(m.Name)
             }));
+            more?.Invoke(s);
         }));
     }
 

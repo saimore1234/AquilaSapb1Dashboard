@@ -15,20 +15,27 @@ public static class Revalidations
 
 public static class DetectionStrategies
 {
-    /// <summary>Reads forward through an ever-increasing document number. The only strategy this version runs.</summary>
+    /// <summary>Reads forward through an ever-increasing document number.</summary>
     public const string Position = "Position";
+
+    /// <summary>
+    /// Reads documents changed since a date, for things that happen to old documents (a cancellation). The ledger stops repeats.
+    /// The detector must implement <see cref="IChangeEventDetector"/>.
+    /// </summary>
+    public const string Changed = "Changed";
 }
 
 /// <param name="Position">The detector's ever-increasing number for this item. Several items may share one, but fewer than a page.</param>
 /// <param name="DocumentReference">Identifies the document, e.g. "ORDR:123".</param>
 /// <param name="Occurrence">What distinguishes a legitimate repeat, e.g. "created".</param>
 /// <param name="OccurredAtUtc">When it happened, if known: older than the catch-up window is not announced.</param>
+/// <param name="LoadItems">Reads the document lines, and only for an item not dealt with before.</param>
 public sealed record DetectedEvent(long Position, string DocumentReference, string Occurrence, RecipientContext Context, string? DocumentNumber = null,
-    IReadOnlyList<ItemLine>? Items = null, DateTime? OccurredAtUtc = null);
+    IReadOnlyList<ItemLine>? Items = null, DateTime? OccurredAtUtc = null, Func<CancellationToken, Task<IReadOnlyList<ItemLine>>>? LoadItems = null);
 
 /// <summary>
 /// Finds events by reading. Implementations must only read, must honour the cancellation token (it carries the time limit), and must
-/// return items in ascending position order. No SAP detector exists yet.
+/// return items in ascending position order. The application registers none.
 /// </summary>
 public interface IEventDetector
 {
@@ -39,6 +46,22 @@ public interface IEventDetector
     Task<long> CurrentPositionAsync(string companyCode, string eventId, CancellationToken ct);
     /// <summary>At most <paramref name="take"/> items with <c>after &lt; position &lt;= upTo</c>, lowest first.</summary>
     Task<IReadOnlyList<DetectedEvent>> ReadAsync(string companyCode, string eventId, long after, long upTo, int take, CancellationToken ct);
+}
+
+/// <summary>For events found among changed documents (<see cref="DetectionStrategies.Changed"/>).</summary>
+public interface IChangeEventDetector : IEventDetector
+{
+    /// <summary>
+    /// At most <paramref name="take"/> matching items changed on or after <paramref name="since"/>, with position &gt;
+    /// <paramref name="after"/>, lowest first.
+    /// </summary>
+    Task<IReadOnlyList<DetectedEvent>> ReadChangedAsync(string companyCode, string eventId, DateOnly since, long after, int take, CancellationToken ct);
+
+    /// <summary>
+    /// Everything that matches now, however long ago it changed, with position &gt; <paramref name="after"/>, lowest first. Used when
+    /// detection starts: only the position, reference and occurrence are read from the result.
+    /// </summary>
+    Task<IReadOnlyList<DetectedEvent>> ReadExistingAsync(string companyCode, string eventId, long after, int take, CancellationToken ct);
 }
 
 public enum RevalidationOutcome { StillValid, NoLongerValid, Unavailable }
@@ -78,6 +101,8 @@ public class EventRegistry
             foreach (var e in detector.Events)
             {
                 if (string.IsNullOrWhiteSpace(e.Revalidation)) throw new InvalidOperationException($"{e.EventId}: say which revalidation applies, or 'none'.");
+                if (e.Strategy == DetectionStrategies.Changed && detector is not IChangeEventDetector)
+                    throw new InvalidOperationException($"{e.EventId}: the detector cannot read changes.");
                 if (!_events.TryAdd(e.EventId, (detector, e))) throw new InvalidOperationException($"{e.EventId} is registered by two detectors.");
             }
         }

@@ -52,7 +52,7 @@ public class AdminNotificationsController : ControllerBase
         {
             e.Id, e.Name, e.Category, e.TriggerType, status = e.Status.ToString(), e.StatusNote,
             fields = e.Fields.Select(f => new { f.Name, f.Label, type = f.Type.ToString(), operators = Conditions.OperatorsFor(f.Type) }),
-            e.RecipientTypes, e.Variables
+            e.RecipientTypes, e.Variables, defaultTemplate = DefaultTemplates.For(e.Id)
         });
     }
 

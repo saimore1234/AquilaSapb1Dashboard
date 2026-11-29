@@ -50,7 +50,7 @@ export default function DetectionTab() {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-ink-secondary">This page only shows the current state. No SAP event is detected in this version.</p>
+        <p className="text-sm text-ink-secondary">This page only shows the current state of company {data.companyCode}.</p>
         <button type="button" className="btn-secondary" aria-label="Refresh detection status" onClick={() => setReload((n) => n + 1)}><RefreshCw className="h-4 w-4" /></button>
       </div>
       {data.configurationErrors.length > 0 && (
@@ -63,6 +63,14 @@ export default function DetectionTab() {
         <Fact label="Email delivery" value={data.deliveryAvailable ? 'Available' : 'Not available'} />
       </div>
 
+      {data.builtDetectors.map((b) => (
+        <div key={b.detector} className="card text-sm flex flex-wrap items-center gap-2">
+          <span className="font-medium text-ink-primary">{b.label} detector</span>
+          <span className={`${b.connected ? 'badge-info' : 'badge-neutral'} whitespace-nowrap`}>{b.connected ? 'Registered' : 'Not connected to SAP'}</span>
+          <span className="text-xs text-ink-tertiary break-all">{b.events.join(', ')}</span>
+        </div>
+      ))}
+
       <div className="grid gap-3 grid-cols-2 lg:grid-cols-5">
         {WAITING.map(([key, label]) => <Fact key={key} label={label} value={data.queue[key] ?? 0} />)}
         <Fact label="Expired, last 7 days" value={data.expiredLast7Days} note={data.oldestWaitingUtc ? `Oldest waiting: ${formatWhen(data.oldestWaitingUtc)}` : undefined} />
@@ -73,12 +81,12 @@ export default function DetectionTab() {
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-xs uppercase tracking-wide text-ink-tertiary border-b border-border">
-                {['Rule', 'Status', 'Last run', 'Last success', 'Next run', 'Queued', 'Note'].map((h) => <th key={h} className="px-3 py-2.5 font-medium whitespace-nowrap">{h}</th>)}
+                {['Rule', 'Status', 'Last run', 'Last success', 'Next run', 'Queued', 'Not queued', 'Failed', 'Result'].map((h) => <th key={h} className="px-3 py-2.5 font-medium whitespace-nowrap">{h}</th>)}
               </tr>
             </thead>
             <tbody>
               {data.detectors.length === 0 ? (
-                <tr><td colSpan={7}><EmptyState message={data.registeredEvents.length === 0 ? 'No event detector is installed yet.' : 'No active rule has been checked yet.'} /></td></tr>
+                <tr><td colSpan={9}><EmptyState message={data.registeredEvents.length === 0 ? 'No event detector is installed yet.' : 'No active rule has been checked yet.'} /></td></tr>
               ) : data.detectors.map((d) => {
                 const s = stateOf(d, data);
                 return (
@@ -89,6 +97,8 @@ export default function DetectionTab() {
                     <td className="px-3 py-2.5 whitespace-nowrap">{formatWhen(d.lastSuccessAtUtc)}</td>
                     <td className="px-3 py-2.5 whitespace-nowrap">{formatWhen(d.nextRunAtUtc)}</td>
                     <td className="px-3 py-2.5">{d.queuedTotal}</td>
+                    <td className="px-3 py-2.5">{(d.outcomes.NotQueued ?? 0) + (d.outcomes.Duplicate ?? 0) + (d.outcomes.TooOld ?? 0)}</td>
+                    <td className="px-3 py-2.5">{d.outcomes.Failed ?? 0}</td>
                     <td className="px-3 py-2.5 min-w-[14rem] break-words text-ink-secondary">{d.note}</td>
                   </tr>
                 );

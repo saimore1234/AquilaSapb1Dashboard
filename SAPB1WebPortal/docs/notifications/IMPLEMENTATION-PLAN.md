@@ -68,7 +68,7 @@ The portal's keys have two parts, so the suggested names map as follows. Module 
 
 ## 5. API (under `api/admin/notifications`)
 
-`events`, `events/{id}/fields`, `rules` (list, create, edit, activate, disable, delete), `rules/validate-conditions`, `templates` (list, create, edit, preview), `preview` (recipients and message), `test-send`, `sample-options`, `settings`, `managers` (and `managers/audit`), `user-emails`, `logs`, `queue` (list, detail, retry, cancel, resolve), `history` (list, detail), `detection` (read-only status, `QueueView`). There is no endpoint that queues or sends a message. A later increment adds `dashboard`.
+`events`, `events/{id}/fields`, `rules` (list, create, edit, activate, disable, delete; a response carries `versionTag`, the version as text, for browsers), `rules/validate-conditions`, `templates` (list, create, edit, preview), `preview` (recipients and message), `test-send`, `sample-options`, `settings`, `managers` (and `managers/audit`), `user-emails`, `logs`, `queue` (list, detail, retry, cancel, resolve), `history` (list, detail), `detection` (read-only status, `QueueView`). There is no endpoint that queues or sends a message. A later increment adds `dashboard`.
 
 ## 6. Increments
 
@@ -94,11 +94,12 @@ First events to implement: sales order created, A/R invoice created, invoice due
 | 1 | Complete, committed |
 | 2 | Complete, committed |
 | 3 | Complete and tested with mock data: recipient resolver, manager mapping, portal user emails, safeguards, preview, test send, and their screens under Administration → Email Notifications. Committed |
-| 4 | Complete and tested with mock data and a fake mail server: queue, sender, retry, locking, hourly limit, unknown-outcome review, retention, background read-only SAP lookups, Queue, History and Delivery Logs screens. Not committed |
-| 5A | Complete and tested with mock data: engine switch enforcement, expiry, delivery-check framework, event registry, detection runner, positions, ledger, leases, separate SAP read connection, Detection screen. Not committed. No SAP event is detected |
-| 5B to 8 | Not started. See `INCREMENT-5-PLAN.md` |
+| 4 | Complete and tested with mock data and a fake mail server: queue, sender, retry, locking, hourly limit, unknown-outcome review, retention, background read-only SAP lookups, Queue, History and Delivery Logs screens. Committed |
+| 5A | Complete and tested with mock data: engine switch enforcement, expiry, delivery-check framework, event registry, detection runner, positions, ledger, leases, separate SAP read connection, Detection screen. Committed |
+| 5B | Complete and tested with mock data: sales order created and cancelled detector and delivery check, reading changed documents, SQL reader (not connected), standard texts, minimal rule screen. Not committed. No SAP data is read |
+| 5C to 8 | Not started. See `INCREMENT-5-PLAN.md` |
 
-Migrations 011 to 014 have not been applied to the live database, and the engine is not deployed. No detector exists yet, so no catalogued event can be activated.
+Migrations 011 to 014 have not been applied to the live database, and the engine is not deployed. Phase 5B added no migration. The application registers no detector, so no catalogued event can be activated.
 
 ### How increment 3 decides who receives
 
@@ -125,7 +126,7 @@ Migrations 011 to 014 have not been applied to the live database, and the engine
   `UPDATE dbo.NotificationSetting SET EngineEnabled = 1, EngineActivatedAtUtc = SYSUTCDATETIME() WHERE CompanyCode = N'...'` and, off, `SET EngineEnabled = 0, EngineActivatedAtUtc = NULL`.
 - With the engine off nothing can be inserted into the queue. A message or detector position from an earlier "on" period is never used again.
 - An event message expires 24 hours after queueing; a scheduled reminder at the end of its business day in the rule's time zone. Expired messages are cancelled, audited and never sent.
-- An event is queued and sent only if a detector registers it. If it declares a delivery check that is missing or cannot answer, the message is held until it expires. The application registers **no** detector and no check yet.
+- An event is queued and sent only if a detector registers it. If it declares a delivery check that is missing or cannot answer, the message is held until it expires. The application registers **no** detector and no check. The sales order detector (phase 5B) exists but is not registered.
 - Background SAP reads use only `Notifications:SapReadConnectionStrings:{Code}`, which must be a separate SQL login on the company's database. No fallback.
 
 ### Settings in server configuration
@@ -152,7 +153,7 @@ Two other paths can send real mail and are not queued notifications: the test em
 
 ### SAP account for background reads
 
-Background connections accept only the statements listed in `SapEmailDirectory.Statements`. That is a guard in the application, not a permission. They currently use the company's normal SAP connection string; its rights have not been checked. A dedicated account needs `CONNECT` on the company database and exactly this, with no database roles, no `EXECUTE` and no write rights (not run anywhere; for the database administrator):
+Background connections accept only the statements listed in `SapEmailDirectory.Statements` and `SqlSalesOrderSource.Statements`. That is a guard in the application, not a permission. For the two directory lookups a dedicated account needs `CONNECT` on the company database and exactly this, with no database roles, no `EXECUTE` and no write rights (not run anywhere; for the database administrator):
 
 ```sql
 GRANT SELECT ON dbo.OSLP (SlpCode, SlpName, Active, Email) TO [portal_notify_read];
@@ -161,7 +162,7 @@ GRANT SELECT ON dbo.OCRD (CardCode, CardType, E_Mail) TO [portal_notify_read];
 GRANT SELECT ON dbo.OCPR (CardCode, E_MailL) TO [portal_notify_read];
 ```
 
-The application has no setting yet for a separate background connection string (increment 5). Detectors will add statements, and the grants they need, to both lists.
+The separate connection setting exists since phase 5A. The current column list for a login is in [INCREMENT-5-DBA-READONLY-ACCESS.md](INCREMENT-5-DBA-READONLY-ACCESS.md).
 
 ### Known limits
 
