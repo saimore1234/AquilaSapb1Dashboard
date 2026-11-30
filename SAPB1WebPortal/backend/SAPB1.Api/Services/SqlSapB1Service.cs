@@ -1,3 +1,5 @@
+using System.Data.Common;
+using System.Runtime.CompilerServices;
 using Dapper;
 using SAPB1.Api.Data;
 using SAPB1.Api.DTOs.Common;
@@ -104,25 +106,85 @@ public class SqlSapB1Service : ISapB1Service
     }
 
     // ---------------------------------------------------------------
-    // CUSTOMERS
+    // BUSINESS PARTNERS: one definition of columns, filters and order, used by both the paged list and the export, so that the
+    // exported rows are always the rows the screen pages through.
     // ---------------------------------------------------------------
-    public async Task<PagedResult<CustomerListItemDto>> GetCustomersAsync(PagedRequest request, string? group, CancellationToken ct = default)
-    {
-        using var db = _connectionFactory.CreateConnection();
+    private const string CustomerSelect = @"
+            SELECT
+                c.CardCode, c.CardName, g.GroupName,
+                c.Phone1 AS Phone, c.Cellular AS Mobile, c.E_Mail AS Email,
+                s.SlpName AS SalesEmployee,
+                c.Balance, c.CreditLine AS CreditLimit,
+                CASE WHEN c.validFor = 'Y' THEN 1 ELSE 0 END AS Active
+            FROM OCRD c
+            LEFT JOIN OCRG g ON g.GroupCode = c.GroupCode
+            LEFT JOIN OSLP s ON s.SlpCode = c.SlpCode";
 
-        var whereSql = @"
+    private const string SupplierSelect = @"
+            SELECT
+                c.CardCode, c.CardName, g.GroupName,
+                c.Phone1 AS Phone, c.E_Mail AS Email,
+                c.Balance, c.CreditLine AS CreditLimit,
+                CASE WHEN c.validFor = 'Y' THEN 1 ELSE 0 END AS Active
+            FROM OCRD c
+            LEFT JOIN OCRG g ON g.GroupCode = c.GroupCode";
+
+    private string CustomerWhere() => @"
             WHERE c.CardType = 'C'
               AND (@Search IS NULL OR c.CardCode LIKE @SearchLike OR c.CardName LIKE @SearchLike
                    OR c.Cellular LIKE @SearchLike OR c.LicTradNum LIKE @SearchLike)
               AND (@Group IS NULL OR g.GroupName = @Group)
               AND (@Active IS NULL OR c.validFor = @ActiveFlag)" + SalesScopeSql.CustomerPredicate(_scope.Current, "c");
 
+    private const string SupplierWhere = @"
+            WHERE c.CardType = 'S'
+              AND (@Search IS NULL OR c.CardCode LIKE @SearchLike OR c.CardName LIKE @SearchLike
+                   OR c.LicTradNum LIKE @SearchLike)
+              AND (@Group IS NULL OR g.GroupName = @Group)
+              AND (@Active IS NULL OR c.validFor = @ActiveFlag)";
+
+    // CardCode is unique, so partners with equal names cannot move between pages
+    private const string BusinessPartnerOrder = "ORDER BY c.CardName, c.CardCode";
+
+    private const int ExportTimeoutSeconds = 120;
+
+    private static DynamicParameters BusinessPartnerParameters(PagedRequest request, string? group)
+    {
         var parameters = new DynamicParameters();
         parameters.Add("Search", request.Search);
         parameters.Add("SearchLike", request.Search is null ? null : $"%{request.Search}%");
         parameters.Add("Group", group);
         parameters.Add("Active", request.Active);
         parameters.Add("ActiveFlag", request.Active == true ? "Y" : "N");
+        return parameters;
+    }
+
+    public IAsyncEnumerable<CustomerListItemDto> ExportCustomersAsync(PagedRequest request, string? group, CancellationToken ct = default) =>
+        ExportAsync<CustomerListItemDto>($"{CustomerSelect}\n{CustomerWhere()}\n{BusinessPartnerOrder}", BusinessPartnerParameters(request, group), ct);
+
+    public IAsyncEnumerable<SupplierListItemDto> ExportSuppliersAsync(PagedRequest request, string? group, CancellationToken ct = default) =>
+        ExportAsync<SupplierListItemDto>($"{SupplierSelect}\n{SupplierWhere}\n{BusinessPartnerOrder}", BusinessPartnerParameters(request, group), ct);
+
+    /// <summary>Every matching row from one statement (no paging, so no gaps or repeats between pages), read one at a time.</summary>
+    private async IAsyncEnumerable<T> ExportAsync<T>(string sql, DynamicParameters parameters, [EnumeratorCancellation] CancellationToken ct)
+    {
+        using var db = _connectionFactory.CreateConnection();
+        await foreach (var row in ((DbConnection)db).QueryUnbufferedAsync<T>(sql, parameters, commandTimeout: ExportTimeoutSeconds).WithCancellation(ct))
+        {
+            ct.ThrowIfCancellationRequested();
+            yield return row;
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // CUSTOMERS
+    // ---------------------------------------------------------------
+    public async Task<PagedResult<CustomerListItemDto>> GetCustomersAsync(PagedRequest request, string? group, CancellationToken ct = default)
+    {
+        using var db = _connectionFactory.CreateConnection();
+
+        var whereSql = CustomerWhere();
+        var parameters = BusinessPartnerParameters(request, group);
         parameters.Add("Skip", request.Skip);
         parameters.Add("PageSize", request.PageSize);
 
@@ -134,18 +196,9 @@ public class SqlSapB1Service : ISapB1Service
 
         var total = await db.ExecuteScalarAsync<int>(new CommandDefinition(countSql, parameters, cancellationToken: ct));
 
-        var listSql = $@"
-            SELECT
-                c.CardCode, c.CardName, g.GroupName,
-                c.Phone1 AS Phone, c.Cellular AS Mobile, c.E_Mail AS Email,
-                s.SlpName AS SalesEmployee,
-                c.Balance, c.CreditLine AS CreditLimit,
-                CASE WHEN c.validFor = 'Y' THEN 1 ELSE 0 END AS Active
-            FROM OCRD c
-            LEFT JOIN OCRG g ON g.GroupCode = c.GroupCode
-            LEFT JOIN OSLP s ON s.SlpCode = c.SlpCode
+        var listSql = $@"{CustomerSelect}
             {whereSql}
-            ORDER BY c.CardName
+            {BusinessPartnerOrder}
             OFFSET @Skip ROWS FETCH NEXT @PageSize ROWS ONLY";
 
         var items = (await db.QueryAsync<CustomerListItemDto>(new CommandDefinition(listSql, parameters, cancellationToken: ct))).ToList();
@@ -203,19 +256,8 @@ public class SqlSapB1Service : ISapB1Service
     {
         using var db = _connectionFactory.CreateConnection();
 
-        const string whereSql = @"
-            WHERE c.CardType = 'S'
-              AND (@Search IS NULL OR c.CardCode LIKE @SearchLike OR c.CardName LIKE @SearchLike
-                   OR c.LicTradNum LIKE @SearchLike)
-              AND (@Group IS NULL OR g.GroupName = @Group)
-              AND (@Active IS NULL OR c.validFor = @ActiveFlag)";
-
-        var parameters = new DynamicParameters();
-        parameters.Add("Search", request.Search);
-        parameters.Add("SearchLike", request.Search is null ? null : $"%{request.Search}%");
-        parameters.Add("Group", group);
-        parameters.Add("Active", request.Active);
-        parameters.Add("ActiveFlag", request.Active == true ? "Y" : "N");
+        var whereSql = SupplierWhere;
+        var parameters = BusinessPartnerParameters(request, group);
         parameters.Add("Skip", request.Skip);
         parameters.Add("PageSize", request.PageSize);
 
@@ -227,16 +269,9 @@ public class SqlSapB1Service : ISapB1Service
 
         var total = await db.ExecuteScalarAsync<int>(new CommandDefinition(countSql, parameters, cancellationToken: ct));
 
-        var listSql = $@"
-            SELECT
-                c.CardCode, c.CardName, g.GroupName,
-                c.Phone1 AS Phone, c.E_Mail AS Email,
-                c.Balance, c.CreditLine AS CreditLimit,
-                CASE WHEN c.validFor = 'Y' THEN 1 ELSE 0 END AS Active
-            FROM OCRD c
-            LEFT JOIN OCRG g ON g.GroupCode = c.GroupCode
+        var listSql = $@"{SupplierSelect}
             {whereSql}
-            ORDER BY c.CardName
+            {BusinessPartnerOrder}
             OFFSET @Skip ROWS FETCH NEXT @PageSize ROWS ONLY";
 
         var items = (await db.QueryAsync<SupplierListItemDto>(new CommandDefinition(listSql, parameters, cancellationToken: ct))).ToList();

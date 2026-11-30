@@ -28,9 +28,13 @@ public interface ISapB1Service
     Task<DashboardSummaryDto> GetDashboardSummaryAsync(CancellationToken ct = default);
 
     Task<PagedResult<CustomerListItemDto>> GetCustomersAsync(PagedRequest request, string? group, CancellationToken ct = default);
+    /// <summary>Every customer matching the list's filters, in the list's order. Page and page size are ignored.</summary>
+    IAsyncEnumerable<CustomerListItemDto> ExportCustomersAsync(PagedRequest request, string? group, CancellationToken ct = default);
     Task<CustomerDetailDto?> GetCustomerByCardCodeAsync(string cardCode, CancellationToken ct = default);
 
     Task<PagedResult<SupplierListItemDto>> GetSuppliersAsync(PagedRequest request, string? group, CancellationToken ct = default);
+    /// <summary>Every supplier matching the list's filters, in the list's order. Page and page size are ignored.</summary>
+    IAsyncEnumerable<SupplierListItemDto> ExportSuppliersAsync(PagedRequest request, string? group, CancellationToken ct = default);
     Task<SupplierDetailDto?> GetSupplierByCardCodeAsync(string cardCode, CancellationToken ct = default);
 
     Task<PagedResult<ItemListItemDto>> GetItemsAsync(PagedRequest request, string? group, CancellationToken ct = default);

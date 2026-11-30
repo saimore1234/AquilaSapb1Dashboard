@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Download } from 'lucide-react';
 import { getSuppliers } from '../api/suppliers';
 import type { SupplierListItem, PagedResult } from '../types';
+import BusinessPartnerExportButton from '../components/BusinessPartnerExportButton';
 import SearchBar from '../components/SearchBar';
 import Pagination from '../components/Pagination';
 import StatusBadge from '../components/StatusBadge';
@@ -10,13 +10,11 @@ import Avatar from '../components/ui/Avatar';
 import { ErrorState, EmptyState } from '../components/StateViews';
 import { TableSkeleton } from '../components/ui/Skeleton';
 import ResponsiveTable, { type ColumnDef } from '../components/ui/ResponsiveTable';
-import { useToast } from '../context/ToastContext';
 import { usePermissions } from '../permissions/usePermissions';
 
 export default function Suppliers() {
   const { canExport } = usePermissions();
   const navigate = useNavigate();
-  const { show } = useToast();
   const [result, setResult] = useState<PagedResult<SupplierListItem> | null>(null);
   const [search, setSearch] = useState('');
   const [activeFilter, setActiveFilter] = useState<string>('all');
@@ -48,21 +46,6 @@ export default function Suppliers() {
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search]);
-
-  function exportCsv() {
-    if (!result || result.items.length === 0) return;
-    const header = ['Vendor Code', 'Name', 'Group', 'Phone', 'Balance', 'Status'];
-    const rows = result.items.map((s) => [s.cardCode, s.cardName, s.groupName ?? '', s.phone ?? '', s.balance, s.active ? 'Active' : 'Inactive']);
-    const csv = [header, ...rows].map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'suppliers.csv';
-    a.click();
-    URL.revokeObjectURL(url);
-    show({ variant: 'success', title: 'Export ready', description: `${result.items.length} suppliers exported (current page).` });
-  }
 
   const columns: ColumnDef<SupplierListItem>[] = [
     {
@@ -99,10 +82,11 @@ export default function Suppliers() {
             <option value="inactive">Inactive</option>
           </select>
           {canExport && (
-            <button className="btn-secondary" onClick={exportCsv} disabled={!result || result.items.length === 0}>
-              <Download className="h-4 w-4" />
-              <span className="hidden sm:inline">Export</span>
-            </button>
+            <BusinessPartnerExportButton
+              kind="suppliers"
+              query={{ search: search || undefined, active: activeFilter === 'all' ? undefined : activeFilter === 'active' }}
+              disabled={!result || result.totalCount === 0}
+            />
           )}
         </div>
       </div>

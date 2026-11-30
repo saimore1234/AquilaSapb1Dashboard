@@ -13,6 +13,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- lets tests point the real queries at temporary tables -->
+    <InternalsVisibleTo Include="SAPB1.Api.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Dapper" Version="2.1.35" />
     <PackageReference Include="HtmlSanitizer" Version="11.0.74" />
     <PackageReference Include="MailKit" Version="5.0.0" />

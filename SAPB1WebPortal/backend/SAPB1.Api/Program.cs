@@ -200,7 +200,8 @@ builder.Services.AddCors(options =>
     {
         policy.WithOrigins(allowedOrigins)
               .AllowAnyHeader()
-              .AllowAnyMethod();
+              .AllowAnyMethod()
+              .WithExposedHeaders(SAPB1.Api.Services.CsvExport.CountHeader);
     });
 });
 

@@ -1,9 +1,11 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SAPB1.Api.Auth;
 using SAPB1.Api.DTOs.Common;
 using SAPB1.Api.DTOs.Customers;
 using SAPB1.Api.Interfaces;
+using SAPB1.Api.Services;
 
 namespace SAPB1.Api.Controllers;
 
@@ -30,6 +32,21 @@ public class CustomersController : ControllerBase
     {
         var result = await _sapB1Service.GetCustomersAsync(request, group, ct);
         return Ok(ApiResponse<PagedResult<CustomerListItemDto>>.Ok(result));
+    }
+
+    /// <summary>
+    /// GET /api/customers/export?search=&amp;group=&amp;active= : every matching customer of the signed-in company as one CSV file, however many
+    /// pages the list has. The number of records is returned in the <see cref="CsvExport.CountHeader"/> header.
+    /// </summary>
+    [HttpGet("export")]
+    [RequirePermission("Customers.Export")]
+    public async Task<IActionResult> Export([FromQuery] PagedRequest request, [FromQuery] string? group, CancellationToken ct)
+    {
+        var file = await CsvExport.WriteAsync(_sapB1Service.ExportCustomersAsync(request, group, ct),
+            new[] { "Card Code", "Name", "Group", "Mobile", "Sales Employee", "Balance", "Status" },
+            c => new object?[] { c.CardCode, c.CardName, c.GroupName, c.Mobile, c.SalesEmployee, c.Balance, c.Active ? "Active" : "Inactive" }, ct);
+        Response.Headers[CsvExport.CountHeader] = file.Count.ToString(CultureInfo.InvariantCulture);
+        return File(file.Content, "text/csv; charset=utf-8", "customers.csv");
     }
 
     /// <summary>GET /api/customers/{cardCode}</summary>
