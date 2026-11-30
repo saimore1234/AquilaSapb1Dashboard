@@ -70,7 +70,14 @@ public class DetectionStatusService
         return new DetectionStatusDto
         {
             CompanyCode = company,
-            BuiltDetectors = new() { new(SalesOrderEvents.Key, "Sales orders", SalesOrderEvents.All, SalesOrderEvents.All.All(e => _registry.Find(e, company) is not null)) },
+            BuiltDetectors = new (string Key, string Label, IReadOnlyList<string> Events)[]
+            {
+                (SalesOrderEvents.Key, "Sales orders", SalesOrderEvents.All),
+                (Documents.DocumentKind.Invoice.Key, "A/R invoices", Documents.DocumentKind.Invoice.Events),
+                (Payments.PaymentEvents.Key, "Incoming payments", Payments.PaymentEvents.All),
+                (Reminders.ReminderEvents.Key, "Invoice reminders", Reminders.ReminderEvents.All),
+                (Documents.DocumentKind.Delivery.Key, "Deliveries", Documents.DocumentKind.Delivery.Events)
+            }.Select(b => new BuiltDetectorDto(b.Key, b.Label, b.Events, b.Events.All(e => _registry.Find(e, company) is not null))).ToList(),
             EngineEnabled = settings.EngineEnabled,
             EngineActivatedAtUtc = DateTime.TryParse(settings.EngineEpoch, System.Globalization.CultureInfo.InvariantCulture,
                 System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out var at) ? at : null,

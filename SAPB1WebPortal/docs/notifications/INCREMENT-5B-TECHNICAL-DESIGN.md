@@ -104,6 +104,8 @@ If the check cannot be made, the message is held until it expires (24 hours).
 
 ## 11. Screens
 
+*Since replaced: the Sales Order Rules tab is now the general **Rules** tab. See [ENGINE-STATUS-AND-DEMO.md](ENGINE-STATUS-AND-DEMO.md).*
+
 - **Sales Order Rules** (new tab, needs `Notification.View`): list, create (`Create`), activate and disable (`Activate`), delete (`Delete`). Conditions are limited to a smallest total and one currency; recipients to salesperson, manager and administrators; no typed addresses, scripts or SQL. **It cannot edit a rule.** Rules with other settings, made through the API, are listed.
 - **Detection** (existing tab, read only): company, whether the sales order detector is registered, and per rule the counts of queued, not queued and failed, with the last result.
 

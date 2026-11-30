@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using SAPB1.Api.Auth;
 using SAPB1.Api.DTOs.Admin;
 using SAPB1.Api.DTOs.Common;
+using SAPB1.Api.Interfaces;
 using SAPB1.Api.Services.Notifications;
 using SAPB1.Api.Services.Notifications.Detection;
 
@@ -23,10 +24,31 @@ public class AdminNotificationQueueController : ControllerBase
     private readonly QueueService _service;
     private readonly DetectionStatusService _detection;
 
-    public AdminNotificationQueueController(QueueService service, DetectionStatusService detection)
+    private readonly QueueStore _store;
+    private readonly ICompanyContext _company;
+
+    public AdminNotificationQueueController(QueueService service, DetectionStatusService detection, QueueStore store, ICompanyContext company)
     {
         _service = service;
         _detection = detection;
+        _store = store;
+        _company = company;
+    }
+
+    /// <summary>Counts and recent messages of the signed-in company over the last 1 to 90 days.</summary>
+    [HttpGet("dashboard")]
+    [RequirePermission("Notification.QueueView")]
+    public async Task<ActionResult<ApiResponse<object>>> Dashboard([FromQuery] int days = 7, [FromQuery] string? eventId = null, [FromQuery] string? search = null,
+        [FromQuery] int page = 1, CancellationToken ct = default)
+    {
+        days = Math.Clamp(days, 1, 90);
+        page = Math.Clamp(page, 1, 10_000);
+        if (search?.Length > 100 || eventId?.Length > 80) return BadRequest(ApiResponse<object>.Fail("The filter is too long."));
+        var data = await _store.DashboardAsync(_company.CompanyCode, DateTime.UtcNow.AddDays(-days), eventId, search, (page - 1) * 15, 15, ct);
+        data.CompanyCode = _company.CompanyCode;
+        data.Days = days;
+        data.SendingAvailable = NotificationDelivery.ProductionSendingAvailable;
+        return Done(data);
     }
 
     private ActionResult<ApiResponse<object>> Done(object data, string? message = null) => Ok(ApiResponse<object>.Ok(data, message!));

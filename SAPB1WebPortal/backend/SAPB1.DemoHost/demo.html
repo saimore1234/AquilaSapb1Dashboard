@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notification Demo</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#17202e; --soft:#5b6678; --line:#e1e5ec; --accent:#2457d6; --ok:#11734b; --bad:#b3261e; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 system-ui, Segoe UI, sans-serif; }
+  .banner { background:#b45309; color:#fff; text-align:center; font-weight:700; padding:8px 16px; position:sticky; top:0; z-index:2; }
+  main { max-width:1180px; margin:0 auto; padding:16px; display:grid; gap:16px; grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  @media (max-width: 860px) { main { grid-template-columns: minmax(0,1fr); } }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; min-width:0; }
+  .wide { grid-column: 1 / -1; }
+  h1 { font-size:20px; margin:0 0 4px; } h2 { font-size:15px; margin:0 0 10px; }
+  p { margin:0 0 8px; color:var(--soft); }
+  button { font:inherit; cursor:pointer; border:1px solid var(--line); background:#fff; border-radius:8px; padding:7px 12px; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button:disabled { opacity:.5; cursor:wait; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  ol.scenarios { list-style:none; margin:0; padding:0; }
+  ol.scenarios li { display:flex; gap:10px; align-items:flex-start; border-top:1px solid var(--line); padding:8px 0; }
+  ol.scenarios .what { flex:1; min-width:0; } .what small { color:var(--soft); display:block; }
+  .tag { font-size:12px; font-weight:700; white-space:nowrap; } .ok { color:var(--ok); } .bad { color:var(--bad); }
+  #log { max-height:520px; overflow:auto; } #log h3 { font-size:13px; margin:10px 0 4px; } #log ul { margin:0; padding-left:18px; }
+  table { width:100%; border-collapse:collapse; } th, td { text-align:left; border-top:1px solid var(--line); padding:6px 8px; vertical-align:top; word-break:break-word; }
+  th { font-size:12px; text-transform:uppercase; color:var(--soft); }
+  .scroll { overflow-x:auto; }
+  tr.msg { cursor:pointer; } tr.msg:hover { background:#f0f4ff; }
+  iframe { width:100%; height:360px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+</style>
+</head>
+<body>
+<div class="banner">SIMULATION / DEMO MODE — NO LIVE SAP CONNECTION</div>
+<main>
+  <section class="wide">
+    <h1>Notification engine demonstration</h1>
+    <p>Made-up companies, customers and documents. Mail goes to a pretend server inside this program, never to the internet.</p>
+    <div class="row">
+      <button class="primary" data-open="DEMOA:Administrator">Open portal: Demo Company A</button>
+      <button data-open="DEMOB:Administrator">Open portal: Demo Company B</button>
+      <button data-open="DEMOA:Viewer">Open portal as a view-only login</button>
+    </div>
+  </section>
+  <section>
+    <div class="row" style="justify-content:space-between"><h2>Scenarios</h2><button id="all">Run all</button></div>
+    <ol class="scenarios" id="scenarios"></ol>
+  </section>
+  <section>
+    <h2>What happened</h2>
+    <div id="log"><p>Run a scenario to see each step and what was checked.</p></div>
+  </section>
+  <section class="wide">
+    <div class="row" style="justify-content:space-between"><h2>Simulated mailbox and queue (newest 40)</h2><span id="count"></span></div>
+    <div class="scroll"><table><thead><tr><th>Status</th><th>Company</th><th>To</th><th>Cc</th><th>Subject</th></tr></thead><tbody id="mail"></tbody></table></div>
+    <div id="preview"></div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+let scenarios = [];
+
+async function get(url, options) {
+  const response = await fetch(url, options);
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.message || response.status);
+  return body;
+}
+
+async function load() {
+  const state = await get('/demo-api/state');
+  scenarios = state.scenarios;
+  $('scenarios').replaceChildren(...scenarios.map((s, i) => {
+    const li = el('li');
+    const what = el('div', undefined, 'what');
+    what.append(el('b', `${i + 1}. ${s.title}`), el('small', s.shows));
+    const tag = el('span', '', 'tag'); tag.id = 'tag-' + s.id;
+    const button = el('button', 'Run'); button.dataset.run = s.id;
+    li.append(what, tag, button);
+    return li;
+  }));
+  await mailbox();
+}
+
+async function run(id) {
+  const tag = $('tag-' + id);
+  tag.textContent = 'running…'; tag.className = 'tag';
+  const result = await get('/demo-api/run/' + id, { method: 'POST' });
+  tag.textContent = result.passed ? 'PASSED' : 'FAILED';
+  tag.className = 'tag ' + (result.passed ? 'ok' : 'bad');
+  const log = $('log');
+  if (!log.querySelector('h3')) log.replaceChildren();
+  const list = el('ul');
+  result.steps.forEach((step) => list.append(el('li', step)));
+  if (result.problem) list.append(el('li', result.problem, 'bad'));
+  const heading = el('h3', result.title + (result.passed ? '' : ' — FAILED'));
+  log.prepend(heading, list);
+  log.scrollTop = 0;
+  await mailbox();
+}
+
+async function mailbox() {
+  const [messages, state] = await Promise.all([get('/demo-api/messages'), get('/demo-api/state')]);
+  $('count').textContent = `${state.mailReceived} message(s) received by the pretend mail server`;
+  $('mail').replaceChildren(...messages.map((m) => {
+    const row = el('tr', undefined, 'msg');
+    const status = m.cancelReason ? `${m.status} (${m.cancelReason})` : m.status;
+    row.append(el('td', status), el('td', m.company), el('td', m.to), el('td', m.cc || '—'), el('td', m.subject));
+    row.onclick = () => preview(m);
+    return row;
+  }));
+}
+
+function preview(m) {
+  const box = $('preview');
+  const frame = document.createElement('iframe');
+  frame.setAttribute('sandbox', '');            // no script, no forms, no navigation
+  frame.title = 'Message preview';
+  frame.srcdoc = '<body style="font-family:sans-serif">' + (m.body || '<i>The content is no longer stored.</i>') + '</body>';
+  const head = el('p', `SIMULATION · To: ${m.to} · Cc: ${m.cc || '—'} · ${m.hasBcc ? 'a Bcc recipient is hidden · ' : ''}Subject: ${m.subject}${m.note ? ' · Note: ' + m.note : ''}`);
+  box.replaceChildren(el('h2', 'Message preview'), head, frame);
+  box.scrollIntoView({ behavior: 'smooth' });
+}
+
+async function busy(work) {
+  const buttons = [...document.querySelectorAll('button')];
+  buttons.forEach((b) => (b.disabled = true));
+  try { await work(); } catch (error) { alert(error.message); } finally { buttons.forEach((b) => (b.disabled = false)); }
+}
+
+document.addEventListener('click', (event) => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  if (button.dataset.run) busy(() => run(button.dataset.run));
+  else if (button.id === 'all') busy(async () => { for (const s of scenarios) await run(s.id); });
+  else if (button.dataset.open) busy(async () => {
+    const [company, role] = button.dataset.open.split(':');
+    const signedIn = await get(`/demo-api/session?company=${company}&role=${role}`);
+    localStorage.setItem('sapb1_token', signedIn.token);
+    localStorage.setItem('sapb1_user', JSON.stringify(signedIn.user));
+    location.href = '/administration/email-notifications';
+  });
+});
+load().catch((error) => alert(error.message));
+</script>
+</body>
+</html>

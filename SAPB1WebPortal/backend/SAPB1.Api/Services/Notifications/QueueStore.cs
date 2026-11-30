@@ -86,6 +86,48 @@ public sealed record Reservation(ReserveStatus Status, long AttemptId = 0, int W
 
 public sealed record QueueFilter(IReadOnlyList<string> Statuses, int? RuleId, DateTime? FromUtc, DateTime? ToUtc, string? Search, bool SearchContent, int Skip, int Take);
 
+public sealed class DashboardCount
+{
+    public string EventId { get; set; } = "";
+    public int? RuleId { get; set; }
+    public string? RuleName { get; set; }
+    public string Status { get; set; } = "";
+    public int Expired { get; set; }
+    public int Held { get; set; }
+    public int Total { get; set; }
+}
+
+public sealed class DashboardMessage
+{
+    public long Id { get; set; }
+    public string EventId { get; set; } = "";
+    public string? RuleName { get; set; }
+    public string EventReference { get; set; } = "";
+    public string? DocumentNumber { get; set; }
+    public string Status { get; set; } = "";
+    public string? CancelReason { get; set; }
+    public DateTime CreatedAtUtc { get; set; }
+}
+
+public sealed class DashboardProblem
+{
+    public string Level { get; set; } = "";
+    public string Stage { get; set; } = "";
+    public int Total { get; set; }
+    public DateTime LastAtUtc { get; set; }
+}
+
+public sealed class DashboardData
+{
+    public string CompanyCode { get; set; } = "";
+    public int Days { get; set; }
+    public bool SendingAvailable { get; set; }
+    public List<DashboardCount> Counts { get; set; } = new();
+    public List<DashboardMessage> Recent { get; set; } = new();
+    public int RecentTotal { get; set; }
+    public List<DashboardProblem> Problems { get; set; } = new();
+}
+
 public sealed record CleanupResult(int Expired, int BodiesRemoved, int LogsDeleted)
 {
     public bool Any => Expired + BodiesRemoved + LogsDeleted > 0;
@@ -218,6 +260,40 @@ public class QueueStore
             $"SELECT MIN(CreatedAtUtc) FROM {_p}Queue WHERE CompanyCode = @company AND Status IN ('Pending', 'RetryPending')", new { company }, cancellationToken: ct));
         return (byStatus, expired, oldest);
     }, ct);
+
+    // ---- dashboard ------------------------------------------------------------------------------
+
+    /// <summary>Counts and recent messages of one company. No addresses, subjects or content: those need the history permission.</summary>
+    public Task<DashboardData> DashboardAsync(string company, DateTime sinceUtc, string? eventId, string? search, int skip, int take, CancellationToken ct = default) =>
+        RunAsync(async db =>
+        {
+            var like = string.IsNullOrWhiteSpace(search) ? null : "%" + search.Trim().Replace("[", "[[]").Replace("%", "[%]").Replace("_", "[_]") + "%";
+            var args = new { company, sinceUtc, eventId = string.IsNullOrWhiteSpace(eventId) ? null : eventId, like, skip, take };
+            var where = "q.CompanyCode = @company AND q.CreatedAtUtc >= @sinceUtc AND (@eventId IS NULL OR q.EventId = @eventId)";
+            var matching = where + " AND (@like IS NULL OR q.EventReference LIKE @like OR q.DocumentNumber LIKE @like OR r.Name LIKE @like)";
+            var from = $"FROM {_p}Queue q LEFT JOIN {_p}Rule r ON r.Id = q.RuleId";
+            using var grid = await db.QueryMultipleAsync(new CommandDefinition($@"
+                SELECT q.EventId, q.RuleId, r.Name AS RuleName, q.Status,
+                       CASE WHEN q.CancelReason = 'Expired' THEN 1 ELSE 0 END AS Expired,
+                       CASE WHEN q.Status IN ('Pending', 'RetryPending') AND q.LastError IS NOT NULL THEN 1 ELSE 0 END AS Held,
+                       COUNT(*) AS Total
+                {from} WHERE {where}
+                GROUP BY q.EventId, q.RuleId, r.Name, q.Status, CASE WHEN q.CancelReason = 'Expired' THEN 1 ELSE 0 END,
+                         CASE WHEN q.Status IN ('Pending', 'RetryPending') AND q.LastError IS NOT NULL THEN 1 ELSE 0 END;
+                SELECT COUNT(*) {from} WHERE {matching};
+                SELECT q.Id, q.EventId, r.Name AS RuleName, q.EventReference, q.DocumentNumber, q.Status, q.CancelReason, q.CreatedAtUtc
+                {from} WHERE {matching} ORDER BY q.Id DESC OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY;
+                SELECT Level, Stage, COUNT(*) AS Total, MAX(AtUtc) AS LastAtUtc FROM {_p}Log
+                WHERE CompanyCode = @company AND AtUtc >= @sinceUtc AND Level <> 'Info' GROUP BY Level, Stage ORDER BY MAX(AtUtc) DESC;",
+                args, cancellationToken: ct));
+            var counts = (await grid.ReadAsync<DashboardCount>()).ToList();
+            var total = await grid.ReadSingleAsync<int>();
+            var recent = (await grid.ReadAsync<DashboardMessage>()).ToList();
+            var problems = (await grid.ReadAsync<DashboardProblem>()).ToList();
+            foreach (var m in recent) m.CreatedAtUtc = DateTime.SpecifyKind(m.CreatedAtUtc, DateTimeKind.Utc);
+            foreach (var p in problems) p.LastAtUtc = DateTime.SpecifyKind(p.LastAtUtc, DateTimeKind.Utc);
+            return new DashboardData { Counts = counts, Recent = recent, RecentTotal = total, Problems = problems };
+        }, ct);
 
     // ---- worker ---------------------------------------------------------------------------------
 

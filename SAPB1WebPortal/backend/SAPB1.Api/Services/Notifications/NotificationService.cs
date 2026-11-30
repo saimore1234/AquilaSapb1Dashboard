@@ -220,6 +220,17 @@ public class NotificationService
             if (template is null || !template.IsEnabled || template.EventId != ev.Id) blockers.Add("The template is missing, disabled or for another event.");
         }
         if (!rule.Recipients.Any(r => r.Kind == "To")) blockers.Add("Add at least one To recipient.");
+        // what was saved is checked again against the event as it is now
+        blockers.AddRange(Conditions.Validate(FromJson(rule.ConditionsJson), ev));
+        foreach (var recipient in rule.Recipients)
+        {
+            if (!ev.RecipientTypes.Contains(recipient.RecipientType)) blockers.Add($"'{recipient.RecipientType}' is not a recipient available for {ev.Name}.");
+            blockers.AddRange(Conditions.Validate(FromJson(recipient.ConditionsJson), ev));
+        }
+        if (rule.TemplateId is { } textId && await _store.GetTemplateAsync(Company, textId, ct) is { } text && text.EventId == ev.Id)
+            blockers.AddRange(Templates.Validate(text.Subject, text.BodyHtml, text.BodyText, ev));
+        if (await SameAsActiveAsync(rule, ct) is { } twin)
+            blockers.Add($"The active rule \"{twin}\" already does exactly this (same event, conditions, recipients, message and schedule).");
         var settings = await _settings.GetSettingsAsync(Company, ct);
         if (!settings.AllowCustomerEmails && rule.Recipients.Any(r => r.RecipientType == "Customer")) blockers.Add("Sending to customers is switched off.");
         if (!settings.AllowSupplierEmails && rule.Recipients.Any(r => r.RecipientType == "Supplier")) blockers.Add("Sending to suppliers is switched off.");
@@ -235,6 +246,24 @@ public class NotificationService
             else if (ScheduleCalculator.NextUtc(ToSchedule(rule.Schedule), DateTime.UtcNow) is null) blockers.Add("The schedule has no future run.");
         }
         return blockers;
+    }
+
+    /// <summary>An active rule that would send the very same messages a second time.</summary>
+    private async Task<string?> SameAsActiveAsync(RuleRecord rule, CancellationToken ct)
+    {
+        // the message is compared by what it says: two copies of one text are the same message
+        async Task<string> Shape(RuleRecord r)
+        {
+            var text = r.TemplateId is { } id ? await _store.GetTemplateAsync(Company, id, ct) : null;
+            return string.Join("\u0001", r.ConditionsJson, text?.Subject, text?.BodyHtml, text?.BodyText,
+                string.Join(";", r.Recipients.Select(x => $"{x.Kind}:{x.RecipientType}:{x.Value?.ToLowerInvariant()}:{x.ConditionsJson}").Order(StringComparer.Ordinal)),
+                r.Schedule is { } s ? $"{s.Frequency},{s.TimeOfDay},{s.DaysOfWeek},{s.DayOfMonth},{s.IntervalMinutes},{s.TimeZoneId}" : "");
+        }
+        var shape = await Shape(rule);
+        var (others, _) = await _store.ListRulesAsync(Company, "Active", rule.EventId, null, 0, 200, ct);
+        foreach (var other in others.Where(o => o.Id != rule.Id))
+            if (await _store.GetRuleAsync(Company, other.Id, ct) is { } full && await Shape(full) == shape) return full.Name;
+        return null;
     }
 
     private static Schedule ParseSchedule(NotificationScheduleDto s)
@@ -318,11 +347,30 @@ public class NotificationService
         ThrowIf(Templates.Validate(input.Subject, input.BodyHtml, input.BodyText, ev));
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddMinutes(330));
         var data = ev.Fields.ToDictionary(f => f.Name, f => (object?)(f.Type switch { FieldType.Number => 12345.50m, FieldType.Date => today, _ => $"Sample {f.Label.ToLowerInvariant()}" }));
+        foreach (var extra in ev.ExtraVariables ?? Array.Empty<string>()) data[extra] = extra == "InvoiceCount" ? 2m : "INR 20,845.75";
         data["CompanyName"] = "Sample company";
         data["EventDate"] = today;
         data["PortalLink"] = "https://portal.example.com";
         return Templates.Render(input.Subject, input.BodyHtml, input.BodyText, ev, data,
-            new[] { new ItemLine("ITEM-1", "Sample item", 10, 1500), new ItemLine("ITEM-2", "Another sample item", 2.5m, 845.75m) });
+            new[] { new ItemLine("ITEM-1", "Sample item", 10, 1500), new ItemLine("ITEM-2", "Another sample item", 2.5m, 845.75m) }, SampleTable(ev, today));
+    }
+
+    /// <summary>Invented rows for the preview of a message whose table is not document lines.</summary>
+    private static MessageTable? SampleTable(NotificationEvent ev, DateOnly today)
+    {
+        if (ev.DocumentType == "Payment")
+            return new MessageTable(new[] { new TableColumn("Invoice"), new TableColumn("Invoice total", true), new TableColumn("Paid now", true), new TableColumn("Still outstanding", true) },
+                new[] { new object?[] { "1001", 15000m, 10000m, 5000m } });
+        if (!ev.Id.StartsWith("payment.invoice.", StringComparison.Ordinal)) return null;
+        return new MessageTable(
+            new[] { new TableColumn("Customer"), new TableColumn("Invoice"), new TableColumn("Invoice date"), new TableColumn("Due date"), new TableColumn("Currency"),
+                new TableColumn("Amount", true), new TableColumn("Outstanding", true), new TableColumn("Status") },
+            new[]
+            {
+                new object?[] { "Sample customer A", "1001", today.AddDays(-40), today.AddDays(-10), "INR", 15000m, 15000m, "Overdue by 10 day(s)" },
+                new object?[] { "Sample customer B", "1002", today.AddDays(-35), today.AddDays(-5), "INR", 5845.75m, 5845.75m, "Overdue by 5 day(s)" }
+            },
+            new[] { "Total outstanding, INR: 20,845.75 (2 invoice(s))" });
     }
 
     public Task<List<NotificationAuditDto>> AuditAsync(string entity, int id, CancellationToken ct) => _store.AuditAsync(Company, entity, id, ct);

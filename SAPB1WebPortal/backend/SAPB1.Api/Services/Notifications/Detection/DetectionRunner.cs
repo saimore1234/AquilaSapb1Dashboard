@@ -327,7 +327,7 @@ public class DetectionRunner
                 try
                 {
                     var result = await _runner._enqueuer.EnqueueAsync(Company, new EnqueueRequest(Rule.Id, item.DocumentReference, item.Occurrence, item.Context,
-                        item.DocumentNumber, lines, RequiredEngineEpoch: Epoch), ct, _directory);
+                        item.DocumentNumber, lines, RequiredEngineEpoch: Epoch, Table: item.Table), ct, _directory);
                     outcome = result.Outcome.ToString();
                     queueId = result.QueueId;
                     if (result.Outcome == EnqueueOutcome.Queued) Queued++;
@@ -357,7 +357,7 @@ public class DetectionRunner
     }
 
     /// <summary>The time limit every detector call runs under.</summary>
-    private static async Task<T> Timed<T>(Func<CancellationToken, Task<T>> call, CancellationToken ct)
+    internal static async Task<T> Timed<T>(Func<CancellationToken, Task<T>> call, CancellationToken ct)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromSeconds(DetectionOptions.CallTimeoutSeconds));
@@ -365,7 +365,7 @@ public class DetectionRunner
     }
 
     /// <summary>For one run only: the salesperson list and each partner lookup are read once. Delivery always reads afresh.</summary>
-    private sealed class CachedSapDirectory : ISapEmailDirectory
+    internal sealed class CachedSapDirectory : ISapEmailDirectory
     {
         private readonly ISapEmailDirectory _inner;
         private Task<List<SapSalesperson>>? _people;

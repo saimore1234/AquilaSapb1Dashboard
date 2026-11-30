@@ -9,7 +9,8 @@ namespace SAPB1.Api.Services.Notifications;
 /// <param name="AsOf">The business date conditions are judged for (a recovery run); null means today.</param>
 /// <param name="RequiredEngineEpoch">Refuse if the engine has been switched since this "on" period.</param>
 public sealed record EnqueueRequest(int RuleId, string DocumentReference, string Occurrence, RecipientContext Context, string? DocumentNumber = null,
-    IReadOnlyList<ItemLine>? Items = null, DateTime? OccurrenceAtUtc = null, DateOnly? AsOf = null, string? RequiredEngineEpoch = null);
+    IReadOnlyList<ItemLine>? Items = null, DateTime? OccurrenceAtUtc = null, DateOnly? AsOf = null, string? RequiredEngineEpoch = null,
+    MessageTable? Table = null, bool ConditionsApplied = false);
 
 public enum EnqueueOutcome { Queued, Duplicate, NotQueued }
 
@@ -78,7 +79,8 @@ public class NotificationEnqueuer
         var expiresAt = ev.TriggerType == "Scheduled" ? NotificationDelivery.BusinessDayEndUtc(today, zone) : (DateTime?)null;
         if (expiresAt <= DateTime.UtcNow) return await NotQueued("The business day of this reminder has ended.");
 
-        if (!Conditions.Evaluate(NotificationService.FromJson(rule.ConditionsJson), ev, request.Context.Data, today))
+        // a summary applies the conditions to each document before grouping them: the grouped values cannot be judged again
+        if (!request.ConditionsApplied && !Conditions.Evaluate(NotificationService.FromJson(rule.ConditionsJson), ev, request.Context.Data, today))
             return new EnqueueResult(EnqueueOutcome.NotQueued, null, "The rule's conditions are not met.");
 
         var sap = directory ?? _sap.For(company);
@@ -105,7 +107,7 @@ public class NotificationEnqueuer
             ["EventDate"] = today,
             ["PortalLink"] = _config["Notifications:PortalLink"] ?? ""
         };
-        var message = Templates.Render(template.Subject, template.BodyHtml, template.BodyText, ev, data, request.Items);
+        var message = Templates.Render(template.Subject, template.BodyHtml, template.BodyText, ev, data, request.Items, request.Table);
 
         // a summary is produced once per salesperson, so the salesperson is part of what makes it unique
         var perSalesperson = ev.DocumentType == "Summary" ? request.Context.SalespersonCode : null;

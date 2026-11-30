@@ -121,6 +121,8 @@ builder.Services.AddScoped<SAPB1.Api.Services.Notifications.QueueService>();
 builder.Services.AddScoped(sp => new SAPB1.Api.Services.Notifications.Detection.DetectionStore(sp.GetRequiredService<IPortalConnectionFactory>()));
 builder.Services.AddScoped<SAPB1.Api.Services.Notifications.Detection.EventRegistry>();
 builder.Services.AddScoped<SAPB1.Api.Services.Notifications.Detection.DetectionRunner>();
+// does nothing: no invoice reader is registered
+builder.Services.AddScoped<SAPB1.Api.Services.Notifications.Detection.Reminders.ReminderRunner>();
 builder.Services.AddScoped<SAPB1.Api.Services.Notifications.Detection.DetectionStatusService>();
 builder.Services.AddHostedService<SAPB1.Api.Services.Notifications.Detection.NotificationDetectionWorker>();
 builder.Services.AddHostedService<SAPB1.Api.Services.Notifications.NotificationWorker>();

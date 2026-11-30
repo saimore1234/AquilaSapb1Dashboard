@@ -194,5 +194,16 @@ public class DetectionStore
                           AND l.Position > ISNULL(s.HighPosition, 0) - @overlap)",
         new { company, olderThanDays, overlap }, cancellationToken: ct)), ct);
 
+    /// <summary>
+    /// Invoices this rule has reminded about since that day. A message that was cancelled (expired, or no longer true) never reached
+    /// anyone, so it does not count.
+    /// </summary>
+    public Task<HashSet<string>> RemindedAsync(string company, int ruleId, int afterDay, CancellationToken ct = default) => RunAsync(async db =>
+        (await db.QueryAsync<string>(new CommandDefinition($@"
+            SELECT l.EventReference FROM {_p}DetectionLedger l
+            WHERE l.CompanyCode = @company AND l.RuleId = @ruleId AND l.Outcome = 'Reminded' AND l.Position > @afterDay
+              AND NOT EXISTS (SELECT 1 FROM {_p}Queue q WHERE q.Id = l.QueueId AND q.Status IN ('Cancelled', 'Failed'))",
+            new { company, ruleId, afterDay = (long)afterDay }, cancellationToken: ct))).ToHashSet(StringComparer.Ordinal), ct);
+
     private static string? Cut(string? text, int length) => text is null || text.Length <= length ? text : text[..length];
 }

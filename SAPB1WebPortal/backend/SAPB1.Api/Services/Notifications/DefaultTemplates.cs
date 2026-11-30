@@ -31,5 +31,32 @@ public static class DefaultTemplates
             "<p>A sales order has been cancelled.</p>\n" + OrderTable)
     };
 
+    private static string Rows(params (string Label, string Variable)[] rows) => "<table style=\"border-collapse: collapse\">\n"
+        + string.Concat(rows.Select(r => "<tr><td>" + r.Label + "</td><td>{{" + r.Variable + "}}</td></tr>\n")) + "</table>\n<p>{{CompanyName}}</p>";
+
+    private static DefaultTemplate Document(string name, string what, string subject) => new(name, subject, "<p>" + what + "</p>\n" + Rows(
+        ("Number", "DocumentNumber"), ("Status", "DocumentStatus"), ("Customer", "CustomerName"), ("Salesperson", "SalespersonName"),
+        ("Document date", "DocumentDate"), ("Due date", "DueDate"), ("SAP document total", "TotalAmount"), ("Currency", "Currency")));
+
+    private static DefaultTemplate Payment(string name, string what) => new(name, name + " {{DocumentNumber}} from {{CustomerName}}", "<p>" + what + "</p>\n{{ItemsTable}}\n" + Rows(
+        ("Payment", "DocumentNumber"), ("Customer", "CustomerName"), ("Salesperson", "SalespersonName"), ("Payment date", "DocumentDate"),
+        ("Payment amount", "TotalAmount"), ("Currency", "Currency")));
+
+    private static DefaultTemplate Reminder(string name, string what) => new(name, name + ": {{InvoiceCount}} invoice(s) for {{SalespersonName}}",
+        "<p>Dear {{SalespersonName}},</p>\n<p>" + what + "</p>\n{{ItemsTable}}\n<p>Please follow up with the customers.</p>\n<p>{{CompanyName}}</p>");
+
+    static DefaultTemplates()
+    {
+        ById["sales.invoice.created"] = Document("Invoice created", "A new A/R invoice has been entered.", "Invoice {{DocumentNumber}} created for {{CustomerName}}");
+        ById["sales.invoice.cancelled"] = Document("Invoice cancelled", "An A/R invoice has been cancelled.", "Invoice {{DocumentNumber}} cancelled for {{CustomerName}}");
+        ById["sales.delivery.created"] = Document("Delivery created", "A delivery has been entered.", "Delivery {{DocumentNumber}} created for {{CustomerName}}");
+        ById["sales.delivery.cancelled"] = Document("Delivery cancelled", "A delivery has been cancelled.", "Delivery {{DocumentNumber}} cancelled for {{CustomerName}}");
+        ById["payment.received"] = Payment("Payment received", "A customer payment has been received.");
+        ById["payment.partial"] = Payment("Partial payment received", "A customer payment leaves an invoice partly unpaid.");
+        ById["payment.invoice.due"] = Reminder("Invoices falling due", "These invoices fall due within the next 7 days.");
+        ById["payment.invoice.duetoday"] = Reminder("Invoices due today", "These invoices are due today.");
+        ById["payment.invoice.overdue"] = Reminder("Overdue invoices", "These invoices are overdue.");
+    }
+
     public static DefaultTemplate? For(string eventId) => ById.GetValueOrDefault(eventId);
 }

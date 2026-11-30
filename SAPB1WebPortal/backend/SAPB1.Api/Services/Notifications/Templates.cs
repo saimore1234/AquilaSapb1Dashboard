@@ -8,6 +8,11 @@ namespace SAPB1.Api.Services.Notifications;
 
 public sealed record ItemLine(string ItemCode, string Description, decimal Quantity, decimal Amount);
 
+public sealed record TableColumn(string Header, bool Right = false);
+
+/// <summary>A table other than document lines, for {{ItemsTable}}: payment applications or a reminder summary. Every cell is encoded.</summary>
+public sealed record MessageTable(IReadOnlyList<TableColumn> Columns, IReadOnlyList<IReadOnlyList<object?>> Rows, IReadOnlyList<string>? Footer = null);
+
 public sealed record RenderedMessage(string Subject, string Html, string Text);
 
 /// <summary>
@@ -41,7 +46,7 @@ public static class Templates
     }
 
     public static RenderedMessage Render(string subject, string html, string? text, NotificationEvent ev,
-        IReadOnlyDictionary<string, object?> data, IReadOnlyList<ItemLine>? items = null)
+        IReadOnlyDictionary<string, object?> data, IReadOnlyList<ItemLine>? items = null, MessageTable? table = null)
     {
         var problems = Validate(subject, html, text, ev);
         if (problems.Count > 0) throw new ArgumentException(string.Join(" ", problems));
@@ -51,11 +56,11 @@ public static class Templates
         renderedSubject = Regex.Replace(renderedSubject, @"[\x00-\x1F\x7F]+", " ").Trim(); // a value must never add mail headers
         if (renderedSubject.Length > MaxSubject) renderedSubject = renderedSubject[..MaxSubject];
 
-        var renderedHtml = Variable.Replace(html, m => m.Groups[1].Value == "ItemsTable" ? ItemsHtml(items) : WebUtility.HtmlEncode(Value(m.Groups[1].Value)));
+        var renderedHtml = Variable.Replace(html, m => m.Groups[1].Value == "ItemsTable" ? (table is null ? ItemsHtml(items) : TableHtml(table)) : WebUtility.HtmlEncode(Value(m.Groups[1].Value)));
         renderedHtml = Sanitize(renderedHtml);
         var renderedText = string.IsNullOrWhiteSpace(text)
             ? ToText(renderedHtml)
-            : Variable.Replace(text, m => m.Groups[1].Value == "ItemsTable" ? ItemsText(items) : Value(m.Groups[1].Value));
+            : Variable.Replace(text, m => m.Groups[1].Value == "ItemsTable" ? (table is null ? ItemsText(items) : TableText(table)) : Value(m.Groups[1].Value));
         return new RenderedMessage(renderedSubject, renderedHtml, renderedText);
     }
 
@@ -79,7 +84,33 @@ public static class Templates
         return s.Sanitize(html);
     }
 
-    private static string Format(object? v) => v switch
+    private static string TableHtml(MessageTable table)
+    {
+        var b = new StringBuilder("<table style=\"border-collapse: collapse; width: 100%\"><thead><tr>");
+        string Align(int i) => table.Columns[i].Right ? "right" : "left";
+        // mail clients and the clean-up step drop most cell styling, so the space between columns is part of the content
+        const string gap = "&#160;&#160;&#160;";
+        for (var i = 0; i < table.Columns.Count; i++)
+            b.Append("<th align=\"").Append(Align(i)).Append("\">").Append(WebUtility.HtmlEncode(table.Columns[i].Header)).Append(gap).Append("</th>");
+        b.Append("</tr></thead><tbody>");
+        foreach (var row in table.Rows.Take(200))
+        {
+            b.Append("<tr>");
+            for (var i = 0; i < table.Columns.Count; i++)
+                b.Append("<td align=\"").Append(Align(i)).Append("\">").Append(WebUtility.HtmlEncode(Format(i < row.Count ? row[i] : null))).Append(gap).Append("</td>");
+            b.Append("</tr>");
+        }
+        b.Append("</tbody></table>");
+        foreach (var line in table.Footer ?? Array.Empty<string>()) b.Append("<p><b>").Append(WebUtility.HtmlEncode(line)).Append("</b></p>");
+        return b.ToString();
+    }
+
+    private static string TableText(MessageTable table) => string.Join("\n",
+        new[] { string.Join(" | ", table.Columns.Select(c => c.Header)) }
+            .Concat(table.Rows.Take(200).Select(r => string.Join(" | ", r.Select(Format))))
+            .Concat(table.Footer ?? Array.Empty<string>()));
+
+    internal static string Format(object? v) => v switch
     {
         null => "",
         DateOnly d => d.ToString("dd MMM yyyy", CultureInfo.InvariantCulture),

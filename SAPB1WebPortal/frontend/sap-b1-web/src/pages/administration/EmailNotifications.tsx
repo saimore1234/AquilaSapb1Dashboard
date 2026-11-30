@@ -6,7 +6,8 @@ import PreviewTestTab from '../../components/admin/notifications/PreviewTestTab'
 import QueueTab from '../../components/admin/notifications/QueueTab';
 import DeliveryLogsTab from '../../components/admin/notifications/DeliveryLogsTab';
 import DetectionTab from '../../components/admin/notifications/DetectionTab';
-import SalesOrderRulesTab from '../../components/admin/notifications/SalesOrderRulesTab';
+import RuleBuilderTab from '../../components/admin/notifications/RuleBuilderTab';
+import DashboardTab from '../../components/admin/notifications/DashboardTab';
 import { useAuth } from '../../context/AuthContext';
 
 export default function EmailNotificationsPage() {
@@ -14,13 +15,14 @@ export default function EmailNotificationsPage() {
   const can = (action: string) => hasPermission('Notification', undefined, action);
 
   const tabs: TabItem[] = [
+    ...(can('QueueView') ? [{ key: 'dashboard', label: 'Dashboard', content: <DashboardTab /> }] : []),
+    ...(can('View') ? [{ key: 'rules', label: 'Rules', content: <RuleBuilderTab /> }] : []),
     ...(can('SettingsManage') ? [
       { key: 'managers', label: 'Manager Mapping', content: <ManagerMappingTab /> },
       { key: 'users', label: 'User Emails', content: <UserEmailsTab /> },
       { key: 'safeguards', label: 'Safeguard Settings', content: <SafeguardsTab /> }
     ] : []),
     ...(can('Test') ? [{ key: 'preview', label: 'Preview & Test', content: <PreviewTestTab /> }] : []),
-    ...(can('View') ? [{ key: 'orders', label: 'Sales Order Rules', content: <SalesOrderRulesTab /> }] : []),
     ...(can('QueueView') ? [
       { key: 'queue', label: 'Queue', content: <QueueTab key="queue" view="queue" /> },
       { key: 'detection', label: 'Detection', content: <DetectionTab /> }

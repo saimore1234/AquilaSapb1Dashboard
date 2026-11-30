@@ -75,6 +75,7 @@ public class NotificationDetectionWorker : BackgroundService
         {
             using var scope = _scopes.CreateScope();
             await scope.ServiceProvider.GetRequiredService<DetectionRunner>().RunAsync(company, _id, ct);
+            await scope.ServiceProvider.GetRequiredService<Reminders.ReminderRunner>().RunAsync(company, _id, ct: ct);
         }
         catch (NotificationSchemaMissingException) { /* the migration scripts have not been run */ }
         catch (Exception ex) when (!ct.IsCancellationRequested)

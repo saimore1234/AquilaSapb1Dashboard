@@ -23,6 +23,9 @@ public static class DetectionStrategies
     /// The detector must implement <see cref="IChangeEventDetector"/>.
     /// </summary>
     public const string Changed = "Changed";
+
+    /// <summary>Runs at a rule's scheduled times, by the reminder runner. The detection runner leaves these alone.</summary>
+    public const string Schedule = "Schedule";
 }
 
 /// <param name="Position">The detector's ever-increasing number for this item. Several items may share one, but fewer than a page.</param>
@@ -31,7 +34,8 @@ public static class DetectionStrategies
 /// <param name="OccurredAtUtc">When it happened, if known: older than the catch-up window is not announced.</param>
 /// <param name="LoadItems">Reads the document lines, and only for an item not dealt with before.</param>
 public sealed record DetectedEvent(long Position, string DocumentReference, string Occurrence, RecipientContext Context, string? DocumentNumber = null,
-    IReadOnlyList<ItemLine>? Items = null, DateTime? OccurredAtUtc = null, Func<CancellationToken, Task<IReadOnlyList<ItemLine>>>? LoadItems = null);
+    IReadOnlyList<ItemLine>? Items = null, DateTime? OccurredAtUtc = null, Func<CancellationToken, Task<IReadOnlyList<ItemLine>>>? LoadItems = null,
+    MessageTable? Table = null);
 
 /// <summary>
 /// Finds events by reading. Implementations must only read, must honour the cancellation token (it carries the time limit), and must

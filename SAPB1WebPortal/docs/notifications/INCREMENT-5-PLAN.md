@@ -1,6 +1,6 @@
 # Increment 5 plan: event detection and scheduling
 
-For: the project owner and developers. Status: **Phase 5A committed. Phase 5B (sales order created and cancelled) built and tested with mock data, not committed, not connected to SAP. 5C to 5F not started.** Builds on increment 4.
+For: the project owner and developers. Status: **Phases 5A and 5B committed. 5C to 5F built on mock data, not committed, not connected to SAP.** Builds on increment 4. What was actually built, and how it differs from this plan: [ENGINE-STATUS-AND-DEMO.md](ENGINE-STATUS-AND-DEMO.md).
 
 Phase 5B: [design](INCREMENT-5B-TECHNICAL-DESIGN.md), [queries and SAP schema notes](INCREMENT-5B-SALES-ORDER-QUERIES.md), [tests](INCREMENT-5B-TEST-PLAN.md).
 

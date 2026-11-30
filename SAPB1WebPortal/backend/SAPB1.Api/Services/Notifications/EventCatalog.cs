@@ -10,11 +10,12 @@ public sealed record EventField(string Name, string Label, FieldType Type);
 /// <summary>One catalogued event. The fields are the only data a condition can use; the variables the only data a template can use.</summary>
 public sealed record NotificationEvent(
     string Id, string Name, string Category, string Description, string TriggerType, string DocumentType,
-    IReadOnlyList<EventField> Fields, IReadOnlyList<string> RecipientTypes, EventStatus Status, string? StatusNote = null)
+    IReadOnlyList<EventField> Fields, IReadOnlyList<string> RecipientTypes, EventStatus Status, string? StatusNote = null,
+    IReadOnlyList<string>? ExtraVariables = null)
 {
     /// <summary>Every field plus the values the portal adds to any message.</summary>
     public IReadOnlyList<string> Variables =>
-        Fields.Select(f => f.Name).Concat(EventCatalog.CommonVariables).Concat(DocumentType is "Summary" or "Item" ? Array.Empty<string>() : new[] { "ItemsTable" }).Distinct().ToList();
+        Fields.Select(f => f.Name).Concat(ExtraVariables ?? Array.Empty<string>()).Concat(EventCatalog.CommonVariables).Concat(DocumentType is "Summary" or "Item" ? Array.Empty<string>() : new[] { "ItemsTable" }).Distinct().ToList();
 }
 
 /// <summary>
@@ -59,6 +60,27 @@ public static class EventCatalog
             T("Cancelled", "Cancelled (Yes or No)"), T("CustomerReference", "Customer reference number"), T("EventType", "What happened"), T("CompanyCode", "Company code") })
         .Concat(Customer).Concat(Sales.Where(f => f.Name != "SalespersonEmail")).ToArray();
 
+    // each of these offers exactly what its detector supplies
+    private static readonly EventField[] Entry = { T("DocumentEntry", "SAP document entry"), T("EventType", "What happened"), T("CompanyCode", "Company code") };
+    private static readonly EventField[] SalesPerson = Sales.Where(f => f.Name != "SalespersonEmail").ToArray();
+    private static readonly EventField[] Header = Document.Where(f => f.Name != "WarehouseName")
+        .Concat(new[] { T("Currency", "Document currency"), T("Cancelled", "Cancelled (Yes or No)"), T("CustomerReference", "Customer reference number") })
+        .Concat(Entry).Concat(Customer).Concat(SalesPerson).ToArray();
+    private static readonly EventField[] InvoiceFields = Header.Concat(new[] { N("PaidAmount", "Paid amount"), N("OutstandingAmount", "Outstanding amount") }).ToArray();
+    private static readonly EventField[] PaymentFields =
+        new[] { T("DocumentNumber", "Payment number"), D("DocumentDate", "Payment date"), N("TotalAmount", "Payment amount"), N("PaidAmount", "Applied to invoices"),
+            N("OutstandingAmount", "Still outstanding on those invoices"), T("Currency", "Currency"), T("BranchName", "Branch") }
+        .Concat(Entry).Concat(Customer).Concat(SalesPerson).ToArray();
+    // reminder conditions are judged invoice by invoice; the message then summarises them per salesperson
+    private static readonly EventField[] ReminderFields =
+        new[] { T("DocumentNumber", "Invoice number"), D("DocumentDate", "Invoice date"), D("DueDate", "Due date"), N("TotalAmount", "Invoice amount"),
+            N("OutstandingAmount", "Outstanding amount"), N("DaysOverdue", "Days overdue"), T("Currency", "Currency"), T("BranchName", "Branch"),
+            T("EventType", "Reminder type"), T("CompanyCode", "Company code") }
+        .Concat(Customer).Concat(SalesPerson).ToArray();
+    private static readonly string[] ReminderVariables = { "InvoiceCount", "TotalsByCurrency" };
+    // a summary covers many customers, so it can never be addressed to one
+    private static readonly string[] ReminderRecipients = { "AssignedSalesperson", "SalespersonManager", "PortalAdministrator", "UsersWithRole", "SelectedUser", "Salesperson", "SelectedAddress" };
+
     private static readonly string[] Internal = { "PortalAdministrator", "UsersWithRole", "SelectedUser", "Salesperson", "SelectedAddress" };
     private static readonly string[] SalesRecipients = new[] { "AssignedSalesperson", "SalespersonManager", "DocumentOwner", "DocumentCreator", "Customer" }.Concat(Internal).ToArray();
     private static readonly string[] PurchaseRecipients = new[] { "DocumentOwner", "DocumentCreator", "Supplier" }.Concat(Internal).ToArray();
@@ -84,14 +106,18 @@ public static class EventCatalog
             ("sales.creditmemo.created", "A/R Credit Memo Created", "CreditMemo"), ("sales.quotation.created", "Quotation Created", "Quotation"),
             ("sales.quotation.updated", "Quotation Updated", "Quotation"), ("sales.quotation.converted", "Quotation Converted to Sales Order", "Quotation")
         })
-            yield return id is "sales.order.created" or "sales.order.cancelled"
-                ? E(id, name, "Sales", "Event", doc, SalesOrder, SalesOrderRecipients, note: BuiltNotConnected)
-                : E(id, name, "Sales", "Event", doc, SalesDoc, SalesRecipients);
+            yield return id switch
+            {
+                "sales.order.created" or "sales.order.cancelled" => E(id, name, "Sales", "Event", doc, SalesOrder, SalesOrderRecipients, note: BuiltNotConnected),
+                "sales.delivery.created" or "sales.delivery.cancelled" => E(id, name, "Sales", "Event", doc, Header, SalesOrderRecipients, note: BuiltNotConnected),
+                _ => E(id, name, "Sales", "Event", doc, SalesDoc, SalesRecipients)
+            };
 
         foreach (var (id, name) in new[] { ("sales.order.pendingapproval", "Sales Order Pending Approval"), ("sales.order.approved", "Sales Order Approved"), ("sales.order.rejected", "Sales Order Rejected") })
             yield return E(id, name, "Sales", "Event", "SalesOrder", SalesApproval, SalesRecipients);
         foreach (var (id, name) in new[] { ("sales.invoice.created", "A/R Invoice Created"), ("sales.invoice.updated", "A/R Invoice Updated"), ("sales.invoice.cancelled", "A/R Invoice Cancelled") })
-            yield return E(id, name, "Sales", "Event", "Invoice", Receivable, SalesRecipients);
+            yield return id == "sales.invoice.updated" ? E(id, name, "Sales", "Event", "Invoice", Receivable, SalesRecipients)
+                : E(id, name, "Sales", "Event", "Invoice", InvoiceFields, SalesRecipients, note: BuiltNotConnected);
         yield return E("sales.quotation.expiring", "Quotation Expiring", "Sales", "Scheduled", "Quotation", SalesDoc, SalesRecipients);
 
         foreach (var (id, name) in new[]
@@ -99,9 +125,11 @@ public static class EventCatalog
             ("payment.received", "Payment Received"), ("payment.incoming.created", "Incoming Payment Created"),
             ("payment.applied", "Payment Applied to Invoice"), ("payment.partial", "Partial Payment Received")
         })
-            yield return E(id, name, "Payments", "Event", "Payment", Receivable, SalesRecipients);
+            yield return id is "payment.received" or "payment.partial"
+                ? E(id, name, "Payments", "Event", "Payment", PaymentFields, SalesOrderRecipients, note: BuiltNotConnected)
+                : E(id, name, "Payments", "Event", "Payment", Receivable, SalesRecipients);
         foreach (var (id, name) in new[] { ("payment.invoice.due", "Invoice Payment Due"), ("payment.invoice.duetoday", "Invoice Due Today"), ("payment.invoice.overdue", "Invoice Overdue") })
-            yield return E(id, name, "Payments", "Scheduled", "Invoice", Receivable, SalesRecipients);
+            yield return E(id, name, "Payments", "Scheduled", "Invoice", ReminderFields, ReminderRecipients, note: BuiltNotConnected) with { ExtraVariables = ReminderVariables };
         yield return E("payment.outstanding.threshold", "Outstanding Amount Threshold Reached", "Payments", "Scheduled", "Invoice", Receivable, SalesRecipients);
         foreach (var (id, name) in new[] { ("payment.credit.warning", "Credit Limit Warning"), ("payment.credit.exceeded", "Credit Limit Exceeded") })
             yield return E(id, name, "Payments", "Scheduled", "Invoice", Credit, SalesRecipients, EventStatus.Unsupported, "No customer has a credit limit in SAP.");

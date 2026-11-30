@@ -96,10 +96,17 @@ First events to implement: sales order created, A/R invoice created, invoice due
 | 3 | Complete and tested with mock data: recipient resolver, manager mapping, portal user emails, safeguards, preview, test send, and their screens under Administration → Email Notifications. Committed |
 | 4 | Complete and tested with mock data and a fake mail server: queue, sender, retry, locking, hourly limit, unknown-outcome review, retention, background read-only SAP lookups, Queue, History and Delivery Logs screens. Committed |
 | 5A | Complete and tested with mock data: engine switch enforcement, expiry, delivery-check framework, event registry, detection runner, positions, ledger, leases, separate SAP read connection, Detection screen. Committed |
-| 5B | Complete and tested with mock data: sales order created and cancelled detector and delivery check, reading changed documents, SQL reader (not connected), standard texts, minimal rule screen. Not committed. No SAP data is read |
-| 5C to 8 | Not started. See `INCREMENT-5-PLAN.md` |
+| 5B | Complete and tested with mock data: sales order created and cancelled detector and delivery check, reading changed documents, SQL reader (not connected), standard texts, minimal rule screen. Committed. No SAP data is read |
+| 5C | Built on mock data: A/R invoice created and cancelled; payment received and partial payment. No SQL reader. Not committed |
+| 5D | Built on mock data: invoice due, due today and overdue reminders, one summary per salesperson. Not committed |
+| 5E | Built on mock data: delivery created and cancelled only. Other status events not built |
+| 5F | Built: end-to-end scenarios on mock sources and simulated delivery (`IntegrationValidationTests`), and the local demo |
+| 6 | Built: general rule builder and dashboard. Rules cannot be edited on screen. Not committed |
+| 7, 8 | Not started |
 
-Migrations 011 to 014 have not been applied to the live database, and the engine is not deployed. Phase 5B added no migration. The application registers no detector, so no catalogued event can be activated.
+Current state, demo guide and limits: [ENGINE-STATUS-AND-DEMO.md](ENGINE-STATUS-AND-DEMO.md).
+
+Migrations 011 to 014 have not been applied to the live database, and the engine is not deployed. Phases 5B to 6 added no migration. The application registers no detector, so no catalogued event can be activated.
 
 ### How increment 3 decides who receives
 
