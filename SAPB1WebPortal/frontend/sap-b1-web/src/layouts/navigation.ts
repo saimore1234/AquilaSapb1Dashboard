@@ -10,6 +10,7 @@ import {
   Contact,
   FileBarChart,
   ShieldCheck,
+  CalendarRange,
   type LucideIcon
 } from 'lucide-react';
 
@@ -120,6 +121,25 @@ export const navItems: NavItem[] = [
       { to: '/production/consumption', label: 'Consumption' },
       { to: '/production/receipts', label: 'Receipts' },
       { to: '/production/analytics', label: 'Analytics' }
+    ]
+  },
+  {
+    key: 'ppc',
+    label: 'Production Planning',
+    icon: CalendarRange,
+    available: true,
+    permissionModule: 'PPC',
+    children: [
+      { to: '/ppc', label: 'Dashboard', end: true, key: 'dashboard' },
+      { to: '/ppc/demand', label: 'Sales Order Planning' },
+      { to: '/ppc/plans', label: 'Production Plans' },
+      { to: '/ppc/mrp', label: 'MRP' },
+      { to: '/ppc/items', label: 'Item Master' },
+      { to: '/ppc/boms', label: 'BOM Explorer' },
+      { to: '/ppc/inventory', label: 'Inventory by Warehouse' },
+      { to: '/ppc/supply', label: 'Open Supply' },
+      { to: '/ppc/orders', label: 'Work Orders' },
+      { to: '/ppc/gantt', label: 'Gantt Planning' }
     ]
   },
   {

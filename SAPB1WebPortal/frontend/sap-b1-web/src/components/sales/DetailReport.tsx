@@ -50,6 +50,11 @@ interface Props<T, R extends { rows: T[]; totalCount: number }> {
   showTaxBasis?: boolean;
   /** Fixed query values for this report (e.g. the grouping of a sales analysis). */
   extra?: Partial<DetailReportQuery>;
+  /**
+   * Unit, salesperson, customer group and product category come ONLY from the global bar (no per-report value, from a dropdown or the
+   * URL, can differ from what the bar shows), and any change to the period, a filter or the search goes back to page 1.
+   */
+  globalFiltersOnly?: boolean;
 }
 
 /**
@@ -58,7 +63,7 @@ interface Props<T, R extends { rows: T[]; totalCount: number }> {
  * export that uses exactly the same filters as the visible grid.
  */
 export default function DetailReport<T, R extends { rows: T[]; totalCount: number }>({
-  id, title, note, fetcher, columns: allColumns, filters, rowKey, footer, footerCsv, definition, csvName, pageSize = 25, showTaxBasis = false, extra
+  id, title, note, fetcher, columns: allColumns, filters, rowKey, footer, footerCsv, definition, csvName, pageSize = 25, showTaxBasis = false, extra, globalFiltersOnly = false
 }: Props<T, R>) {
   const { canExport } = usePermissions();
   const { applied } = useSalesFilters();
@@ -80,14 +85,15 @@ export default function DetailReport<T, R extends { rows: T[]; totalCount: numbe
   // The four shared dimensions come from the global filter unless this report was opened (or changed) with its own value.
   // In the URL, '*' means an explicit "All" for that report.
   const GLOBAL: Partial<Record<FilterKey, string>> = { unit: applied.unit, salesperson: applied.salesperson, customerGroup: applied.customerGroup, category: applied.category };
+  const SHARED: FilterKey[] = ['unit', 'salesperson', 'customerGroup', 'category'];
   const get = (k: FilterKey) => {
+    if (globalFiltersOnly && SHARED.includes(k)) return GLOBAL[k] ?? '';
     const v = search.get(FILTER_PARAMS[k]);
     if (v === null) return GLOBAL[k] ?? '';
     return v === '*' ? '' : v;
   };
-  const SHARED: FilterKey[] = ['unit', 'salesperson', 'customerGroup', 'category'];
   const setFilter = (k: FilterKey, value: string) => setParam(FILTER_PARAMS[k], value === '' && SHARED.includes(k) ? '*' : value);
-  const page = Math.max(1, Number(search.get('page') ?? '1') || 1);
+  const urlPage = Math.max(1, Number(search.get('page') ?? '1') || 1);
 
   const setParam = useCallback((key: string, value: string) => {
     setSearch((cur) => {
@@ -114,6 +120,16 @@ export default function DetailReport<T, R extends { rows: T[]; totalCount: numbe
   // `extra` is usually an inline object; key the memo on its content so a new object every render doesn't refetch the report.
   // A drill-down can pin its own dates (?df=yyyy-MM-dd&dt=...), e.g. a customer's history over two years.
   const dateOverride = { from: search.get('df') || applied.from, to: search.get('dt') || applied.to };
+  // Page 1 as soon as what is being listed changes: the new page number is used in this same render, so the old page is never requested.
+  const listed = JSON.stringify([dateOverride.from, dateOverride.to, applied.includeTax, applied.netOfCreditNotes, applied.unit, applied.salesperson, applied.customerGroup, applied.category, search.get('q')]);
+  const seenListed = useRef(listed);
+  const page = globalFiltersOnly && seenListed.current !== listed ? 1 : urlPage;
+  useEffect(() => {
+    if (seenListed.current === listed) return;
+    seenListed.current = listed;
+    if (globalFiltersOnly && urlPage > 1) setParam('page', '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listed]);
   const extraKey = JSON.stringify(extra ?? {});
   const query = useMemo<DetailReportQuery>(() => {
     const num = (k: FilterKey) => (get(k) ? Number(get(k)) : undefined);
@@ -159,7 +175,7 @@ export default function DetailReport<T, R extends { rows: T[]; totalCount: numbe
     setNotice(null);
     try {
       const all = await fetcher({ ...query, page: 1, pageSize: 5000 });
-      const active = (Object.keys(FILTER_PARAMS) as FilterKey[]).filter((k) => filters.includes(k) && get(k)).map((k) => `${k}=${get(k)}`).join('; ');
+      const active = (Object.keys(FILTER_PARAMS) as FilterKey[]).filter((k) => (filters.includes(k) || (globalFiltersOnly && SHARED.includes(k))) && get(k)).map((k) => `${k}=${get(k)}`).join('; ');
       const exact = search.get('itemCode') ? `itemCode=${search.get('itemCode')}` : '';
       const pre = [[`Report: ${title}`], [`Period: ${dmy(dateOverride.from)} to ${dmy(dateOverride.to)}`], [`Filters: ${[active, exact].filter(Boolean).join('; ') || 'none'}`], []];
       const rows: (string | number | null | undefined)[][] = all.rows.map((r) => columns.map((c) => c.csv(r)));

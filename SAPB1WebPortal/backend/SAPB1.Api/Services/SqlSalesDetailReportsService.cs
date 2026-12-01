@@ -622,6 +622,9 @@ public partial class SqlSalesDetailReportsService : ISalesDetailReportsService
     // Same definitions as the Sales Overview charts: A/R invoices, cancelled excluded; month / salesperson / customer use the
     // invoice header amount (DocTotal, or DocTotal - VatSum without tax); item uses the invoice LINE amount (GTotal / LineTotal).
     // The dashboard charts show the top N; this report lists everything, so its total can be larger than a chart's total.
+    // The item grouping also applies unit (line location), salesperson (invoice header), customer group, product category and the
+    // unit's item series (UnitItemSeries), all before grouping, so rows, totals, percentages, search, pages and export agree.
+    // The other groupings use the period only.
     public static readonly string[] AnalysisModes = { "month", "salesperson", "customer", "item" };
 
     public async Task<SalesAnalysisReportDto> GetSalesAnalysisAsync(DetailReportQuery q, CancellationToken ct = default)
@@ -639,10 +642,17 @@ public partial class SqlSalesDetailReportsService : ISalesDetailReportsService
         string g;
         if (mode == "item")
         {
+            var series = await UnitItemSeries.PrefixForAsync(db, _company.CompanyCode, q.Unit, ct);
+            p.Add("ItemSeries", series is null ? null : series + "%"); // from the fixed rule list, never from the request
             g = $@"g AS (
                 SELECT l.ItemCode AS K, MAX(l.Dscription) AS N, MAX({aroma}) AS A, COUNT(DISTINCT h.DocEntry) AS Invoices, SUM(l.Quantity) AS Qty, SUM({lineAmt}) AS Value
                 FROM INV1 l JOIN OINV h ON h.DocEntry = l.DocEntry LEFT JOIN OITM i ON i.ItemCode = l.ItemCode
                 WHERE {where} AND l.ItemCode IS NOT NULL
+                  AND (@ItemSeries IS NULL OR l.ItemCode LIKE @ItemSeries)
+                  AND (@Unit IS NULL OR l.LocCode = @Unit)
+                  AND (@Slp IS NULL OR h.SlpCode = @Slp)
+                  AND (@CustGroup IS NULL OR EXISTS (SELECT 1 FROM OCRD c WHERE c.CardCode = h.CardCode AND c.GroupCode = @CustGroup))
+                  AND (@Cat IS NULL OR {ProductCategories.Expr("i")} = @Cat)
                 GROUP BY l.ItemCode)";
         }
         else

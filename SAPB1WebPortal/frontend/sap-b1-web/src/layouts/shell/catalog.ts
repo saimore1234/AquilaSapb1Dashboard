@@ -9,6 +9,7 @@ import {
   Landmark,
   FileBarChart,
   ShieldCheck,
+  CalendarRange,
   type LucideIcon
 } from 'lucide-react';
 
@@ -147,6 +148,31 @@ export const shellModules: ShellModule[] = [
           { label: 'Material Issue', to: '/production/consumption' },
           { label: 'Receipt from Production', to: '/production/receipts' },
           { label: 'Production Reports', to: '/reports/production' }
+        ]
+      }
+    ]
+  },
+  {
+    key: 'ppc',
+    label: 'Planning',
+    icon: CalendarRange,
+    to: '/ppc',
+    match: ['/ppc'],
+    requiredPermission: 'PPC.View',
+    sections: [
+      {
+        title: 'Production Planning',
+        links: [
+          { label: 'PPC Dashboard', to: '/ppc' },
+          { label: 'Sales Order Planning', to: '/ppc/demand' },
+          { label: 'Production Plans', to: '/ppc/plans' },
+          { label: 'MRP', to: '/ppc/mrp' },
+          { label: 'Item Master', to: '/ppc/items' },
+          { label: 'BOM Explorer', to: '/ppc/boms' },
+          { label: 'Inventory by Warehouse', to: '/ppc/inventory' },
+          { label: 'Open Supply', to: '/ppc/supply' },
+          { label: 'Work Orders', to: '/ppc/orders' },
+          { label: 'Gantt Planning', to: '/ppc/gantt' }
         ]
       }
     ]

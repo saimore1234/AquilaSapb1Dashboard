@@ -228,7 +228,7 @@ const ANALYSIS = {
   month: { title: 'Monthly Sales', label: 'Month', definition: 'Invoiced value per month for the selected period (A/R invoices, cancelled excluded; header amount, so credit memos are not netted). The dashboard chart shows the same months against last year.' },
   salesperson: { title: 'Sales by Salesperson', label: 'Salesperson', definition: 'Invoiced value per salesperson (the invoice header\'s sales employee). The dashboard donut shows the top 8; this report lists all of them, so its total can be larger.' },
   customer: { title: 'Sales by Customer', label: 'Customer', definition: 'Invoiced value per customer. The dashboard list shows the top 8; this report lists every customer, so its total can be larger.' },
-  item: { title: 'Sales by Item', label: 'Item', definition: 'Invoiced value per item at invoice-LINE level (before any document-level discount or freight, so it can differ slightly from the header-based totals). The dashboard chart shows the top 6.' }
+  item: { title: 'Sales by Item', label: 'Item', definition: 'Invoiced value per item at invoice-LINE level (before any document-level discount or freight, so it can differ slightly from the header-based totals). Credit memos are not deducted, even when Net of credit notes is ticked above. Unit, salesperson, customer group and product category are set in the bar above; Unit - 4 (Chemicals) lists only item codes beginning FG01. The dashboard chart shows the top 6 and does not use these filters.' }
 } as const;
 
 export function SalesAnalysisSection({ by }: { by: keyof typeof ANALYSIS }) {
@@ -255,6 +255,7 @@ export function SalesAnalysisSection({ by }: { by: keyof typeof ANALYSIS }) {
       fetcher={getSalesAnalysis}
       columns={cols}
       filters={by === 'month' ? [] : ['search']}
+      globalFiltersOnly={by === 'item'}
       rowKey={(r) => r.key}
       csvName={`sales-by-${by}`}
       showTaxBasis

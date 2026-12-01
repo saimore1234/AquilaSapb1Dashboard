@@ -60,6 +60,18 @@ const SalespersonTargets = lazy(() => import('./pages/sales/SalespersonTargets')
 const TargetManagement = lazy(() => import('./pages/sales/TargetManagement'));
 
 // Production module — real, API-backed (see backend/SAPB1.Api/Controllers/ProductionController.cs)
+// Production planning (PPC / MRP) — src/features/ppc
+const PpcDashboard = lazy(() => import('./features/ppc/pages/PpcDashboard'));
+const PpcDemand = lazy(() => import('./features/ppc/pages/PpcDemand'));
+const PpcPlans = lazy(() => import('./features/ppc/pages/PpcPlans'));
+const PpcPlanDetail = lazy(() => import('./features/ppc/pages/PpcPlanDetail'));
+const PpcMrp = lazy(() => import('./features/ppc/pages/PpcMrp'));
+const PpcOrders = lazy(() => import('./features/ppc/pages/PpcOrders'));
+const PpcGantt = lazy(() => import('./features/ppc/pages/PpcGantt'));
+const PpcItems = lazy(() => import('./features/ppc/pages/PpcItems'));
+const PpcBoms = lazy(() => import('./features/ppc/pages/PpcBoms'));
+const PpcInventory = lazy(() => import('./features/ppc/pages/PpcInventory'));
+const PpcSupply = lazy(() => import('./features/ppc/pages/PpcSupply'));
 const ProductionDashboard = lazy(() => import('./pages/production/ProductionDashboard'));
 const Boms = lazy(() => import('./pages/production/Boms'));
 const BomDetail = lazy(() => import('./pages/production/BomDetail'));
@@ -191,6 +203,19 @@ export default function App() {
           <Route path="sales/targets" element={<SalespersonTargets />} />
           <Route path="sales/target-management" element={<TargetManagement />} />
           <Route path="sales/analytics" element={<SalesAnalytics />} />
+
+          {/* Production planning — GET/POST /api/ppc/*; SAP is read only */}
+          <Route path="ppc" element={<PpcDashboard />} />
+          <Route path="ppc/demand" element={<PpcDemand />} />
+          <Route path="ppc/plans" element={<PpcPlans />} />
+          <Route path="ppc/plans/:id" element={<PpcPlanDetail />} />
+          <Route path="ppc/mrp" element={<PpcMrp />} />
+          <Route path="ppc/orders" element={<PpcOrders />} />
+          <Route path="ppc/gantt" element={<PpcGantt />} />
+          <Route path="ppc/items" element={<PpcItems />} />
+          <Route path="ppc/boms" element={<PpcBoms />} />
+          <Route path="ppc/inventory" element={<PpcInventory />} />
+          <Route path="ppc/supply" element={<PpcSupply />} />
 
           {/* Production — real SAP B1 data via GET /api/production/* */}
           <Route path="production" element={<ProductionDashboard />} />

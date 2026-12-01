@@ -1,0 +1,234 @@
+using System.Data;
+using Dapper;
+using Microsoft.Data.SqlClient;
+using SAPB1.Api.DTOs.Common;
+using SAPB1.Api.Interfaces;
+
+namespace SAPB1.Api.Services.Ppc;
+
+public static class PpcPlanStatus
+{
+    public const string Draft = "Draft";
+    public const string Planning = "Planning";
+    public const string Review = "Review";
+    public const string Approved = "Approved";
+    public static readonly string[] All = { Draft, Planning, Review, Approved };
+    /// <summary>Lines and dates can only change in these.</summary>
+    public static bool Editable(string status) => status is Draft or Planning;
+}
+
+public class PpcPlan
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public DateTime PlanDate { get; set; }
+    public DateTime PeriodFrom { get; set; }
+    public DateTime PeriodTo { get; set; }
+    public string? Warehouse { get; set; }
+    public string Priority { get; set; } = "Normal";
+    public string Status { get; set; } = PpcPlanStatus.Draft;
+    public string? Remarks { get; set; }
+    public string CreatedBy { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public string UpdatedBy { get; set; } = "";
+    public DateTime UpdatedAt { get; set; }
+    /// <summary>Changes on every save; a save must name the version it was made from.</summary>
+    public int Version { get; set; }
+    public int LineCount { get; set; }
+    public List<PpcPlanLine> Lines { get; set; } = new();
+    public List<PpcPlanHistoryEntry> History { get; set; } = new();
+}
+
+public class PpcPlanLine
+{
+    public int Id { get; set; }
+    public int PlanId { get; set; }
+    public int? SoDocEntry { get; set; }
+    public int? SoDocNum { get; set; }
+    public int? SoLineNum { get; set; }
+    public string? CustomerCode { get; set; }
+    public string? CustomerName { get; set; }
+    public string ItemCode { get; set; } = "";
+    public string? ItemName { get; set; }
+    public string Warehouse { get; set; } = "";
+    public decimal Quantity { get; set; }
+    public DateTime RequiredDate { get; set; }
+    public DateTime PlannedStart { get; set; }
+    public DateTime PlannedEnd { get; set; }
+    public int LeadTimeDays { get; set; }
+}
+
+public class PpcPlanHistoryEntry
+{
+    public string Action { get; set; } = "";
+    public string? Detail { get; set; }
+    public string ChangedBy { get; set; } = "";
+    public DateTime ChangedAt { get; set; }
+}
+
+/// <summary>A plan line as a Gantt bar.</summary>
+public class PpcPlanBar : PpcPlanLine
+{
+    public string PlanName { get; set; } = "";
+    public string PlanStatus { get; set; } = "";
+    public string Priority { get; set; } = "";
+    public int Version { get; set; }
+}
+
+public class PpcNotSetUpException : Exception
+{
+    public PpcNotSetUpException() : base("Production plans are not set up yet. A database administrator needs to run db/015_Ppc.sql on the portal database.") { }
+}
+
+public class PpcConflictException : Exception
+{
+    public PpcConflictException(string message) : base(message) { }
+}
+
+/// <summary>Production plans in the portal database. Every statement is limited to one company.</summary>
+public class SqlPpcPlanStore
+{
+    private readonly IPortalConnectionFactory _portal;
+
+    public SqlPpcPlanStore(IPortalConnectionFactory portal) => _portal = portal;
+
+    private async Task<T> Run<T>(Func<IDbConnection, Task<T>> work)
+    {
+        try
+        {
+            using var db = _portal.CreateConnection();
+            return await work(db);
+        }
+        catch (SqlException ex) when (ex.Number == 208) // invalid object name: the migration has not been run
+        {
+            throw new PpcNotSetUpException();
+        }
+    }
+
+    private Task<T> InTransaction<T>(Func<IDbConnection, IDbTransaction, Task<T>> work) => Run(async db =>
+    {
+        db.Open();
+        using var tx = db.BeginTransaction();
+        var result = await work(db, tx);
+        tx.Commit();
+        return result;
+    });
+
+    private const string PlanColumns = "p.Id, p.Name, p.PlanDate, p.PeriodFrom, p.PeriodTo, p.Warehouse, p.Priority, p.Status, p.Remarks, p.CreatedBy, p.CreatedAt, p.UpdatedBy, p.UpdatedAt, p.Version";
+
+    public Task<PagedResult<PpcPlan>> ListAsync(string company, string? searchLike, string? status, int page, int size, CancellationToken ct = default) => Run(async db =>
+    {
+        const string where = "WHERE p.CompanyCode = @Company AND (@Status IS NULL OR p.Status = @Status) AND (@Search IS NULL OR p.Name LIKE @Search)";
+        var args = new { Company = company, Status = status, Search = searchLike, Skip = (page - 1) * size, Take = size };
+        var total = await db.ExecuteScalarAsync<int>(new CommandDefinition($"SELECT COUNT(*) FROM dbo.PpcPlans p {where}", args, cancellationToken: ct));
+        var rows = await db.QueryAsync<PpcPlan>(new CommandDefinition(
+            $"SELECT {PlanColumns}, (SELECT COUNT(*) FROM dbo.PpcPlanLines l WHERE l.PlanId = p.Id) AS LineCount FROM dbo.PpcPlans p {where} ORDER BY p.PlanDate DESC, p.Id DESC OFFSET @Skip ROWS FETCH NEXT @Take ROWS ONLY",
+            args, cancellationToken: ct));
+        return new PagedResult<PpcPlan> { Items = rows.ToList(), Page = page, PageSize = size, TotalCount = total };
+    });
+
+    public Task<Dictionary<string, int>> CountByStatusAsync(string company, CancellationToken ct = default) => Run(async db =>
+        (await db.QueryAsync<(string Status, int Count)>(new CommandDefinition("SELECT Status, COUNT(*) FROM dbo.PpcPlans WHERE CompanyCode = @Company GROUP BY Status", new { Company = company }, cancellationToken: ct)))
+        .ToDictionary(r => r.Status, r => r.Count));
+
+    public Task<PpcPlan?> GetAsync(string company, int id, CancellationToken ct = default) => Run(async db =>
+    {
+        var plan = await db.QuerySingleOrDefaultAsync<PpcPlan>(new CommandDefinition(
+            $"SELECT {PlanColumns} FROM dbo.PpcPlans p WHERE p.CompanyCode = @Company AND p.Id = @Id", new { Company = company, Id = id }, cancellationToken: ct));
+        if (plan is null) return null;
+        plan.Lines = (await db.QueryAsync<PpcPlanLine>(new CommandDefinition("SELECT * FROM dbo.PpcPlanLines WHERE PlanId = @Id ORDER BY RequiredDate, Id", new { Id = id }, cancellationToken: ct))).ToList();
+        plan.History = (await db.QueryAsync<PpcPlanHistoryEntry>(new CommandDefinition("SELECT Action, Detail, ChangedBy, ChangedAt FROM dbo.PpcPlanHistory WHERE PlanId = @Id ORDER BY Id DESC", new { Id = id }, cancellationToken: ct))).ToList();
+        plan.LineCount = plan.Lines.Count;
+        return plan;
+    });
+
+    private static Task<int> LogAsync(IDbConnection db, IDbTransaction tx, int planId, string action, string? detail, string user) =>
+        db.ExecuteAsync("INSERT INTO dbo.PpcPlanHistory (PlanId, Action, Detail, ChangedBy) VALUES (@planId, @action, @detail, @user)", new { planId, action, detail, user }, tx);
+
+    private static async Task InsertLinesAsync(IDbConnection db, IDbTransaction tx, int planId, IEnumerable<PpcPlanLine> lines)
+    {
+        foreach (var l in lines)
+        {
+            l.PlanId = planId;
+            await db.ExecuteAsync(@"INSERT INTO dbo.PpcPlanLines (PlanId, SoDocEntry, SoDocNum, SoLineNum, CustomerCode, CustomerName, ItemCode, ItemName, Warehouse, Quantity, RequiredDate, PlannedStart, PlannedEnd, LeadTimeDays)
+                VALUES (@PlanId, @SoDocEntry, @SoDocNum, @SoLineNum, @CustomerCode, @CustomerName, @ItemCode, @ItemName, @Warehouse, @Quantity, @RequiredDate, @PlannedStart, @PlannedEnd, @LeadTimeDays)", l, tx);
+        }
+    }
+
+    public Task<int> InsertAsync(string company, PpcPlan plan, string user, CancellationToken ct = default) => InTransaction(async (db, tx) =>
+    {
+        var id = await db.ExecuteScalarAsync<int>(new CommandDefinition(@"
+            INSERT INTO dbo.PpcPlans (CompanyCode, Name, PlanDate, PeriodFrom, PeriodTo, Warehouse, Priority, Status, Remarks, CreatedBy, UpdatedBy)
+            VALUES (@Company, @Name, @PlanDate, @PeriodFrom, @PeriodTo, @Warehouse, @Priority, @Status, @Remarks, @User, @User);
+            SELECT CAST(SCOPE_IDENTITY() AS INT);",
+            new { Company = company, plan.Name, plan.PlanDate, plan.PeriodFrom, plan.PeriodTo, plan.Warehouse, plan.Priority, Status = PpcPlanStatus.Draft, plan.Remarks, User = user }, tx, cancellationToken: ct));
+        await InsertLinesAsync(db, tx, id, plan.Lines);
+        await LogAsync(db, tx, id, "Created", $"{plan.Lines.Count} line(s)", user);
+        return id;
+    });
+
+    /// <summary>The header update is also the lock: it matches only the version and an editable status the caller saw.</summary>
+    private static async Task TouchEditableAsync(IDbConnection db, IDbTransaction tx, string company, int id, int version, string user)
+    {
+        var changed = await db.ExecuteAsync(@"UPDATE dbo.PpcPlans SET Version = Version + 1, UpdatedBy = @user, UpdatedAt = SYSUTCDATETIME()
+            WHERE CompanyCode = @company AND Id = @id AND Version = @version AND Status IN ('Draft','Planning')", new { company, id, version, user }, tx);
+        if (changed != 1) throw new PpcConflictException("This plan was changed by someone else, or can no longer be edited. Reload it and try again.");
+    }
+
+    public Task<bool> UpdateAsync(string company, int id, PpcPlan plan, int version, string user, CancellationToken ct = default) => InTransaction(async (db, tx) =>
+    {
+        await TouchEditableAsync(db, tx, company, id, version, user);
+        await db.ExecuteAsync(@"UPDATE dbo.PpcPlans SET Name = @Name, PlanDate = @PlanDate, PeriodFrom = @PeriodFrom, PeriodTo = @PeriodTo, Warehouse = @Warehouse, Priority = @Priority, Remarks = @Remarks
+            WHERE Id = @Id", new { plan.Name, plan.PlanDate, plan.PeriodFrom, plan.PeriodTo, plan.Warehouse, plan.Priority, plan.Remarks, Id = id }, tx);
+        await db.ExecuteAsync("DELETE FROM dbo.PpcPlanLines WHERE PlanId = @id", new { id }, tx);
+        await InsertLinesAsync(db, tx, id, plan.Lines);
+        await LogAsync(db, tx, id, "Edited", $"{plan.Lines.Count} line(s)", user);
+        return true;
+    });
+
+    public Task<bool> SetStatusAsync(string company, int id, int version, string from, string to, string user, CancellationToken ct = default) => InTransaction(async (db, tx) =>
+    {
+        var changed = await db.ExecuteAsync(@"UPDATE dbo.PpcPlans SET Status = @to, Version = Version + 1, UpdatedBy = @user, UpdatedAt = SYSUTCDATETIME()
+            WHERE CompanyCode = @company AND Id = @id AND Version = @version AND Status = @from", new { company, id, version, from, to, user }, tx);
+        if (changed != 1) throw new PpcConflictException("This plan was changed by someone else. Reload it and try again.");
+        await LogAsync(db, tx, id, "Status", $"{from} -> {to}", user);
+        return true;
+    });
+
+    public Task<bool> DeleteDraftAsync(string company, int id, int version, CancellationToken ct = default) => InTransaction(async (db, tx) =>
+    {
+        var found = await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.PpcPlans WITH (UPDLOCK) WHERE CompanyCode = @company AND Id = @id AND Version = @version AND Status = 'Draft'", new { company, id, version }, tx);
+        if (found != 1) throw new PpcConflictException("Only a draft plan can be deleted, and it must not have changed since you opened it.");
+        await db.ExecuteAsync("DELETE FROM dbo.PpcPlanHistory WHERE PlanId = @id; DELETE FROM dbo.PpcPlanLines WHERE PlanId = @id; DELETE FROM dbo.PpcPlans WHERE Id = @id;", new { id }, tx);
+        return true;
+    });
+
+    public Task<int> RescheduleAsync(string company, int planId, int lineId, int version, DateTime start, DateTime end, string user, CancellationToken ct = default) => InTransaction(async (db, tx) =>
+    {
+        await TouchEditableAsync(db, tx, company, planId, version, user);
+        var line = await db.QuerySingleOrDefaultAsync<PpcPlanLine>("SELECT * FROM dbo.PpcPlanLines WHERE Id = @lineId AND PlanId = @planId", new { lineId, planId }, tx)
+                   ?? throw new KeyNotFoundException("That plan line no longer exists. Reload the schedule.");
+        await db.ExecuteAsync("UPDATE dbo.PpcPlanLines SET PlannedStart = @start, PlannedEnd = @end WHERE Id = @lineId", new { start, end, lineId }, tx);
+        await LogAsync(db, tx, planId, "Rescheduled", $"{line.ItemCode}: {line.PlannedStart:yyyy-MM-dd}..{line.PlannedEnd:yyyy-MM-dd} -> {start:yyyy-MM-dd}..{end:yyyy-MM-dd}", user);
+        return version + 1;
+    });
+
+    /// <summary>Quantity of each sales order line already on this company's plans.</summary>
+    public Task<Dictionary<(int, int), decimal>> PlannedBySalesLineAsync(string company, IReadOnlyCollection<int> docEntries, int? exceptPlan, CancellationToken ct = default) => Run(async db =>
+    {
+        if (docEntries.Count == 0) return new Dictionary<(int, int), decimal>();
+        var rows = await db.QueryAsync<(int DocEntry, int LineNum, decimal Quantity)>(new CommandDefinition(@"
+            SELECT l.SoDocEntry, l.SoLineNum, SUM(l.Quantity)
+            FROM dbo.PpcPlanLines l JOIN dbo.PpcPlans p ON p.Id = l.PlanId
+            WHERE p.CompanyCode = @Company AND l.SoDocEntry IN @Entries AND (@Except IS NULL OR p.Id <> @Except)
+            GROUP BY l.SoDocEntry, l.SoLineNum", new { Company = company, Entries = docEntries, Except = exceptPlan }, cancellationToken: ct));
+        return rows.ToDictionary(r => (r.DocEntry, r.LineNum), r => r.Quantity);
+    });
+
+    public Task<List<PpcPlanBar>> BarsAsync(string company, DateTime from, DateTime to, int max, CancellationToken ct = default) => Run(async db =>
+        (await db.QueryAsync<PpcPlanBar>(new CommandDefinition(@"
+            SELECT TOP (@Max) l.*, p.Name AS PlanName, p.Status AS PlanStatus, p.Priority, p.Version
+            FROM dbo.PpcPlanLines l JOIN dbo.PpcPlans p ON p.Id = l.PlanId
+            WHERE p.CompanyCode = @Company AND l.PlannedEnd >= @From AND l.PlannedStart <= @To
+            ORDER BY l.PlannedStart, l.Id", new { Company = company, From = from, To = to, Max = max }, cancellationToken: ct))).ToList());
+}
