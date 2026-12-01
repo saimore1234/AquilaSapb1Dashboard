@@ -130,6 +130,7 @@ builder.Services.AddScoped<IProductionService, SqlProductionService>();
 // Production planning (PPC / MRP): reads SAP, keeps its own plans in the portal database (db/015_Ppc.sql).
 builder.Services.AddScoped<SAPB1.Api.Services.Ppc.IPpcSapData, SAPB1.Api.Services.Ppc.SqlPpcSapData>();
 builder.Services.AddScoped<SAPB1.Api.Services.Ppc.SqlPpcPlanStore>();
+builder.Services.AddScoped<SAPB1.Api.Services.Ppc.SqlPpcProposalStore>();
 builder.Services.AddScoped<SAPB1.Api.Services.Ppc.PpcService>();
 builder.Services.AddScoped<IFinanceService, SqlFinanceService>();
 builder.Services.AddScoped<IReportsService, SqlReportsService>();

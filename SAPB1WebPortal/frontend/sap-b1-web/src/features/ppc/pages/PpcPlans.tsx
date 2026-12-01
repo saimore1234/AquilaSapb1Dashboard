@@ -32,7 +32,7 @@ export default function PpcPlans() {
     try {
       const all = await ppc.plans({ search, status, page: 1, pageSize: 500 });
       downloadCsv(`production-plans-${todayIso()}.csv`, ['Plan', 'Name', 'Plan date', 'From', 'To', 'Unit', 'Priority', 'Status', 'Lines', 'Created by'],
-        all.items.map((p) => [p.id, p.name, isoDay(p.planDate), isoDay(p.periodFrom), isoDay(p.periodTo), p.warehouse, p.priority, p.status, p.lineCount, p.createdBy]));
+        all.items.map((p) => [p.number, p.name, isoDay(p.planDate), isoDay(p.periodFrom), isoDay(p.periodTo), p.warehouse, p.priority, p.status, p.lineCount, p.createdBy]));
       if (all.totalCount > 500) toast.show({ variant: 'warning', title: 'Export shortened', description: `The first 500 of ${all.totalCount} plans were exported.` });
     } catch (err) {
       toast.show({ variant: 'error', title: 'Export failed', description: errorText(err) });
@@ -54,7 +54,7 @@ export default function PpcPlans() {
       <div className="panel p-3 flex flex-wrap gap-3">
         <input className="ctl w-64" placeholder="Search plan name" aria-label="Search plan name" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
         <select className="ctl" aria-label="Status" value={status} onChange={(e) => { setParams(e.target.value ? { status: e.target.value } : {}, { replace: true }); setPage(1); }}>
-          <option value="">All statuses</option>{['Draft', 'Planning', 'Review', 'Approved'].map((s) => <option key={s}>{s}</option>)}
+          <option value="">All statuses</option>{['Draft', 'Planning', 'Review', 'Approved', 'Cancelled', 'Closed'].map((s) => <option key={s}>{s}</option>)}
         </select>
       </div>
       {error ? <div className="card"><ErrorState message={error} onRetry={reload} /></div> : (
@@ -65,7 +65,7 @@ export default function PpcPlans() {
               <tbody>
                 {loading ? <TableSkeletonRows columns={8} /> : rows.length === 0 ? <tr><td colSpan={8}><EmptyState message="No production plans yet." /></td></tr> : rows.map((p) => (
                   <tr key={p.id} className="border-b border-border hover:bg-surface-tertiary/60">
-                    <td className="px-3 py-2"><Link className="font-medium text-brand-600 dark:text-brand-400 hover:underline" to={`/ppc/plans/${p.id}`}>{p.name}</Link></td>
+                    <td className="px-3 py-2"><Link className="font-medium text-brand-600 dark:text-brand-400 hover:underline" to={`/ppc/plans/${p.id}`}>{p.name}</Link><div className="text-xs text-ink-tertiary">{p.number}</div></td>
                     <td className="px-3">{day(p.planDate)}</td><td className="px-3 whitespace-nowrap">{day(p.periodFrom)} – {day(p.periodTo)}</td><td className="px-3">{p.warehouse ?? '—'}</td>
                     <td className="px-3"><Badge text={p.priority} /></td><td className="px-3"><Badge text={p.status} /></td><td className="px-3 tabular-nums">{p.lineCount}</td><td className="px-3">{p.createdBy}</td>
                   </tr>

@@ -12,7 +12,11 @@ public static class PpcPlanStatus
     public const string Planning = "Planning";
     public const string Review = "Review";
     public const string Approved = "Approved";
-    public static readonly string[] All = { Draft, Planning, Review, Approved };
+    /// <summary>Given up before approval. Its quantities no longer count as planned.</summary>
+    public const string Cancelled = "Cancelled";
+    /// <summary>An approved plan that is finished with.</summary>
+    public const string Closed = "Closed";
+    public static readonly string[] All = { Draft, Planning, Review, Approved, Cancelled, Closed };
     /// <summary>Lines and dates can only change in these.</summary>
     public static bool Editable(string status) => status is Draft or Planning;
 }
@@ -20,6 +24,7 @@ public static class PpcPlanStatus
 public class PpcPlan
 {
     public int Id { get; set; }
+    public string Number => $"PP-{Id:D6}";
     public string Name { get; set; } = "";
     public DateTime PlanDate { get; set; }
     public DateTime PeriodFrom { get; set; }
@@ -77,7 +82,8 @@ public class PpcPlanBar : PpcPlanLine
 
 public class PpcNotSetUpException : Exception
 {
-    public PpcNotSetUpException() : base("Production plans are not set up yet. A database administrator needs to run db/015_Ppc.sql on the portal database.") { }
+    public PpcNotSetUpException() : this("Production plans", "db/015_Ppc.sql") { }
+    public PpcNotSetUpException(string what, string script) : base($"{what} are not set up yet. A database administrator needs to run {script} on the portal database.") { }
 }
 
 public class PpcConflictException : Exception
@@ -155,8 +161,33 @@ public class SqlPpcPlanStore
         }
     }
 
-    public Task<int> InsertAsync(string company, PpcPlan plan, string user, CancellationToken ct = default) => InTransaction(async (db, tx) =>
+    /// <summary>
+    /// Refuses a save that would put more of a sales order line on plans than SAP says is open. Runs under the company lock inside the
+    /// saving transaction, so two planners cannot each take the whole quantity.
+    /// </summary>
+    private static async Task CheckNotOverPlannedAsync(IDbConnection db, IDbTransaction tx, string company, int? planId, PpcPlan plan, IReadOnlyDictionary<(int, int), decimal>? open)
     {
+        if (open is null || open.Count == 0) return;
+        await PpcLock.TakeAsync(db, tx, company);
+        var elsewhere = (await db.QueryAsync<(int DocEntry, int LineNum, decimal Quantity)>(@"
+            SELECT l.SoDocEntry, l.SoLineNum, SUM(l.Quantity)
+            FROM dbo.PpcPlanLines l JOIN dbo.PpcPlans p ON p.Id = l.PlanId
+            WHERE p.CompanyCode = @company AND p.Status <> 'Cancelled' AND l.SoDocEntry IN @entries AND (@planId IS NULL OR p.Id <> @planId)
+            GROUP BY l.SoDocEntry, l.SoLineNum", new { company, entries = open.Keys.Select(k => k.Item1).Distinct().ToArray(), planId }, tx))
+            .ToDictionary(r => (r.DocEntry, r.LineNum), r => r.Quantity);
+        foreach (var line in plan.Lines.Where(l => l.SoDocEntry.HasValue))
+        {
+            var key = (line.SoDocEntry!.Value, line.SoLineNum!.Value);
+            var already = elsewhere.GetValueOrDefault(key);
+            var left = open.GetValueOrDefault(key) - already;
+            if (line.Quantity > left)
+                throw new PpcConflictException($"Sales order {line.SoDocNum}, item {line.ItemCode}: only {Math.Max(0, left):0.######} is left to plan ({already:0.######} is already on other plans).");
+        }
+    }
+
+    public Task<int> InsertAsync(string company, PpcPlan plan, string user, CancellationToken ct = default, IReadOnlyDictionary<(int, int), decimal>? open = null) => InTransaction(async (db, tx) =>
+    {
+        await CheckNotOverPlannedAsync(db, tx, company, null, plan, open);
         var id = await db.ExecuteScalarAsync<int>(new CommandDefinition(@"
             INSERT INTO dbo.PpcPlans (CompanyCode, Name, PlanDate, PeriodFrom, PeriodTo, Warehouse, Priority, Status, Remarks, CreatedBy, UpdatedBy)
             VALUES (@Company, @Name, @PlanDate, @PeriodFrom, @PeriodTo, @Warehouse, @Priority, @Status, @Remarks, @User, @User);
@@ -175,8 +206,9 @@ public class SqlPpcPlanStore
         if (changed != 1) throw new PpcConflictException("This plan was changed by someone else, or can no longer be edited. Reload it and try again.");
     }
 
-    public Task<bool> UpdateAsync(string company, int id, PpcPlan plan, int version, string user, CancellationToken ct = default) => InTransaction(async (db, tx) =>
+    public Task<bool> UpdateAsync(string company, int id, PpcPlan plan, int version, string user, CancellationToken ct = default, IReadOnlyDictionary<(int, int), decimal>? open = null) => InTransaction(async (db, tx) =>
     {
+        await CheckNotOverPlannedAsync(db, tx, company, id, plan, open);
         await TouchEditableAsync(db, tx, company, id, version, user);
         await db.ExecuteAsync(@"UPDATE dbo.PpcPlans SET Name = @Name, PlanDate = @PlanDate, PeriodFrom = @PeriodFrom, PeriodTo = @PeriodTo, Warehouse = @Warehouse, Priority = @Priority, Remarks = @Remarks
             WHERE Id = @Id", new { plan.Name, plan.PlanDate, plan.PeriodFrom, plan.PeriodTo, plan.Warehouse, plan.Priority, plan.Remarks, Id = id }, tx);
@@ -186,12 +218,12 @@ public class SqlPpcPlanStore
         return true;
     });
 
-    public Task<bool> SetStatusAsync(string company, int id, int version, string from, string to, string user, CancellationToken ct = default) => InTransaction(async (db, tx) =>
+    public Task<bool> SetStatusAsync(string company, int id, int version, string from, string to, string user, string? note = null, CancellationToken ct = default) => InTransaction(async (db, tx) =>
     {
         var changed = await db.ExecuteAsync(@"UPDATE dbo.PpcPlans SET Status = @to, Version = Version + 1, UpdatedBy = @user, UpdatedAt = SYSUTCDATETIME()
             WHERE CompanyCode = @company AND Id = @id AND Version = @version AND Status = @from", new { company, id, version, from, to, user }, tx);
         if (changed != 1) throw new PpcConflictException("This plan was changed by someone else. Reload it and try again.");
-        await LogAsync(db, tx, id, "Status", $"{from} -> {to}", user);
+        await LogAsync(db, tx, id, "Status", note is null ? $"{from} -> {to}" : $"{from} -> {to}: {note}", user);
         return true;
     });
 
@@ -220,7 +252,7 @@ public class SqlPpcPlanStore
         var rows = await db.QueryAsync<(int DocEntry, int LineNum, decimal Quantity)>(new CommandDefinition(@"
             SELECT l.SoDocEntry, l.SoLineNum, SUM(l.Quantity)
             FROM dbo.PpcPlanLines l JOIN dbo.PpcPlans p ON p.Id = l.PlanId
-            WHERE p.CompanyCode = @Company AND l.SoDocEntry IN @Entries AND (@Except IS NULL OR p.Id <> @Except)
+            WHERE p.CompanyCode = @Company AND p.Status <> 'Cancelled' AND l.SoDocEntry IN @Entries AND (@Except IS NULL OR p.Id <> @Except)
             GROUP BY l.SoDocEntry, l.SoLineNum", new { Company = company, Entries = docEntries, Except = exceptPlan }, cancellationToken: ct));
         return rows.ToDictionary(r => (r.DocEntry, r.LineNum), r => r.Quantity);
     });
@@ -229,6 +261,6 @@ public class SqlPpcPlanStore
         (await db.QueryAsync<PpcPlanBar>(new CommandDefinition(@"
             SELECT TOP (@Max) l.*, p.Name AS PlanName, p.Status AS PlanStatus, p.Priority, p.Version
             FROM dbo.PpcPlanLines l JOIN dbo.PpcPlans p ON p.Id = l.PlanId
-            WHERE p.CompanyCode = @Company AND l.PlannedEnd >= @From AND l.PlannedStart <= @To
+            WHERE p.CompanyCode = @Company AND p.Status <> 'Cancelled' AND l.PlannedEnd >= @From AND l.PlannedStart <= @To
             ORDER BY l.PlannedStart, l.Id", new { Company = company, From = from, To = to, Max = max }, cancellationToken: ct))).ToList());
 }

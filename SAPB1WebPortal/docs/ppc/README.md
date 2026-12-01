@@ -58,6 +58,15 @@ A shortfall against **other** demand is used up from supply first, but what is s
 
 **Stock views:** Free = OnHand − IsCommited. Available = OnHand − IsCommited + OnOrder (the SAP B1 item master figure).
 
+## 3a. Over-planning and proposals
+
+- A sales order line cannot be on non-cancelled plans for more than its open quantity. Checked in the saving transaction under a per-company lock.
+- Plan states: Draft, Planning, Review, Approved, then Closed; Cancelled from Draft or Planning. Rejecting and cancelling need a reason.
+- **Save as proposals** recalculates on the server and stores one proposal per short material (`016_PpcMrpProposals.sql`). The same save sent twice is stored once.
+- A later run supersedes undecided proposals for the same material, warehouse and date. Approved ones stay; approving the same material again needs confirmation.
+- Quantity may be edited up to ten times the calculated figure. Approve, reject and withdraw need `PPC.Approve`.
+- Approving creates nothing in SAP. "Handled" is recorded by a person and not verified.
+
 ## 4. SAP data read
 
 Columns confirmed to exist in the SAP company database used for validation:

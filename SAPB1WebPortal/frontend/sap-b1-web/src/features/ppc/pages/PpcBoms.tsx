@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { EmptyState, ErrorState, LoadingState } from '../../../components/StateViews';
 import { ppc, type BomHeader } from '../api';
+import BomTools from '../components/BomTools';
 import BomTreeTable from '../components/BomTreeTable';
 import DataGrid from '../components/DataGrid';
 import { day, Field, PageHeader, qty, useDebounced, useLoad } from '../shared';
@@ -36,7 +37,7 @@ export default function PpcBoms() {
       {!code ? <div className="card"><EmptyState message="Choose a parent item above to see its components." /></div>
         : tree.error ? <div className="card"><ErrorState message={tree.error} onRetry={tree.reload} /></div>
           : tree.loading || !tree.data ? <LoadingState label="Reading the bill of materials…" />
-            : <><h2 className="font-semibold text-ink-primary">{tree.data.itemCode} · {tree.data.itemName}</h2><BomTreeTable roots={[tree.data]} /></>}
+            : <><h2 className="font-semibold text-ink-primary">{tree.data.itemCode} · {tree.data.itemName}</h2><BomTools key={tree.data.itemCode} tree={tree.data} quantity={amount > 0 ? amount : 1} /><BomTreeTable roots={[tree.data]} /></>}
       <p className="text-xs text-ink-tertiary">SAP B1 production BOMs have no version number. Resource lines are not shown. By-products show a negative quantity.</p>
     </div>
   );

@@ -68,6 +68,7 @@ const PpcPlanDetail = lazy(() => import('./features/ppc/pages/PpcPlanDetail'));
 const PpcMrp = lazy(() => import('./features/ppc/pages/PpcMrp'));
 const PpcOrders = lazy(() => import('./features/ppc/pages/PpcOrders'));
 const PpcGantt = lazy(() => import('./features/ppc/pages/PpcGantt'));
+const PpcProposals = lazy(() => import('./features/ppc/pages/PpcProposals'));
 const PpcItems = lazy(() => import('./features/ppc/pages/PpcItems'));
 const PpcBoms = lazy(() => import('./features/ppc/pages/PpcBoms'));
 const PpcInventory = lazy(() => import('./features/ppc/pages/PpcInventory'));
@@ -212,6 +213,7 @@ export default function App() {
           <Route path="ppc/mrp" element={<PpcMrp />} />
           <Route path="ppc/orders" element={<PpcOrders />} />
           <Route path="ppc/gantt" element={<PpcGantt />} />
+          <Route path="ppc/proposals" element={<PpcProposals />} />
           <Route path="ppc/items" element={<PpcItems />} />
           <Route path="ppc/boms" element={<PpcBoms />} />
           <Route path="ppc/inventory" element={<PpcInventory />} />

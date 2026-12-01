@@ -134,6 +134,7 @@ export const navItems: NavItem[] = [
       { to: '/ppc/demand', label: 'Sales Order Planning' },
       { to: '/ppc/plans', label: 'Production Plans' },
       { to: '/ppc/mrp', label: 'MRP' },
+      { to: '/ppc/proposals', label: 'MRP Proposals' },
       { to: '/ppc/items', label: 'Item Master' },
       { to: '/ppc/boms', label: 'BOM Explorer' },
       { to: '/ppc/inventory', label: 'Inventory by Warehouse' },

@@ -167,6 +167,7 @@ export const shellModules: ShellModule[] = [
           { label: 'Sales Order Planning', to: '/ppc/demand' },
           { label: 'Production Plans', to: '/ppc/plans' },
           { label: 'MRP', to: '/ppc/mrp' },
+          { label: 'MRP Proposals', to: '/ppc/proposals' },
           { label: 'Item Master', to: '/ppc/items' },
           { label: 'BOM Explorer', to: '/ppc/boms' },
           { label: 'Inventory by Warehouse', to: '/ppc/inventory' },

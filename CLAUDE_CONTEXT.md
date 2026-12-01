@@ -5,7 +5,7 @@ This is a current-state document, not a history log. When facts change, rewrite 
 
 > **This repository may be public.** Never add passwords, keys, tokens, connection strings, server names or addresses, login names, or business data to this file or any other tracked file.
 
-> **Read section 18 first for where things stand.** The most important fact: **some features that are live in production are not in Git** (section 13).
+> **Read section 18 first for where things stand.** See also `DEVELOPMENT_STATUS.md` (tests, release) and `MANUFACTURING_IMPLEMENTATION.md` (what planning does and does not do).
 
 ---
 
@@ -61,15 +61,15 @@ This is a current-state document, not a history log. When facts change, rewrite 
 |---|---|
 | `backend/SAPB1.Api/` | The API. `Auth`, `Controllers`, `Data`, `DTOs`, `Interfaces`, `Services`, `db` |
 | `backend/SAPB1.Api/Services/Notifications/` | Notification engine |
-| `backend/SAPB1.Api/Services/Ppc/` | Planning and MRP (**uncommitted**) |
+| `backend/SAPB1.Api/Services/Ppc/` | Planning, MRP and proposals |
 | `backend/SAPB1.Api/db/checks/reconciliation-checks.sql` | SQL that reconciles report totals with SAP |
 | `backend/SAPB1.Api.Tests/` | xUnit tests |
 | `backend/SAPB1.DemoHost/` | Local simulation of the notification engine. Never deployed |
-| `backend/SAPB1.PpcDemoHost/` | Local planning preview (**uncommitted**). Never deployed |
+| `backend/SAPB1.PpcDemoHost/` | Local planning preview. Never deployed |
 | `backend/SAPB1.PrintWorker/` | Crystal layout to PDF |
 | `frontend/sap-b1-web/src/` | Web app |
 | `deployment/windows-server/` | IIS guides and scripts |
-| `docs/notifications/`, `docs/ppc/` | Design and status documents (`docs/ppc` is **uncommitted**) |
+| `docs/notifications/`, `docs/ppc/` | Design and status documents |
 | `Start-Demo.ps1`, `Start-PpcDemo.ps1` | Local demo starters |
 
 ---
@@ -91,7 +91,7 @@ This is a current-state document, not a history log. When facts change, rewrite 
 | Production (SAP read-only) | `api/production` | Live |
 | Finance, report center | `api/finance`, `api/reports` | Live |
 | Document printing | `api/print` | In code; needs the Crystal runtime |
-| Planning / MRP | `api/ppc` | **Live, not in Git** |
+| Planning / MRP | `api/ppc` | Live; newer proposal features committed, not yet installed |
 | Notification engine | `api/admin/notifications` | In Git on the feature branches; **not live** |
 | CRM | none | Menu placeholder only |
 
@@ -124,23 +124,25 @@ Detailed documents: [ENGINE-STATUS-AND-DEMO.md](SAPB1WebPortal/docs/notification
 
 ---
 
-## 6. PPC (production planning) — live, not in Git
+## 6. PPC (production planning)
 
-Full detail: `SAPB1WebPortal/docs/ppc/README.md` (uncommitted, like the code, so it is not on the remote).
+Full detail: [docs/ppc/README.md](SAPB1WebPortal/docs/ppc/README.md).
 
-**Screens** (`/ppc...`): Dashboard, Sales Order Planning (`demand`), Production Plans and plan detail, MRP, Item Master, BOM Explorer, Inventory by Warehouse, Open Supply, Work Orders (`orders`), Gantt.
+**Screens** (`/ppc...`): Dashboard, Sales Order Planning (`demand`), Production Plans and plan detail, MRP, MRP Proposals, Item Master, BOM Explorer, Inventory by Warehouse, Open Supply, Work Orders (`orders`), Gantt.
 
 **Code:** `Controllers/PpcController.cs`; `Services/Ppc/` (`PpcEngine` pure calculation, `PpcService` rules, `PpcSapData` and `PpcExplorer` SAP queries, `PpcPlanStore` portal tables, `PpcReadOnlyGuard`); `frontend/.../features/ppc/`.
 
 **API** (all need `PPC.View`, refused for salesperson-limited logins):
 `GET dashboard, orders, demand, plans, plans/{id}, gantt, items, item-groups, warehouses, boms, boms/tree?code=, inventory, supply/purchase, supply/production` ·
-`POST plans, mrp/run` (Create) · `PUT plans/{id}, plans/{id}/status, gantt/{planId}/lines/{lineId}` (Edit; approve/reopen also Approve) · `DELETE plans/{id}?version=` (Delete, drafts only)
+`POST plans, mrp/run` (Create) · `PUT plans/{id}, plans/{id}/status, gantt/{planId}/lines/{lineId}` (Edit; approve/reopen also Approve) · `DELETE plans/{id}?version=` (Delete, drafts only) · `GET runs, proposals` · `POST runs` (Create) · `PUT proposals/{id}`, `proposals/{id}/status` (Edit; approve, reject, withdraw also Approve)
 
-**Data flow:** SAP is only read. Plans, lines and history are stored in the portal database (`PpcPlans`, `PpcPlanLines`, `PpcPlanHistory`, script `015_Ppc.sql`). Saves carry a `version`; a stale one gets 409.
+**Data flow:** SAP is only read. Plans, lines and history are stored in the portal database (`PpcPlans`, `PpcPlanLines`, `PpcPlanHistory` from `015_Ppc.sql`; `PpcMrpRuns`, `PpcMrpProposals` from `016_PpcMrpProposals.sql`). Saves carry a `version`; a stale one gets 409.
 
 | Topic | State |
 |---|---|
-| Plan workflow Draft → Planning → Review → Approved | Implemented. Approval is inside the portal only |
+| Plan workflow Draft → Planning → Review → Approved, reject, cancel, close | Implemented. Approval is inside the portal only |
+| Over-planning | A sales order line cannot be planned beyond its open quantity over all non-cancelled plans (checked under a lock) |
+| MRP proposals | Saved runs, edit, approve, reject, handled; no SAP document is created |
 | Sales order demand | Implemented (open lines, inventory units). Manual demand lines also allowed. Forecast and backlog: not built |
 | BOM | Production BOMs, all levels, by-products, phantom, circular and missing-BOM handling |
 | Work orders | Read-only view of SAP production orders. **Creating them is not built** |
@@ -148,7 +150,7 @@ Full detail: `SAPB1WebPortal/docs/ppc/README.md` (uncommitted, like the code, so
 | Capacity, resources, routing | **Not built**; no figures are estimated |
 | Gantt | Day/week/month, grouping, drag/resize/keyboard on draft plan lines with confirm and undo; SAP orders locked. No dependencies or conflict/overlap checks |
 
-**Status:** in the live build; plan tables exist. **Not yet confirmed by a user on the live portal.** Real figures were checked through the local preview only, not through the live portal's SAP connection.
+**Status:** the base module is live and its plan tables exist. Over-planning protection, proposals and the plan states above are not yet installed. Real figures were checked through the local preview only, not through the live portal's SAP connection.
 
 **Local preview:** `Start-PpcDemo.ps1` shows real SAP data read-only (refuses to run unless the SQL login has SELECT permission only), behind an access key, loopback only. `-Demo` uses made-up data. Never falls back from real to made-up data.
 
@@ -172,8 +174,8 @@ order date      = required date - item lead time
 - Only the **net** quantity of a made item is exploded, parents before children. Make/Buy from `OITM.PrcrmntMtd` (assumed and reported if blank).
 - A shortfall belonging to **other** demand is not added to this run.
 - **Supply rules** (defaults): count open purchase and production orders no more than **30 days** overdue; include Planned production orders; keep SAP's committed figure (option to drop commitments of overdue orders); no pooling.
-- **Outputs:** material lines with Sufficient / Make / Buy / Review, shortages and timeline, purchase recommendations, BOM tree, CSV. Suggested quantity = net requirement.
-- **Draft creation in SAP: none.** No purchase request, purchase order or production order is created. Nothing is saved from a run.
+- **Outputs:** material lines with Sufficient / Make / Buy / Review, shortages and timeline, purchase recommendations, BOM tree, CSV; a run can be saved as proposals (section 6). Suggested quantity = net requirement.
+- **Draft creation in SAP: none.** No purchase request, purchase order or production order is created. Saving a run stores portal proposals only; approved proposals are not subtracted from later runs, which show what is already approved.
 - **Not covered:** minimum order and multiple quantities, scrap, alternatives, capacity, bin locations, automatic runs.
 - **Data quality:** results depend on SAP open-document dates, lead times and preferred vendors. A planner must validate them before acting.
 
@@ -200,7 +202,7 @@ order date      = required date - item lead time
 ## 10. Other modules
 
 - **Sales:** quotations, orders, deliveries, A/R invoices, credit memos, incoming payments (lists and details), dashboard, overview, about two dozen report endpoints, salesperson targets with approval.
-  - **Sales by Item** (live, uncommitted): for company `AOPL`, selecting Unit - 4 (location name `Unit -4`) lists only item codes beginning `FG01` (`UnitItemSeries.cs`). Unit, salesperson, customer group and category come only from the top filter bar; changes reset paging. It is **invoiced value**: credit memos are not deducted even with "Net of credit notes" ticked (open question for the client). The footer's invoice total adds per-item counts, so an invoice with two items counts twice.
+  - **Sales by Item** (live): for company `AOPL`, selecting Unit - 4 (location name `Unit -4`) lists only item codes beginning `FG01` (`UnitItemSeries.cs`). Unit, salesperson, customer group and category come only from the top filter bar; changes reset paging. It is **invoiced value**: credit memos are not deducted even with "Net of credit notes" ticked (open question for the client). The footer's invoice total adds per-item counts, so an invoice with two items counts twice.
   - Monthly Sales, Sales by Salesperson and Sales by Customer ignore the unit/salesperson/group/category filters.
   - The Sales Overview item chart ignores those filters too.
 - **Purchase:** requests (view and create), quotations, orders, goods receipts, A/P invoices, credit memos, payments, analytics.
@@ -255,7 +257,7 @@ powershell -ExecutionPolicy Bypass -File .\Start-PpcDemo.ps1    # planning previ
 - **Never link** (junction/symlink) a temporary folder to the project's `node_modules`; temp cleanup once emptied the real folder. Copy it.
 
 **Production releases**
-- Production is **not** the branch tip. It is commit `a1ca608` + the business partner export fix (`6210c1e`) + the Sales by Item fix + PPC. The last two are uncommitted.
+- Production is **not** the branch tip. It is commit `a1ca608` + the business partner export fix (`6210c1e`) + the Sales by Item change + PPC.
 - The branch tip also contains the unfinished notification engine: **do not deploy it as it stands.**
 - Release method used: rebuild that baseline, prove it matches the live files, add only the intended change, test that source, back up, and let the owner run an install script (with rollback) as administrator. Scripts and backups are kept on the server, outside Git.
 
@@ -263,22 +265,11 @@ powershell -ExecutionPolicy Bypass -File .\Start-PpcDemo.ps1    # planning previ
 
 ## 13. Git
 
-State on 1 December 2026, before this document was committed:
-
-- Current branch `feature/ppc-mrp-module`, code at `e61b5a0`.
-- `e61b5a0` is also `origin/feature/notification-engine`. `origin/main` is `fff21bd`.
-- Recent history: `e61b5a0` notification detection, reminders, rule builder, demo · `6210c1e` business partner export fix · `9630774`, `bf8aef6` detection 5B, 5A · `db55b5e` queue and delivery · `5d4a52c`, `e1a3121`, `086df64` increments 3, 2, 1 · `a1ca608` security fixes, item-wise reports, email configuration.
-- The documentation commit that adds this file contains **only** `CLAUDE_CONTEXT.md` and `AI_START_HERE.md`.
-
-**Uncommitted and live in production (at risk: only on the development machine):**
-- Sales by Item: `Services/UnitItemSeries.cs`, `Services/SqlSalesDetailReportsService.cs`, `components/sales/DetailReport.tsx`, `DetailReports.tsx`, `SAPB1.Api.Tests/SalesByItemTests.cs`
-- PPC: `Controllers/PpcController.cs`, `Services/Ppc/`, `db/015_Ppc*.sql`, `Program.cs`, `App.tsx`, `layouts/navigation.ts`, `layouts/shell/catalog.ts`, `features/ppc/`, `SAPB1.Api.Tests/Ppc*Tests.cs`, `backend/SAPB1.PpcDemoHost/`, `Start-PpcDemo.ps1`, `docs/ppc/`
-
-**Consequence:** a fresh clone does **not** contain PPC or the FG01 fix, even though production has them and this document describes them. If those files are missing, stop and ask the owner for the original working folder. Do not rebuild them from scratch.
-
-**Uncommitted and not to be committed:** `platform.ts`, `.claude/settings.local.json`, `tsconfig.tsbuildinfo`, `SAPB1.PrintWorker/obj/**`, `logs/`, `backend/logs/`.
-
----
+- Branch `feature/ppc-mrp-module`, pushed to `origin`. `git log` gives the current commit.
+- `6b4ff2e` preserved the planning module and the Sales by Item change; `2cf7a5f` added this document; the commit that follows adds over-planning protection, proposals and the manufacturing documents.
+- `origin/feature/notification-engine` is `e61b5a0`; `origin/main` is `fff21bd`.
+- **Uncommitted and not to be committed:** `platform.ts`, `.claude/settings.local.json`, `tsconfig.tsbuildinfo`, `SAPB1.PrintWorker/obj/**`, `logs/`, `backend/logs/`.
+- `backend/SAPB1.PpcDemoHost/` has its own `.gitignore`; never add build output.
 
 ## 14. Protected files and safety rules
 
@@ -299,9 +290,9 @@ State on 1 December 2026, before this document was committed:
 | Framework | xUnit (`backend/SAPB1.Api.Tests`). **No frontend test framework and no lint configuration** |
 | Command | `dotnet test backend/SAPB1.Api.Tests` with `PORTAL_TEST_SQL` set to a SQL Server connection string |
 | Database tests | Create only temporary tables in `tempdb`; no portal or SAP table is written |
-| Last full run | 30 November 2026, current working tree: **566 passed, 0 failed, 4 skipped** (570). No source changed since. Takes about 11 minutes |
+| Last full run | 1 December 2026: **576 passed, 0 failed, 4 skipped** (580). Takes 11–14 minutes. One notification detection test failed once in an earlier run (see `DEVELOPMENT_STATUS.md`) |
 | Skipped | Opt-in live-data tests (`LiveDataSecurityTests`, one SAP directory test) |
-| Release source | 237 passed, 4 skipped (live baseline + export, FG01, PPC), 1 December |
+| Release source | 247 passed, 4 skipped (live baseline plus the new changes), 1 December |
 | Type check and web build | Passed in a temporary copy with the committed `platform.ts` |
 | Browser checks | Done with temporary headless-Chrome scripts that are **not in the repository** |
 
@@ -311,13 +302,13 @@ State on 1 December 2026, before this document was committed:
 
 ## 16. Known issues
 
-1. PPC and the Sales by Item fix are live but not committed.
+1. The repository may be public.
 2. Working copy of the web app does not build (`platform.ts`).
 3. Items export writes only the current page.
 4. Monthly / Salesperson / Customer sales analyses and the Sales Overview item chart ignore the shared filters.
 5. Sales by Item does not deduct credit memos; invoice total counts per item.
 6. Sales reports apply a Unit - 4 item-series rule only in Sales by Item (not in Sales Register or Item-wise Sales Summary).
-7. MRP: depends on SAP data quality; other demand's shortfall not added; no minimum order quantities.
+7. MRP: depends on SAP data quality; approved proposals are not subtracted from later runs; other demand's shortfall not added; no minimum order quantities.
 8. PPC searches read live SAP with normal locking and could briefly delay a saving SAP user.
 9. Notification engine: not active; payment join unconfirmed; rules not editable on screen.
 10. README describes only phase 1.
@@ -326,36 +317,26 @@ State on 1 December 2026, before this document was committed:
 
 ## 17. Roadmap
 
-**Completed:** core portal modules; email configuration; business partner export; notification increments 1–4, 5A–5F (stand-in data), 6; Sales by Item FG01 fix; PPC planning, MRP, explorers, Gantt.
-
-**In progress:** PPC acceptance on the live portal.
+**Completed:** core portal modules; email configuration; business partner export; notification increments 1–4, 5A–5F (stand-in data), 6; Sales by Item Unit - 4 rule; PPC planning, MRP, explorers, Gantt; over-planning protection; MRP proposals.
 
 **Pending, in order**
-1. Commit PPC and the Sales by Item fix (needs the owner's instruction).
-2. Owner confirms plans work on live (create a draft, run MRP, delete it).
-3. Fix the Items export.
-4. Decide the `platform.ts` edit.
-5. Merge to `main` when asked.
-6. PPC: SAP work order creation, job cards, capacity (each needs SAP set-up information).
-7. Notifications: remaining items in section 5.
+1. Install the proposal release and run `016_PpcMrpProposals.sql`.
+2. Planner acceptance on live.
+3. Job cards and operations (needs the owner's decision), then workstations and conflict checks, then SAP work order creation with a test company.
+4. Fix the Items export. Decide the `platform.ts` edit. Merge to `main` when asked.
+5. Notifications: remaining items in section 5.
 
-**Blocked:** nothing technically; 1 and 5 wait for instruction.
+**Blocked:** SAP writes (no SAP test company).
 **Requires client validation:** MRP results and supply rules; credit memos in Sales by Item; invoice counting; who gets PPC permissions.
-**Requires SAP validation:** notification payment, invoice and delivery assumptions; review of open documents, lead times and preferred vendors.
-
----
+**Requires SAP validation:** notification payment, invoice and delivery assumptions; open documents, lead times and preferred vendors.
 
 ## 18. Latest development status
 
-- **Last completed (1 December 2026):** PPC deployed to production and its three portal tables created. Verified: live files equal the release package; planning API requires sign-in. **Not verified:** a signed-in user using plans on live.
-- Before that: Sales by Item Unit - 4 / FG01 fix deployed (30 November); business partner export fix deployed (30 November).
-- **Branch:** `feature/ppc-mrp-module`. **Code commit:** `e61b5a0`, plus the documentation commit that added this file (`git log -1` shows it).
-- **Uncommitted:** see section 13.
-- **Current module:** PPC (acceptance and follow-up).
+- **Last completed (1 December 2026):** release 2 core — over-planning protection, saved MRP runs and proposals with approval, plan reject / cancel / close, BOM export and comparison. Tested; release package built and rehearsed; **not yet installed**.
+- **Live now:** base planning module, Sales by Item change, business partner export. A production plan has been created on live.
+- **Branch:** `feature/ppc-mrp-module`; see `git log -1`.
 - **Last tests:** section 15.
-- **Immediate next step:** ask the owner whether plans work on live, then, **only with their instruction**, commit the PPC and Sales by Item files listed in section 13 (not the protected ones).
-
----
+- **Immediate next step:** confirm whether the owner installed the release and ran script 016 (compare live files before saying so).
 
 ## 19. Instructions for a new Claude session
 

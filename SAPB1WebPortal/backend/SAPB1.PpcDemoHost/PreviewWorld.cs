@@ -49,6 +49,7 @@ public sealed class SapPreviewWorld : IDisposable
         _holder = new SqlConnection(_temp);
         _holder.Open();
         _holder.Execute(Portal(File.ReadAllText(MigrationFile())));
+        _holder.Execute(Portal(File.ReadAllText(Path.Combine(Path.GetDirectoryName(MigrationFile())!, "016_PpcMrpProposals.sql"))));
 
         foreach (var (k, v) in new Dictionary<string, string>
         {

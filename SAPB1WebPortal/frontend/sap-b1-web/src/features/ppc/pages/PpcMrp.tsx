@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useToast } from '../../../context/ToastContext';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ChevronDown, ChevronRight, Download } from 'lucide-react';
 import StatCard from '../../../components/StatCard';
@@ -9,7 +10,7 @@ import { EmptyState, ErrorState, LoadingState } from '../../../components/StateV
 import { useChartTheme } from '../../../components/sales/salesShared';
 import { downloadCsv } from '../../../components/sales/salesUtils';
 import { usePermissions } from '../../../permissions/usePermissions';
-import { DEFAULT_RULES, ppc, type BomNode, type MrpLine, type MrpRequest, type MrpResult, type PlanningRules } from '../api';
+import { DEFAULT_RULES, errorText, ppc, type BomNode, type MrpLine, type MrpRequest, type MrpResult, type PlanningRules } from '../api';
 import BomTreeTable from '../components/BomTreeTable';
 import RulesBar from '../components/RulesBar';
 import { Badge, day, isoDay, Note, PageHeader, qty, todayIso, useLoad } from '../shared';
@@ -46,11 +47,31 @@ function Run({ request, rules, setRules }: { request: MrpRequest; rules: Plannin
   const { data, error, loading, reload } = useLoad<MrpResult>(() => ppc.mrp(request), JSON.stringify(request));
   const [view, setView] = useState<View>('materials');
   const [focus, setFocus] = useState('');
+  const navigate = useNavigate();
+  const toast = useToast();
+  const { canCreate } = usePermissions();
+  const [saving, setSaving] = useState(false);
+  // one key per calculated result: pressing Save twice, or retrying after a lost answer, stores one run
+  const saveKey = useMemo(() => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`, [data]);
+
+  async function save() {
+    setSaving(true);
+    try {
+      const run = await ppc.saveRun(saveKey, request);
+      toast.show({ variant: 'success', title: 'Saved as proposals', description: 'Nothing was created in SAP.' });
+      navigate(`/ppc/proposals?run=${run}`);
+    } catch (err) {
+      toast.show({ variant: 'error', title: 'Not saved', description: errorText(err) });
+    } finally {
+      setSaving(false);
+    }
+  }
 
   const header = (
     <PageHeader title="Material Requirements Planning" subtitle={'planId' in request ? `Production plan ${request.planId}` : `${request.lines.length} sales order line(s)`}>
       {'planId' in request && <Link className="btn-secondary" to={`/ppc/plans/${request.planId}`}>Back to plan</Link>}
-      <button className="btn-primary" onClick={reload} disabled={loading}>Run again</button>
+      <button className="btn-secondary" onClick={reload} disabled={loading}>Run again</button>
+      {canCreate && <button className="btn-primary" onClick={save} disabled={loading || saving || !data?.lines.some((l) => l.netRequirement > 0)}>{saving ? 'Saving…' : 'Save as proposals'}</button>}
     </PageHeader>
   );
   const bar = <RulesBar rules={rules} onApply={setRules} busy={loading} />;
@@ -62,7 +83,7 @@ function Run({ request, rules, setRules }: { request: MrpRequest; rules: Plannin
     <div className="space-y-4">
       {header}
       {bar}
-      <Note>A calculation from SAP data as it is now. Nothing is saved, ordered or sent.</Note>
+      <Note>A calculation from SAP data as it is now. Nothing is ordered or sent. Save as proposals to review and approve it.</Note>
       {data.warnings.map((w) => <Note key={w} tone="warning">{w}</Note>)}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <StatCard variant="compact" label="Material lines" value={data.lines.length} />

@@ -28,8 +28,17 @@ export interface PlanLine {
   itemCode: string; itemName?: string | null; warehouse: string; quantity: number; requiredDate: string | null; plannedStart: string | null; plannedEnd: string | null; leadTimeDays?: number;
 }
 
+export interface MrpRun {
+  id: number; planId: number | null; label: string; rulesText: string; materialLines: number; shortLines: number; runBy: string; runAt: string; proposals: number; awaiting: number;
+}
+export interface Proposal {
+  id: number; runId: number; runLabel: string; action: string; itemCode: string; itemName: string | null; uom: string | null; warehouse: string; requiredDate: string; orderDate: string | null;
+  netRequirement: number; quantity: number; vendorCode: string | null; vendorName: string | null; sources: string | null; usedIn: string | null; status: string; decisionNote: string | null;
+  version: number; alreadyApproved: number;
+}
+
 export interface Plan {
-  id: number; name: string; planDate: string; periodFrom: string; periodTo: string; warehouse: string | null; priority: string; status: string; remarks: string | null;
+  id: number; number: string; name: string; planDate: string; periodFrom: string; periodTo: string; warehouse: string | null; priority: string; status: string; remarks: string | null;
   createdBy: string; createdAt: string; updatedBy: string; updatedAt: string; version: number; lineCount: number; lines: PlanLine[];
   history: { action: string; detail: string | null; changedBy: string; changedAt: string }[];
 }
@@ -102,7 +111,12 @@ export const ppc = {
   plan: (id: number) => unwrap<Plan>(apiClient.get(`/ppc/plans/${id}`)),
   createPlan: (input: PlanInput) => unwrap<Plan>(apiClient.post('/ppc/plans', input)),
   updatePlan: (id: number, input: PlanInput) => unwrap<Plan>(apiClient.put(`/ppc/plans/${id}`, input)),
-  movePlan: (id: number, to: string, version: number) => unwrap<Plan>(apiClient.put(`/ppc/plans/${id}/status`, { to, version })),
+  movePlan: (id: number, to: string, version: number, reason?: string) => unwrap<Plan>(apiClient.put(`/ppc/plans/${id}/status`, { to, version, reason })),
+  saveRun: (requestKey: string, mrp: MrpRequest) => unwrap<number>(apiClient.post('/ppc/runs', { requestKey, mrp }, { timeout: 180_000 })),
+  runs: (q: Query) => unwrap<Paged<MrpRun>>(list('/ppc/runs', q)),
+  proposals: (q: Query) => unwrap<Paged<Proposal>>(list('/ppc/proposals', q)),
+  reviseProposal: (id: number, body: { quantity: number; requiredDate: string; warehouse: string; version: number }) => unwrap<Proposal>(apiClient.put(`/ppc/proposals/${id}`, body)),
+  decideProposal: (id: number, body: { to: string; version: number; note: string | null; acceptDuplicate: boolean }) => unwrap<Proposal>(apiClient.put(`/ppc/proposals/${id}/status`, body)),
   deletePlan: (id: number, version: number) => unwrap<boolean>(apiClient.delete(`/ppc/plans/${id}`, { params: { version } })),
   mrp: (request: MrpRequest) => unwrap<MrpResult>(apiClient.post('/ppc/mrp/run', request, { timeout: 180_000 })),
   gantt: (q: Query) => unwrap<Gantt>(apiClient.get('/ppc/gantt', { params: clean(q) })),

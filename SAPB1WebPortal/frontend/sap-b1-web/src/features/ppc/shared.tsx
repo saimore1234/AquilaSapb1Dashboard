@@ -70,6 +70,7 @@ const TONES: Record<string, string> = {
   Planned: 'badge-info', Released: 'badge-warning', Closed: 'badge-success', Cancelled: 'badge-neutral',
   Draft: 'badge-neutral', Planning: 'badge-info', Review: 'badge-warning', Approved: 'badge-success',
   Sufficient: 'badge-success', Make: 'badge-info', Buy: 'badge-warning',
+  Proposed: 'badge-info', Rejected: 'badge-danger', Superseded: 'badge-neutral', Handled: 'badge-success',
   Urgent: 'badge-danger', High: 'badge-warning', Normal: 'badge-neutral', Low: 'badge-neutral'
 };
 export const Badge = ({ text }: { text: string }) => <span className={TONES[text] ?? (text === 'Review required' ? 'badge-danger' : 'badge-neutral')}>{text}</span>;

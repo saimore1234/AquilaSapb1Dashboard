@@ -114,6 +114,9 @@ public sealed class PpcApi : IDisposable
         var script = File.ReadAllText(Migration());
         _holder.Execute(Portal(script));
         _holder.Execute(Portal(script)); // safe to run twice
+        var proposals = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "016_PpcMrpProposals.sql"));
+        _holder.Execute(Portal(proposals));
+        _holder.Execute(Portal(proposals));
 
         string D(int days) => $"'{Today.AddDays(days):yyyy-MM-dd}'";
         _holder.Execute(Sap($@"
@@ -151,6 +154,9 @@ public sealed class PpcApi : IDisposable
             INSERT INTO OPOR VALUES (21,'N','O',{D(3)}), (22,'Y','O',{D(3)});
             INSERT INTO POR1 VALUES (21,'RM1','W1',{D(3)},4,'O'), (22,'RM1','W1',{D(3)},1000,'O');"));
     }
+
+    /// <summary>Empties the portal tables, so one test's plans do not use up the sales order quantity of the next.</summary>
+    public void ClearPlans() => _holder.Execute(Portal("DELETE FROM dbo.PpcMrpProposals; DELETE FROM dbo.PpcMrpRuns; DELETE FROM dbo.PpcPlanHistory; DELETE FROM dbo.PpcPlanLines; DELETE FROM dbo.PpcPlans;"));
 
     private bool _explorer;
 
@@ -217,6 +223,7 @@ public sealed class PpcApiTests : IClassFixture<PpcApi>
     {
         _api = api;
         _api.PlansMissing = false;
+        _api.ClearPlans();
     }
 
     private static string Day(int days) => PpcApi.Today.AddDays(days).ToString("yyyy-MM-dd");

@@ -97,7 +97,7 @@ public class PpcController : ControllerBase
     [RequirePermission("PPC.Edit")]
     public async Task<ActionResult<ApiResponse<PpcPlan>>> Update(int id, [FromBody] PpcPlanInput input, CancellationToken ct) => Done(await _ppc.UpdateAsync(id, input, Me, ct));
 
-    public record MoveRequest(string To, int Version);
+    public record MoveRequest(string To, int Version, string? Reason = null);
 
     /// <summary>A status change. Approving (or reopening an approved plan) additionally needs PPC.Approve.</summary>
     [HttpPut("plans/{id:int}/status")]
@@ -108,7 +108,7 @@ public class PpcController : ControllerBase
         var mayApprove = access?.Allows("PPC", "plans", "Approve") == true;
         var current = await _ppc.PlanAsync(id, ct);
         if (PpcService.NeedsApproval(current.Status, request.To) && !mayApprove) return RoleAccessResolver.Forbidden();
-        return Done(await _ppc.MoveAsync(id, request.To, request.Version, mayApprove, Me, ct));
+        return Done(await _ppc.MoveAsync(id, request.To, request.Version, mayApprove, Me, ct, request.Reason));
     }
 
     [HttpDelete("plans/{id:int}")]
@@ -123,6 +123,32 @@ public class PpcController : ControllerBase
     [HttpPost("mrp/run")]
     [RequirePermission("PPC.Create")]
     public async Task<ActionResult<ApiResponse<PpcMrpResult>>> RunMrp([FromBody] PpcMrpRequest request, CancellationToken ct) => Done(await _ppc.RunMrpAsync(request, ct));
+
+    /// <summary>Saves an MRP run as proposals. These are portal records: no purchase or production document is created in SAP.</summary>
+    [HttpPost("runs")]
+    [RequirePermission("PPC.Create")]
+    public async Task<ActionResult<ApiResponse<int>>> SaveRun([FromBody] PpcSaveRunRequest request, CancellationToken ct) => Done(await _ppc.SaveRunAsync(request, Me, ct));
+
+    [HttpGet("runs")]
+    public async Task<ActionResult<ApiResponse<PagedResult<PpcMrpRun>>>> Runs(CancellationToken ct, [FromQuery] int page = 1, [FromQuery] int pageSize = 25) => Done(await _ppc.RunsAsync(page, pageSize, ct));
+
+    [HttpGet("proposals")]
+    public async Task<ActionResult<ApiResponse<PagedResult<PpcProposal>>>> Proposals([FromQuery] PpcProposalQuery query, CancellationToken ct) => Done(await _ppc.ProposalsAsync(query, ct));
+
+    [HttpPut("proposals/{id:int}")]
+    [RequirePermission("PPC.Edit")]
+    public async Task<ActionResult<ApiResponse<PpcProposal>>> Revise(int id, [FromBody] PpcReviseRequest request, CancellationToken ct) => Done(await _ppc.ReviseProposalAsync(id, request, Me, ct));
+
+    /// <summary>Approve, reject, withdraw approval (needs PPC.Approve) or mark handled.</summary>
+    [HttpPut("proposals/{id:int}/status")]
+    [RequirePermission("PPC.Edit")]
+    public async Task<ActionResult<ApiResponse<PpcProposal>>> Decide(int id, [FromBody] PpcProposalMove request, CancellationToken ct)
+    {
+        var access = await RoleAccessResolver.ResolveAsync(HttpContext);
+        var mayApprove = access?.Allows("PPC", "proposals", "Approve") == true;
+        if (await _ppc.ProposalNeedsApprovalAsync(id, request.To, ct) && !mayApprove) return RoleAccessResolver.Forbidden();
+        return Done(await _ppc.MoveProposalAsync(id, request, mayApprove, Me, ct));
+    }
 
     [HttpGet("gantt")]
     public async Task<ActionResult<ApiResponse<PpcGantt>>> Gantt([FromQuery] DateTime? from, [FromQuery] DateTime? to, CancellationToken ct) => Done(await _ppc.GanttAsync(from, to, ct));

@@ -9,11 +9,11 @@ import { errorText, ppc, type Plan, type PlanLine } from '../api';
 import { Badge, day, Field, isoDay, Note, PageHeader, qty, useLoad } from '../shared';
 
 const STEPS = ['Draft', 'Planning', 'Review', 'Approved'];
-const MOVES: Record<string, { to: string; label: string; primary?: boolean; approval?: boolean }[]> = {
-  Draft: [{ to: 'Planning', label: 'Start planning', primary: true }],
-  Planning: [{ to: 'Draft', label: 'Back to draft' }, { to: 'Review', label: 'Send for review', primary: true }],
-  Review: [{ to: 'Planning', label: 'Return for changes' }, { to: 'Approved', label: 'Approve', primary: true, approval: true }],
-  Approved: [{ to: 'Planning', label: 'Reopen', approval: true }]
+const MOVES: Record<string, { to: string; label: string; primary?: boolean; approval?: boolean; reason?: boolean }[]> = {
+  Draft: [{ to: 'Cancelled', label: 'Cancel plan', reason: true }, { to: 'Planning', label: 'Start planning', primary: true }],
+  Planning: [{ to: 'Cancelled', label: 'Cancel plan', reason: true }, { to: 'Draft', label: 'Back to draft' }, { to: 'Review', label: 'Send for review', primary: true }],
+  Review: [{ to: 'Planning', label: 'Reject', reason: true }, { to: 'Approved', label: 'Approve', primary: true, approval: true }],
+  Approved: [{ to: 'Planning', label: 'Reopen', approval: true }, { to: 'Closed', label: 'Close plan', approval: true }]
 };
 
 export default function PpcPlanDetail() {
@@ -25,7 +25,8 @@ export default function PpcPlanDetail() {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [ask, setAsk] = useState<{ title: string; run: () => Promise<void> } | null>(null);
+  const [ask, setAsk] = useState<{ title: string; reason?: boolean; run: (reason: string) => Promise<void> } | null>(null);
+  const [reason, setReason] = useState('');
 
   useEffect(() => { setPlan(data); setDirty(false); }, [data]);
 
@@ -69,11 +70,11 @@ export default function PpcPlanDetail() {
   return (
     <div className="space-y-4">
       <Link to="/ppc/plans" className="inline-flex items-center gap-1.5 text-sm text-brand-600 dark:text-brand-400 hover:underline"><ArrowLeft className="h-4 w-4" /> Production Plans</Link>
-      <PageHeader title={plan.name} subtitle={<>Plan {plan.id} · created by {plan.createdBy} on {day(plan.createdAt)} · <Badge text={plan.status} /></>}>
+      <PageHeader title={plan.name} subtitle={<>{plan.number} · created by {plan.createdBy} on {day(plan.createdAt)} · <Badge text={plan.status} /></>}>
         <button className="btn-secondary" disabled={!canCreate || dirty || plan.lines.length === 0} title={dirty ? 'Save first' : ''} onClick={() => navigate(`/ppc/mrp?plan=${plan.id}`)}>Run MRP</button>
         {MOVES[plan.status]?.filter((m) => canEdit && (!m.approval || canApprove)).map((m) => (
           <button key={m.to} className={m.primary ? 'btn-primary' : 'btn-secondary'} disabled={busy || dirty} title={dirty ? 'Save first' : ''}
-            onClick={() => setAsk({ title: `${m.label}: move this plan from ${plan.status} to ${m.to}?`, run: () => act(() => ppc.movePlan(plan.id, m.to, plan.version), `Plan is now ${m.to}`) })}>
+            onClick={() => { setReason(''); setAsk({ title: `${m.label}: move this plan from ${plan.status} to ${m.to}?`, reason: m.reason, run: (why) => act(() => ppc.movePlan(plan.id, m.to, plan.version, why || undefined), `Plan is now ${m.to}`) }); }}>
             {m.label}
           </button>
         ))}
@@ -85,6 +86,7 @@ export default function PpcPlanDetail() {
       </PageHeader>
 
       <ol className="flex flex-wrap gap-2 text-sm" aria-label="Plan workflow">
+        {(plan.status === 'Cancelled' || plan.status === 'Closed') && <li className="px-3 py-1 rounded-full border border-border-strong font-medium">{plan.status}</li>}
         {STEPS.map((s, i) => (
           <li key={s} aria-current={s === plan.status ? 'step' : undefined} className={`px-3 py-1 rounded-full border ${s === plan.status ? 'bg-brand-600 text-white border-brand-600' : i < STEPS.indexOf(plan.status) ? 'border-brand-400 text-ink-primary' : 'border-border text-ink-tertiary'}`}>{i + 1}. {s}</li>
         ))}
@@ -144,9 +146,10 @@ export default function PpcPlanDetail() {
       <Modal open={!!ask} onClose={() => setAsk(null)} labelledBy="plan-confirm">
         <div className="p-4 space-y-4">
           <p id="plan-confirm" className="text-ink-primary">{ask?.title}</p>
+          {ask?.reason && <Field label="Reason"><input autoFocus maxLength={400} className="ctl w-full" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>}
           <div className="flex justify-end gap-2">
             <button className="btn-secondary" onClick={() => setAsk(null)}>Cancel</button>
-            <button className="btn-primary" autoFocus disabled={busy} onClick={() => void ask?.run()}>Confirm</button>
+            <button className="btn-primary" autoFocus={!ask?.reason} disabled={busy || (!!ask?.reason && !reason.trim())} onClick={() => void ask?.run(reason.trim())}>Confirm</button>
           </div>
         </div>
       </Modal>

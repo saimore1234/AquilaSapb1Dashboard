@@ -29,6 +29,30 @@ public class PpcPlanInput
     public List<PpcLineInput> Lines { get; set; } = new();
 }
 
+public class PpcSaveRunRequest
+{
+    /// <summary>Made by the screen for one save; the same key stores one run however often it is sent.</summary>
+    public string? RequestKey { get; set; }
+    public PpcMrpRequest? Mrp { get; set; }
+}
+
+public class PpcReviseRequest
+{
+    public decimal Quantity { get; set; }
+    public DateTime? RequiredDate { get; set; }
+    public string? Warehouse { get; set; }
+    public int Version { get; set; }
+}
+
+public class PpcProposalMove
+{
+    public string To { get; set; } = "";
+    public int Version { get; set; }
+    public string? Note { get; set; }
+    /// <summary>The approver has seen that the same material is already approved and means this as additional.</summary>
+    public bool AcceptDuplicate { get; set; }
+}
+
 public class PpcMrpRequest
 {
     /// <summary>Plan a saved production plan, or give sales order lines in <see cref="Lines"/>.</summary>
@@ -121,11 +145,13 @@ public class PpcService
 
     private readonly IPpcSapData _sap;
     private readonly SqlPpcPlanStore _plans;
+    private readonly SqlPpcProposalStore _proposals;
     private readonly ICompanyContext _company;
     private readonly TimeProvider _clock;
 
-    public PpcService(IPpcSapData sap, SqlPpcPlanStore plans, ICompanyContext company, TimeProvider clock)
+    public PpcService(IPpcSapData sap, SqlPpcPlanStore plans, ICompanyContext company, TimeProvider clock, SqlPpcProposalStore proposals)
     {
+        _proposals = proposals;
         _sap = sap;
         _plans = plans;
         _company = company;
@@ -188,7 +214,7 @@ public class PpcService
     public async Task<PpcPlan> PlanAsync(int id, CancellationToken ct) =>
         await _plans.GetAsync(Company, id, ct) ?? throw new KeyNotFoundException("Production plan not found.");
 
-    private async Task<PpcPlan> BuildAsync(PpcPlanInput input, CancellationToken ct)
+    private async Task<(PpcPlan Plan, Dictionary<(int, int), decimal> Open)> BuildAsync(PpcPlanInput input, CancellationToken ct)
     {
         var name = Trimmed(input.Name, 100, "Name") ?? throw new ArgumentException("Give the plan a name.");
         var planDate = (input.PlanDate ?? Today).Date;
@@ -248,12 +274,13 @@ public class PpcService
             PpcEngine.ScheduleWarnings(line.PlannedStart, line.PlannedEnd, line.RequiredDate, line.LeadTimeDays, Today); // refuses impossible dates
             plan.Lines.Add(line);
         }
-        return plan;
+        return (plan, sales.ToDictionary(s => s.Key, s => s.Value.OpenQuantity));
     }
 
     public async Task<PpcPlan> CreateAsync(PpcPlanInput input, string user, CancellationToken ct)
     {
-        var id = await _plans.InsertAsync(Company, await BuildAsync(input, ct), user, ct);
+        var (plan, open) = await BuildAsync(input, ct);
+        var id = await _plans.InsertAsync(Company, plan, user, ct, open);
         return await PlanAsync(id, ct);
     }
 
@@ -261,7 +288,8 @@ public class PpcService
     {
         var current = await PlanAsync(id, ct);
         if (!PpcPlanStatus.Editable(current.Status)) throw new PpcConflictException($"A plan in {current.Status} cannot be edited.");
-        await _plans.UpdateAsync(Company, id, await BuildAsync(input, ct), input.Version, user, ct);
+        var (plan, open) = await BuildAsync(input, ct);
+        await _plans.UpdateAsync(Company, id, plan, input.Version, user, ct, open);
         return await PlanAsync(id, ct);
     }
 
@@ -273,18 +301,26 @@ public class PpcService
         [(PpcPlanStatus.Planning, PpcPlanStatus.Review)] = false,
         [(PpcPlanStatus.Review, PpcPlanStatus.Planning)] = false,
         [(PpcPlanStatus.Review, PpcPlanStatus.Approved)] = true,
-        [(PpcPlanStatus.Approved, PpcPlanStatus.Planning)] = true
+        [(PpcPlanStatus.Approved, PpcPlanStatus.Planning)] = true,
+        [(PpcPlanStatus.Draft, PpcPlanStatus.Cancelled)] = false,
+        [(PpcPlanStatus.Planning, PpcPlanStatus.Cancelled)] = false,
+        [(PpcPlanStatus.Approved, PpcPlanStatus.Closed)] = true
     };
+
+    /// <summary>Rejecting and cancelling must say why.</summary>
+    private static bool NeedsReason(string from, string to) => to == PpcPlanStatus.Cancelled || (from == PpcPlanStatus.Review && to == PpcPlanStatus.Planning);
 
     public static bool NeedsApproval(string from, string to) => Moves.TryGetValue((from, to), out var approval) && approval;
 
-    public async Task<PpcPlan> MoveAsync(int id, string to, int version, bool mayApprove, string user, CancellationToken ct)
+    public async Task<PpcPlan> MoveAsync(int id, string to, int version, bool mayApprove, string user, CancellationToken ct, string? reason = null)
     {
+        var note = Trimmed(reason, 400, "Reason");
         var plan = await PlanAsync(id, ct);
         if (!Moves.TryGetValue((plan.Status, to), out var approval)) throw new PpcConflictException($"A plan cannot move from {plan.Status} to {to}.");
         if (approval && !mayApprove) throw new UnauthorizedAccessException("Approving a plan, or reopening an approved one, needs the approve permission.");
         if (to is PpcPlanStatus.Review or PpcPlanStatus.Approved && plan.Lines.Count == 0) throw new ArgumentException("Add at least one line before sending the plan for review.");
-        await _plans.SetStatusAsync(Company, id, version, plan.Status, to, user, ct);
+        if (NeedsReason(plan.Status, to) && note is null) throw new ArgumentException("Give a reason.");
+        await _plans.SetStatusAsync(Company, id, version, plan.Status, to, user, note, ct);
         return await PlanAsync(id, ct);
     }
 
@@ -353,6 +389,85 @@ public class PpcService
             (rules.IgnoreStaleCommitments ? "Commitments of older production orders are left out." : "Stock committed to older production orders is still treated as committed."));
         if (rules.Warehouses.Length > 0) result.Warnings.Add("Planned as one pool: " + string.Join(", ", rules.Warehouses) + ". Stock elsewhere is not counted.");
         return result;
+    }
+
+    // ------------------------------------------------------------------ saved runs and proposals (portal records only; no SAP document)
+    private static string? Joined(IEnumerable<string> values)
+    {
+        var text = string.Join(", ", values);
+        return text.Length == 0 ? null : text[..Math.Min(text.Length, 500)];
+    }
+
+    /// <summary>Calculates again on the server (figures from the browser are never stored) and keeps one proposal per short line.</summary>
+    public async Task<int> SaveRunAsync(PpcSaveRunRequest request, string user, CancellationToken ct)
+    {
+        var key = Trimmed(request.RequestKey, 40, "Request key") ?? throw new ArgumentException("A request key is needed, so that a repeated save is stored once.");
+        var mrp = request.Mrp ?? throw new ArgumentException("There is nothing to save.");
+        var result = await RunMrpAsync(mrp, ct);
+        var shortLines = result.Lines.Where(l => l.NetRequirement > 0).ToList();
+        if (shortLines.Count == 0) throw new ArgumentException("Nothing is short in this run, so there is nothing to propose.");
+
+        var label = mrp.PlanId is int planId ? (await PlanAsync(planId, ct)) is var plan ? $"{plan.Number} {plan.Name}" : "" : $"{mrp.Lines.Count} sales order line(s)";
+        var rules = mrp.Rules ?? new PpcPlanningRules();
+        var rulesText = $"overdue supply up to {rules.OverdueDays} days; planned production {(rules.IncludePlanned ? "counted" : "left out")}; " +
+            $"old commitments {(rules.IgnoreStaleCommitments ? "ignored" : "kept")}; warehouses: {(rules.Warehouses.Length == 0 ? "each on its own" : string.Join(", ", rules.Warehouses))}";
+
+        var run = new PpcMrpRun { PlanId = mrp.PlanId, Label = label[..Math.Min(label.Length, 200)], RulesText = rulesText[..Math.Min(rulesText.Length, 500)], MaterialLines = result.Lines.Count, ShortLines = shortLines.Count };
+        var proposals = shortLines.Select(l => new PpcProposal
+        {
+            Action = l.Recommendation, ItemCode = l.ItemCode, ItemName = l.ItemName, Uom = l.Uom, Warehouse = l.Warehouse, RequiredDate = l.RequiredDate, OrderDate = l.OrderDate,
+            NetRequirement = l.NetRequirement, Quantity = l.NetRequirement, VendorCode = l.VendorCode, VendorName = l.VendorName, Sources = Joined(l.Sources), UsedIn = Joined(l.UsedIn)
+        }).ToList();
+        return await _proposals.SaveAsync(Company, key, run, proposals, user, ct);
+    }
+
+    public Task<PagedResult<PpcMrpRun>> RunsAsync(int page, int pageSize, CancellationToken ct) => _proposals.RunsAsync(Company, Math.Clamp(page, 1, 100_000), Math.Clamp(pageSize, 1, 200), ct);
+
+    public Task<PagedResult<PpcProposal>> ProposalsAsync(PpcProposalQuery query, CancellationToken ct)
+    {
+        if (!string.IsNullOrWhiteSpace(query.Status) && !PpcProposalStatus.All.Contains(query.Status)) throw new ArgumentException("Unknown proposal status.");
+        var term = Trimmed(query.Search, 100, "Search");
+        return _proposals.ListAsync(Company, query, term is null ? null : "%" + System.Text.RegularExpressions.Regex.Replace(term, @"[\[%_]", "[$0]") + "%", ct);
+    }
+
+    private async Task<PpcProposal> ProposalAsync(int id, CancellationToken ct) =>
+        await _proposals.GetAsync(Company, id, ct) ?? throw new KeyNotFoundException("Proposal not found.");
+
+    public async Task<PpcProposal> ReviseProposalAsync(int id, PpcReviseRequest request, string user, CancellationToken ct)
+    {
+        var current = await ProposalAsync(id, ct);
+        if (current.Status != PpcProposalStatus.Proposed) throw new PpcConflictException($"A proposal that is {current.Status} cannot be changed.");
+        var quantity = Math.Round(request.Quantity, 6);
+        // a typing slip must not turn into a large order
+        if (quantity <= 0 || quantity > current.NetRequirement * 10) throw new ArgumentException($"The quantity must be above zero and at most ten times the calculated {current.NetRequirement:0.######}.");
+        var date = (request.RequiredDate ?? current.RequiredDate).Date;
+        if (!Sensible(date)) throw new ArgumentException("A date is out of range.");
+        var warehouse = Trimmed(request.Warehouse, 20, "Warehouse") ?? current.Warehouse;
+        if (warehouse != current.Warehouse && !await _sap.WarehouseExistsAsync(warehouse, ct)) throw new ArgumentException($"Warehouse {warehouse} does not exist in SAP.");
+        await _proposals.ReviseAsync(Company, id, request.Version, quantity, date, warehouse, user, ct);
+        return await ProposalAsync(id, ct);
+    }
+
+    private static readonly Dictionary<(string, string), bool> ProposalMoves = new()
+    {
+        [(PpcProposalStatus.Proposed, PpcProposalStatus.Approved)] = true,
+        [(PpcProposalStatus.Proposed, PpcProposalStatus.Rejected)] = true,
+        [(PpcProposalStatus.Approved, PpcProposalStatus.Proposed)] = true,
+        [(PpcProposalStatus.Approved, PpcProposalStatus.Handled)] = false
+    };
+
+    public async Task<bool> ProposalNeedsApprovalAsync(int id, string to, CancellationToken ct) =>
+        ProposalMoves.TryGetValue(((await ProposalAsync(id, ct)).Status, to), out var approval) && approval;
+
+    public async Task<PpcProposal> MoveProposalAsync(int id, PpcProposalMove request, bool mayApprove, string user, CancellationToken ct)
+    {
+        var current = await ProposalAsync(id, ct);
+        if (!ProposalMoves.TryGetValue((current.Status, request.To), out var approval)) throw new PpcConflictException($"A proposal cannot move from {current.Status} to {request.To}.");
+        if (approval && !mayApprove) throw new UnauthorizedAccessException("Approving, rejecting or withdrawing approval needs the approve permission.");
+        var note = Trimmed(request.Note, 500, "Note");
+        if (request.To == PpcProposalStatus.Rejected && note is null) throw new ArgumentException("Give a reason for rejecting.");
+        await _proposals.MoveAsync(Company, id, request.Version, current.Status, request.To, note, request.AcceptDuplicate, user, ct);
+        return await ProposalAsync(id, ct);
     }
 
     // ------------------------------------------------------------------ dashboard (SAP production orders by due date)

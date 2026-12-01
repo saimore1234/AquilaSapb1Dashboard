@@ -16,6 +16,7 @@ public sealed class PpcRealDataRuleTests : IClassFixture<PpcApi>
     {
         _api = api;
         _api.AddExplorerColumns();
+        _api.ClearPlans();
     }
 
     private async Task<JsonElement> Get(string url)
