@@ -37,8 +37,13 @@ public sealed class PpcErrorsAttribute : ExceptionFilterAttribute
 public class PpcController : ControllerBase
 {
     private readonly PpcService _ppc;
+    private readonly ProductionPlanService _production;
 
-    public PpcController(PpcService ppc) => _ppc = ppc;
+    public PpcController(PpcService ppc, ProductionPlanService production)
+    {
+        _ppc = ppc;
+        _production = production;
+    }
 
     private string Me => User.Identity?.Name ?? "unknown";
 
@@ -108,7 +113,14 @@ public class PpcController : ControllerBase
         var mayApprove = access?.Allows("PPC", "plans", "Approve") == true;
         var current = await _ppc.PlanAsync(id, ct);
         if (PpcService.NeedsApproval(current.Status, request.To) && !mayApprove) return RoleAccessResolver.Forbidden();
-        return Done(await _ppc.MoveAsync(id, request.To, request.Version, mayApprove, Me, ct, request.Reason));
+        var moved = await _ppc.MoveAsync(id, request.To, request.Version, mayApprove, Me, ct, request.Reason);
+        // a plan made on the production plan screen is handed over on approval, whichever way it is approved
+        if (moved.Status == PpcPlanStatus.Approved && moved.Options is not null && moved.MrpId is null)
+        {
+            await _production.HandOffAsync(id, Me, ct);
+            moved = await _ppc.PlanAsync(id, ct);
+        }
+        return Done(moved);
     }
 
     [HttpDelete("plans/{id:int}")]

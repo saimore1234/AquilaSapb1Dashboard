@@ -14,7 +14,8 @@ public record CardMaterialBalance(string ItemCode, string? ItemName, string? Uom
 public record CardMaterialView(int JobCardId, string Number, int WorkOrderId, string WorkOrderNumber, string Status, string Mode, string Backflush, decimal CardQuantity,
     decimal ReportedQty, string? SourceWarehouse, string? WipWarehouse, bool Ready, List<string> Blockers, List<CardMaterialBalance> Lines, List<MaterialMovement> Movements, string SapPosting);
 
-public record CardMoveLine(string? ItemCode, decimal Quantity);
+/// <param name="Batches">Batch-managed items: the batches this card holds and the quantity of each, adding up to <c>Quantity</c>.</param>
+public record CardMoveLine(string? ItemCode, decimal Quantity, List<BatchAllocation>? Batches = null);
 /// <param name="RequestKey">One key per submission: sending the same submission again stores nothing new.</param>
 public record CardMoveInput(string? RequestKey, List<CardMoveLine>? Lines, string? Reason, DateTime? MovementDate, string? ToWarehouse = null);
 
@@ -125,19 +126,35 @@ public partial class JobCardExecution
         {
             var item = lines[n].ItemCode!.Trim();
             var qty = lines[n].Quantity;
+            var batches = lines[n].Batches is { Count: > 0 } chosen ? chosen : null;
             if (type == "Consumption")
             {
-                var b = await Run(db => MaterialService.CardBalanceAsync(db, null, company, cardId, item));
-                var unconsumedIssued = b.Issued - b.Consumed;
-                var issue = Math.Max(0, qty - unconsumedIssued);
                 // a retry of a line already consumed must not issue again; MoveAsync sees the same key and stores nothing
                 var done = await Run(db => db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.PpcMaterialMovements WHERE CompanyCode = @company AND RequestKey = @k", new { company, k = $"{key}:C{n}" }));
-                if (issue > 0 && done == 0)
-                    await _materials.MoveAsync(company, order.Id, new MovementInput($"{key}:I{n}", "Issue", item, issue, null, null, cardId, null, null, reason, null, input.MovementDate), user);
-                await _materials.MoveAsync(company, order.Id, new MovementInput($"{key}:C{n}", "Consumption", item, qty, null, null, cardId, null, null, reason, null, input.MovementDate), user);
+                if (done == 0)
+                {
+                    if (batches is null)
+                    {
+                        var b = await Run(db => MaterialService.CardBalanceAsync(db, null, company, cardId, item));
+                        var issue = Math.Max(0, qty - (b.Issued - b.Consumed));
+                        if (issue > 0)
+                            await _materials.MoveAsync(company, order.Id, new MovementInput($"{key}:I{n}", "Issue", item, issue, null, null, cardId, null, null, reason, null, input.MovementDate), user);
+                    }
+                    else
+                    {
+                        // issue to the card exactly the part of each chosen batch that is not issued yet, so the consumption takes the same batches
+                        var issued = (await Run(db => MaterialService.WipBucketsAsync(db, null, company, order, cardId, item, "Consumption")))
+                            .ToDictionary(x => x.BatchNo?.ToUpperInvariant() ?? "", x => x.Room);
+                        var issue = batches.Select(x => new BatchAllocation(x.BatchNo, Math.Max(0, x.Quantity - issued.GetValueOrDefault(x.BatchNo?.Trim().ToUpperInvariant() ?? ""))))
+                            .Where(x => x.Quantity > 0).ToList();
+                        if (issue.Count > 0)
+                            await _materials.MoveAsync(company, order.Id, new MovementInput($"{key}:I{n}", "Issue", item, issue.Sum(x => x.Quantity), null, null, cardId, null, null, reason, null, input.MovementDate, issue), user);
+                    }
+                }
+                await _materials.MoveAsync(company, order.Id, new MovementInput($"{key}:C{n}", "Consumption", item, qty, null, null, cardId, null, null, reason, null, input.MovementDate, batches), user);
             }
             else
-                await _materials.MoveAsync(company, order.Id, new MovementInput($"{key}:R{n}", "Return", item, qty, null, Text(input.ToWarehouse, "Destination warehouse", 20), cardId, null, null, reason, null, input.MovementDate), user);
+                await _materials.MoveAsync(company, order.Id, new MovementInput($"{key}:R{n}", "Return", item, qty, null, Text(input.ToWarehouse, "Destination warehouse", 20), cardId, null, null, reason, null, input.MovementDate, batches), user);
         }
         await Write(company, async (db, tx) =>
         {

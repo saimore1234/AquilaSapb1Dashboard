@@ -1,24 +1,33 @@
-# ERPNext manufacturing reference: status and limitation
+# ERPNext manufacturing reference
 
-**ERPNext was NOT inspected for this document.**
+**Source studied:** `frappe/erpnext`, branch `version-15`, commit `377d04a` (v15.128.0, 2026-12-02). The study used a read-only sparse clone of the public repository and read the source only.
 
-- `ERPNEXT_URL`, `ERPNEXT_API_KEY` and `ERPNEXT_API_SECRET` are not set in the environment where the work ran.
-- No local ERPNext / Frappe source tree was found on this machine (`frappe-bench`, `erpnext` folders).
+- No ERPNext installation was used.
 - No ERPNext record was read, created, changed or cancelled.
+- No Python/Frappe code was copied into Aquila. The portal implements the behaviour in its own C#.
 
-Nothing below is a finding from the installation. The list is the set of ERPNext manufacturing doctypes the project owner asked to be studied. It stays a checklist until read-only access is provided.
+The methods studied, the formulas verified and how each maps to the portal are in [PPC_CALCULATION_ENGINES.md](PPC_CALCULATION_ENGINES.md). That document marks every formula as either **ERPNext** (verified in source) or an **Aquila rule** (the portal's own, with the difference stated).
 
-## Doctypes to study once access exists
+## Studied (source)
 
-BOM, BOM Item, BOM Operation, Operation, Workstation, Routing, Work Order (and its Required Items and Operations), Job Card (and Time Log), Production Plan, Stock Entry (Material Transfer for Manufacture, Material Consumption for Manufacture, Manufacture, Material Issue, Material Receipt), Quality Inspection (and Template), Subcontracting Order and Receipt, Manufacturing Settings, BOM costing, scheduling and the manufacturing reports.
+| Doctype | Files |
+|---|---|
+| Bin (projected quantity) | `stock/doctype/bin/bin.py` |
+| Production Plan (material request quantities, minimum order quantity, exploded items) | `manufacturing/doctype/production_plan/production_plan.py` |
+| BOM (explosion, operating cost, process loss) | `manufacturing/doctype/bom/bom.py` |
+| Workstation (hour rate) | `manufacturing/doctype/workstation/workstation.py` |
+| Work Order (operation time, fixed time, operating cost) | `manufacturing/doctype/work_order/work_order.py` |
+| Stock Entry (backflush by BOM or material transferred, process loss) | `stock/doctype/stock_entry/stock_entry.py` |
+| Job Card (time logs, completed quantity, capacity) | `manufacturing/doctype/job_card/job_card.py` |
 
-For each: fields, child tables, validations, calculations, statuses, permissions, reports.
+## Not studied
 
-## What is needed to complete this
+These were not read in this round. Nothing in the portal claims parity with them:
 
-Either of the following, supplied by the project owner and used read-only:
+- Routing
+- Quality Inspection templates
+- Subcontracting Order and Receipt
+- Manufacturing Settings as a whole
+- The manufacturing reports
 
-1. Environment variables `ERPNEXT_URL`, `ERPNEXT_API_KEY`, `ERPNEXT_API_SECRET` for an API user limited to read permission, or
-2. A copy of the ERPNext `manufacturing`, `stock` and `subcontracting` app folders.
-
-The existing `SAPB1WebPortal/docs/ppc/ERPNEXT-GAP-ANALYSIS.md` was written without inspecting ERPNext as well. It should be treated as the owner's expectation, not a verified comparison.
+The older `SAPB1WebPortal/docs/ppc/ERPNEXT-GAP-ANALYSIS.md` was written before this study. Treat it as the owner's expectation, not a verified comparison.

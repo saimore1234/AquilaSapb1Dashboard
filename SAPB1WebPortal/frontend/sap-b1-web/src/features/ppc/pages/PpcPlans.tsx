@@ -49,7 +49,8 @@ export default function PpcPlans() {
     <div className="space-y-4">
       <PageHeader title="Production Plans" subtitle="Draft → Planning → Review → Approved. Plans live in the portal; nothing is written to SAP.">
         {canExport && <button className="btn-secondary" disabled={!data?.totalCount} onClick={exportCsv}><Download className="h-4 w-4" /> CSV</button>}
-        <Link className="btn-primary" to="/ppc/demand">New plan from sales orders</Link>
+        <Link className="btn-secondary" to="/ppc/demand">Quick plan from sales order lines</Link>
+        <Link className="btn-primary" to="/ppc/plans/new">New Production Plan</Link>
       </PageHeader>
       <div className="panel p-3 flex flex-wrap gap-3">
         <input className="ctl w-64" placeholder="Search plan name" aria-label="Search plan name" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />

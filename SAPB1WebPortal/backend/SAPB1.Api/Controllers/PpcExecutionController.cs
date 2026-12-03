@@ -146,6 +146,19 @@ public class PpcMaterialsController : PpcMasterControllerBase
     [HttpGet("transfer-plan")]
     public async Task<ActionResult<ApiResponse<TransferPlan>>> TransferPlan(int id) => Done(await _materials.TransferPlanAsync(Company, id));
 
+    /// <summary>Batch selection list of a store warehouse: SAP's batches (read only) with what the portal has already moved, and whether each may be selected.</summary>
+    [HttpGet("~/api/ppc/batches")]
+    public async Task<ActionResult<ApiResponse<BatchList>>> Batches([FromQuery] string? itemCode, [FromQuery] string? warehouse) => Done(await _materials.StoreBatchesAsync(Company, itemCode, warehouse));
+
+    /// <summary>Batch traceability: SAP stock and documents of the batch (read only), portal movements, and forward / backward through work orders.</summary>
+    [HttpGet("~/api/ppc/batch-trace")]
+    public async Task<ActionResult<ApiResponse<BatchTraceResult>>> BatchTrace([FromQuery] string? batchNo, [FromQuery] string? itemCode) => Done(await _materials.TraceAsync(Company, batchNo, itemCode));
+
+    /// <summary>Batch selection list inside work in progress: the batches this work order (or job card) holds for an issue, consumption or return.</summary>
+    [HttpGet("wip-batches")]
+    public async Task<ActionResult<ApiResponse<BatchList>>> WipBatches(int id, [FromQuery] string? itemCode, [FromQuery] string? kind, [FromQuery] int? jobCardId) =>
+        Done(await _materials.WipBatchesAsync(Company, id, jobCardId, itemCode, kind));
+
     [HttpGet("transfers")]
     public async Task<ActionResult<ApiResponse<List<TransferDocument>>>> Transfers(int id) => Done(await _materials.TransfersAsync(Company, id));
 

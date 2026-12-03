@@ -45,7 +45,7 @@ public static class Masters
             new MasterField("Capacity", FieldKind.Number), new MasterField("CapacityUom", FieldKind.Text, Max: 20), new MasterField("CapacityPerHour", FieldKind.Number),
             new MasterField("OperatorCount", FieldKind.Int, MaxValue: 1000), new MasterField("ShiftId", FieldKind.Ref, Ref: "shifts"),
             new MasterField("WorkingHours", FieldKind.Number, MaxValue: 24), new MasterField("SetupMinutes", FieldKind.Number, MaxValue: 100_000),
-            new MasterField("CostRatePerHour", FieldKind.Number),
+            new MasterField("CostRatePerHour", FieldKind.Number), new MasterField("LabourRatePerHour", FieldKind.Number), new MasterField("OverheadRatePerHour", FieldKind.Number),
             new MasterField("MaintenanceStatus", FieldKind.Choice, Choices: new[] { "OK", "Due", "Under maintenance" }),
             new MasterField("Remarks", FieldKind.Text, Max: 500),
             new MasterField("WorkCenter", FieldKind.Text, Max: 50), new MasterField("MachineCategory", FieldKind.Text, Max: 50),

@@ -29,7 +29,7 @@ public partial class MaterialService
             n++;
             try
             {
-                await MoveAsync(company, workOrderId, new MovementInput($"{key}:{n}", type, line.ItemCode, line.Quantity, null, null, null, null, null, input.Reason, null, null), user);
+                await MoveAsync(company, workOrderId, new MovementInput($"{key}:{n}", type, line.ItemCode, line.Quantity, null, null, null, null, null, input.Reason, null, null, AutoBatch: true), user);
                 saved.Add(line);
             }
             catch (Exception ex) when (ex is ArgumentException or PpcConflictException or KeyNotFoundException)

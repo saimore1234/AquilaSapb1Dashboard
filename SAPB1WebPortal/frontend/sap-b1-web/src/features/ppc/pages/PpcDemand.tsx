@@ -8,6 +8,7 @@ import { useToast } from '../../../context/ToastContext';
 import { usePermissions } from '../../../permissions/usePermissions';
 import { errorText, ppc, type Query, type SalesLine } from '../api';
 import { day, Field, PageHeader, qty, todayIso, useDebounced, useLoad } from '../shared';
+import { SalesOrderMachines } from '../mrp/RecommendationSummary';
 
 const key = (l: SalesLine) => `${l.docEntry}:${l.lineNum}`;
 const EMPTY = { search: '', customer: '', item: '', warehouse: '', dueFrom: '', dueTo: '', manufacturedOnly: true };
@@ -100,7 +101,7 @@ export default function PpcDemand() {
                   return (
                     <tr key={key(l)} className={`border-b border-border ${chosen ? 'bg-info-bg/40' : ''}`}>
                       <td className="px-3 py-1.5"><input type="checkbox" aria-label={`Select order ${l.docNum} line ${l.lineNum + 1}`} checked={!!chosen} onChange={(e) => choose(l, e.target.checked ? suggested(l) : null)} /></td>
-                      <td className="px-2">{l.docNum}</td>
+                      <td className="px-2">{l.docNum}<SalesOrderMachines salesOrderNum={l.docNum} /></td>
                       <td className="px-2 whitespace-nowrap">{day(l.requiredDate)}</td>
                       <td className="px-2" title={l.customerCode}>{l.customerName ?? l.customerCode}</td>
                       <td className="px-2"><div className="font-medium">{l.itemCode}</div><div className="text-xs text-ink-tertiary">{l.itemName}</div></td>

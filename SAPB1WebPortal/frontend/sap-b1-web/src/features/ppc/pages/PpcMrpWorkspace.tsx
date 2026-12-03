@@ -7,6 +7,7 @@ import { usePermissions } from '../../../permissions/usePermissions';
 import { errorText } from '../api';
 import { Note, useDebounced, useLoad } from '../shared';
 import { mrp, mrpTone, mrpWord, type MrpDoc } from '../mrp/api';
+import { recommendations, type RecSummaryRow } from '../mrp/recommendations';
 import { capacity, stamp } from '../capacity/api';
 import { ppcKit } from '../kit/api';
 import { BarsChart, ChartPanel, LinesChart, StatusDonut } from '../kit/charts';
@@ -20,7 +21,7 @@ export const MrpStatusPill = ({ status }: { status: string }) => <span className
 const MRP_STATUSES = ['PendingReview', 'NeedsCorrection', 'Approved', 'Rejected', 'Cancelled', 'Failed'];
 
 /** The standard MRP list columns: number, status, then the demand it plans. */
-const mrpColumns = (): Column<MrpDoc>[] => [
+const mrpColumns = (machines?: Map<number, RecSummaryRow>): Column<MrpDoc>[] => [
   { key: 'number', header: 'MRP', kind: 'id', cell: (d) => <DocLink value={d.number} to={`/ppc/mrp-runs/${d.id}`} />, sort: (d) => d.id },
   { key: 'status', header: 'Status', kind: 'status', cell: (d) => <span data-mrp-status={d.status}><StatusBadge status={d.status} /></span>, sort: (d) => d.status },
   { key: 'delivery', header: 'Delivery', kind: 'date', cell: (d) => fmt.date(d.deliveryDate), sort: (d) => d.deliveryDate },
@@ -34,7 +35,14 @@ const mrpColumns = (): Column<MrpDoc>[] => [
   { key: 'make', header: 'To make', kind: 'qty', cell: (d) => fmt.qty(d.toManufacture), sort: (d) => d.toManufacture },
   { key: 'buy', header: 'To buy', kind: 'qty', cell: (d) => fmt.qty(d.toPurchase), sort: (d) => d.toPurchase },
   { key: 'blocking', header: 'Blocking', cell: (d) => (d.blocking ? <span className="badge-danger">{d.blocking}</span> : '—'), sort: (d) => d.blocking, optional: true },
-  { key: 'planner', header: 'Planner', cell: (d) => d.planner ?? '—', sort: (d) => d.planner, optional: true }
+  { key: 'planner', header: 'Planner', cell: (d) => d.planner ?? '—', sort: (d) => d.planner, optional: true },
+  ...(machines ? [{
+    key: 'machines', header: 'Machines', cell: (d: MrpDoc) => {
+      const r = machines.get(d.id);
+      const state = !r ? null : r.state === 'Stale' ? 'RecalculationRequired' : r.state === 'Current' ? (r.conflicts + r.noMachine > 0 ? 'CapacityConflict' : r.manual > 0 ? 'ManualSelectionRequired' : 'RecommendationAvailable') : r.state;
+      return state ? <Link to={`/ppc/mrp-runs/${d.id}/machine-recommendations`} data-machines={state}><StatusBadge status={state} title={r ? `${r.recommended} of ${r.lines} operation(s) recommended` : undefined} /></Link> : '—';
+    }
+  } as Column<MrpDoc>] : [])
 ];
 
 function SyncButton({ onDone }: { onDone: () => void }) {
@@ -207,11 +215,13 @@ function MrpRunsTable() {
   const urlFilters = useMemo(() => Object.fromEntries(URL_FILTERS.filter((k) => params.get(k)).map((k) => [k, k === 'blocked' || k === 'delayed' ? true : params.get(k)!])), [params]);
   const query = useDebounced({ search, page, pageSize: 20, ...urlFilters });
   const list = useLoad(() => mrp.list(query), `mrp-list:${JSON.stringify(query)}`);
+  const recs = useLoad(() => recommendations.summary(), `mrp-list-recs:${list.data?.page ?? 0}:${list.data?.totalCount ?? 0}`);
+  const machines = useMemo(() => new Map((recs.data?.runs ?? []).map((r) => [r.mrpId, r])), [recs.data]);
   const setFilter = (k: string, v: string) => { const n = new URLSearchParams(params); if (v) n.set(k, v); else n.delete(k); setParams(n, { replace: true }); setPage(1); };
   const chips = Object.keys(urlFilters).filter((k) => k !== 'status');
 
   return (
-    <DocTable testId="mrp-runs" rows={list.data?.items} columns={mrpColumns()} rowKey={(d) => d.id} loading={list.loading} error={list.error} retry={list.reload}
+    <DocTable testId="mrp-runs" rows={list.data?.items} columns={mrpColumns(machines)} rowKey={(d) => d.id} loading={list.loading} error={list.error} retry={list.reload}
       page={list.data?.page} totalPages={list.data?.totalPages} totalCount={list.data?.totalCount} onPage={setPage}
       empty={Object.keys(urlFilters).length || search ? 'No MRP runs match these filters.' : 'No MRP runs. They appear when submitted sales orders are read from SAP.'}
       toolbar={(

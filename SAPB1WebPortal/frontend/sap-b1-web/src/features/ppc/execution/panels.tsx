@@ -7,6 +7,7 @@ import { day, Field, Note, qty, useLoad } from '../shared';
 import { newKey, execution, type QualityTemplate, type WorkOrder } from './api';
 import { insight } from '../insight/api';
 import { DocLink, docNumber } from '../kit/links';
+import { BatchCell, NO_RECEIPT_BATCH, ReceiptBatchFields, type BatchAllocation, type BatchSource, type ReceiptBatchValue } from '../kit/BatchSelection';
 
 const TABS = ['Materials', 'Finished goods', 'Quality', 'Scrap & rework', 'Costing'] as const;
 type Tab = (typeof TABS)[number];
@@ -67,6 +68,7 @@ export function Materials({ order, live, perms, onChanged, initialType }: { orde
   const [quantity, setQuantity] = useState('');
   const [card, setCard] = useState('');
   const [reason, setReason] = useState('');
+  const [batches, setBatches] = useState<BatchAllocation[]>([]);
   const [key, setKey] = useState(newKey());
 
   if (view.loading) return <LoadingState />;
@@ -75,6 +77,11 @@ export function Materials({ order, live, perms, onChanged, initialType }: { orde
   const suggested = row ? { Transfer: row.pendingTransfer, Issue: row.inWip, Consumption: row.issued - row.consumed - row.scrapped, Return: row.inWip }[type] : 0;
   const usesCard = type === 'Issue' || type === 'Consumption';
   const valid = !!item && Number(quantity) > 0 && (type !== 'Return' || reason.trim().length > 0);
+  // batches: out of a store for a transfer (and a direct issue), otherwise from what the work order or the job card holds in WIP
+  const storeFrom = order.sourceWarehouse ?? order.materials.find((m) => m.itemCode === item)?.warehouse ?? null;
+  const batchSource: BatchSource | null = !item || (view.data.notStocked ?? []).includes(item) ? null
+    : type === 'Transfer' || (type === 'Issue' && order.skipTransfer) ? (storeFrom ? { kind: 'store', warehouse: storeFrom } : null)
+    : { kind: 'wip', workOrderId: order.id, jobCardId: usesCard && card ? Number(card) : null, movement: type };
 
   return (
     <div className="space-y-3">
@@ -120,13 +127,14 @@ export function Materials({ order, live, perms, onChanged, initialType }: { orde
       {live && perms.canCreate && (
         <form className="panel p-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-6 items-end" aria-label="New material movement" onSubmit={(e) => {
           e.preventDefault();
-          void act(() => execution.move(order.id, { requestKey: key, movementType: type, itemCode: item, quantity: Number(quantity), fromWarehouse: null, toWarehouse: null, jobCardId: usesCard && card ? Number(card) : null, batchNo: null, reason: reason || null }),
-            `${type} saved`, () => { setQuantity(''); setReason(''); setKey(newKey()); });
+          void act(() => execution.move(order.id, { requestKey: key, movementType: type, itemCode: item, quantity: Number(quantity), fromWarehouse: null, toWarehouse: null, jobCardId: usesCard && card ? Number(card) : null, batchNo: null, batches: batches.length ? batches : null, reason: reason || null }),
+            `${type} saved`, () => { setQuantity(''); setReason(''); setBatches([]); setKey(newKey()); });
         }}>
           <Field label="Movement"><select className="ctl w-full" aria-label="Movement type" value={type} onChange={(e) => setType(e.target.value as (typeof MOVES)[number])}>{MOVES.map((m) => <option key={m}>{m}</option>)}</select></Field>
           <Field label="Material"><select className="ctl w-full" aria-label="Material" value={item} onChange={(e) => setItem(e.target.value)}><option value="">Choose…</option>{view.data.materials.map((m) => <option key={m.itemCode} value={m.itemCode}>{m.itemCode}</option>)}</select></Field>
           <Field label={`Quantity${row && suggested > 0 ? ` (up to ${qty.format(suggested)})` : ''}`}><input className="ctl w-full" aria-label="Movement quantity" type="number" min={0} step="any" value={quantity} onChange={(e) => setQuantity(e.target.value)} /></Field>
           {usesCard && order.jobCards.length > 0 && <Field label="Job card"><select className="ctl w-full" aria-label="Job card" value={card} onChange={(e) => setCard(e.target.value)}><option value="">Work order</option>{order.jobCards.filter((c) => c.status !== 'Cancelled' && c.status !== 'Completed').map((c) => <option key={c.id} value={c.id}>{c.number} step {c.sequence}</option>)}</select></Field>}
+          {item && <Field label="Batches"><BatchCell key={`${type}:${item}:${card}`} itemCode={item} source={batchSource} quantity={Number(quantity) || 0} value={batches} onChange={(a) => setBatches(a)} onQuantity={(q) => setQuantity(String(q))} /></Field>}
           {type === 'Return' && <Field label="Reason"><input className="ctl w-full" aria-label="Return reason" value={reason} maxLength={400} onChange={(e) => setReason(e.target.value)} /></Field>}
           <button className="btn-primary" disabled={busy || !valid}>{busy ? 'Saving…' : `Save ${type.toLowerCase()}`}</button>
         </form>
@@ -134,13 +142,13 @@ export function Materials({ order, live, perms, onChanged, initialType }: { orde
       {error && <div role="alert" className="rounded-lg px-3 py-2 text-sm bg-danger-bg text-danger">{error}</div>}
       <div className="overflow-x-auto" data-table="movements">
         <table className="sheet">
-          <thead><tr><th>Date</th><th>Type</th><th>Material</th><th>Quantity</th><th>From</th><th>To</th><th>SAP</th><th>By</th><th /></tr></thead>
+          <thead><tr><th>Date</th><th>Type</th><th>Material</th><th>Quantity</th><th>From</th><th>To</th><th>Batch</th><th>SAP</th><th>By</th><th /></tr></thead>
           <tbody>
-            {view.data.movements.length === 0 && <tr><td colSpan={9} className="px-3 py-4 text-center text-sm text-ink-tertiary">No movements yet.</td></tr>}
+            {view.data.movements.length === 0 && <tr><td colSpan={10} className="px-3 py-4 text-center text-sm text-ink-tertiary">No movements yet.</td></tr>}
             {view.data.movements.map((m) => (
               <tr key={m.id} className={`border-b border-border ${m.status === 'Reversed' ? 'line-through text-ink-tertiary' : ''}`} data-movement={m.id}>
                 <td className="px-3 py-1.5">{day(m.movementDate)}</td><td className="px-3">{m.movementType}</td><td className="px-3">{m.itemCode}</td><td className="px-3 tabular-nums">{qty.format(m.quantity)}</td>
-                <td className="px-3">{m.fromWarehouse ?? '—'}</td><td className="px-3">{m.toWarehouse ?? '—'}</td><td className="px-3">{m.movementType === 'Issue' ? 'internal' : m.sapStatus === 'Posted' ? 'Posted' : 'Not posted'}</td><td className="px-3">{m.createdBy}</td>
+                <td className="px-3">{m.fromWarehouse ?? '—'}</td><td className="px-3">{m.toWarehouse ?? '—'}</td><td className="px-3" data-cell="batch">{m.batchNo ? <Link className="text-brand-600 hover:underline" to={`/ppc/batch-trace?batch=${encodeURIComponent(m.batchNo)}&item=${encodeURIComponent(m.itemCode)}`}>{m.batchNo}</Link> : '—'}</td><td className="px-3">{m.movementType === 'Issue' ? 'internal' : m.sapStatus === 'Posted' ? 'Posted' : 'Not posted'}</td><td className="px-3">{m.createdBy}</td>
                 <td className="px-3">{m.status === 'Reversed' ? `Reversed: ${m.reversalReason}` : m.transferId ? <Link className="text-brand-600 hover:underline text-xs" to={`/ppc/work-orders/${order.id}/transfer`} title="A transfer document is reversed as a whole, on the transfer page">{m.transferNumber}: reverse the document</Link> : perms.canApprove ? <button className="btn-ghost !py-1 text-danger" disabled={busy} onClick={() => { const why = window.prompt('Why is this movement reversed?'); if (why?.trim()) void act(() => execution.reverseMove(order.id, m.id, why), 'Movement reversed'); }}>Reverse</button> : '—'}</td>
               </tr>
             ))}
@@ -159,6 +167,7 @@ export function FinishedGoods({ order, live, perms, onChanged }: { order: WorkOr
   const overview = useLoad(() => execution.quality(order.id), `wo-fg-quality:${order.id}:${order.version}:${round}`);
   const { act, busy, error } = useAct(() => { setRound((r) => r + 1); onChanged(); });
   const [loss, setLoss] = useState<Record<string, string>>({});
+  const [rb, setRb] = useState<ReceiptBatchValue>(NO_RECEIPT_BATCH);
   if (receipts.loading) return <LoadingState />;
   if (receipts.error) return <ErrorState message={receipts.error} onRetry={receipts.reload} />;
   const lossInput = (key: string, max: number) => (
@@ -170,6 +179,10 @@ export function FinishedGoods({ order, live, perms, onChanged }: { order: WorkOr
   const live_ = (receipts.data ?? []).filter((r) => r.status === 'Posted');
   const last = [...order.operations].reverse().find((o) => o.mandatory) ?? order.operations[order.operations.length - 1];
   const reportsToReceive = order.reports.filter((r) => !r.reversedAt && r.goodQty > 0 && (!last || r.operationRowId === last.id) && !live_.some((x) => x.reportId === r.id));
+  // batch-managed finished goods: the batch fields below apply to the receipt pressed next
+  const batchOk = !rb.batchMode || !!rb.batchNo?.trim();
+  const batchBody = { batchNo: rb.batchNo?.trim() || null, batchMode: rb.batchMode, batchManufacturingDate: rb.batchManufacturingDate, batchExpiryDate: rb.batchExpiryDate };
+  const afterReceipt = () => setRb({ ...NO_RECEIPT_BATCH, batchMode: rb.batchMode });
   const reworkToReceive = (overview.data?.rework ?? []).filter((w) => w.status === 'Completed' && w.goodQty > 0 && !live_.some((x) => x.reworkId === w.id));
 
   return (
@@ -177,19 +190,20 @@ export function FinishedGoods({ order, live, perms, onChanged }: { order: WorkOr
       {live && perms.canCreate && (reportsToReceive.length > 0 || reworkToReceive.length > 0) && (
         <div className="panel p-3 space-y-2" data-section="to-receive">
           <h3 className="text-sm font-semibold text-ink-primary">Ready to receive into {order.warehouse}</h3>
-          {reportsToReceive.map((r) => <div key={`r${r.id}`} className="flex flex-wrap items-center gap-3 text-sm" data-receive-report={r.id}><span>Production {day(r.productionDate)}: {qty.format(r.goodQty)} good</span>{lossInput(`r${r.id}`, r.goodQty)}<button className="btn-secondary btn-compact" disabled={busy || lossOf(`r${r.id}`) < 0 || lossOf(`r${r.id}`) >= r.goodQty} onClick={() => void act(() => execution.receive(order.id, { requestKey: newKey(), reportId: r.id, reworkId: null, warehouse: null, batchNo: null, processLossQty: lossOf(`r${r.id}`) }), lossOf(`r${r.id}`) > 0 ? `Received ${qty.format(r.goodQty - lossOf(`r${r.id}`))}; process loss ${qty.format(lossOf(`r${r.id}`))}` : 'Finished goods received')}>Receive</button></div>)}
-          {reworkToReceive.map((w) => <div key={`w${w.id}`} className="flex items-center gap-3 text-sm"><span>{w.number}: {qty.format(w.goodQty)} recovered</span><button className="btn-secondary btn-compact" disabled={busy} onClick={() => void act(() => execution.receive(order.id, { requestKey: newKey(), reportId: null, reworkId: w.id, warehouse: null, batchNo: null }), 'Finished goods received')}>Receive</button></div>)}
+          {order.warehouse && <ReceiptBatchFields itemCode={order.itemCode} warehouse={order.warehouse} value={rb} onChange={setRb} />}
+          {reportsToReceive.map((r) => <div key={`r${r.id}`} className="flex flex-wrap items-center gap-3 text-sm" data-receive-report={r.id}><span>Production {day(r.productionDate)}: {qty.format(r.goodQty)} good</span>{lossInput(`r${r.id}`, r.goodQty)}<button className="btn-secondary btn-compact" disabled={busy || !batchOk || lossOf(`r${r.id}`) < 0 || lossOf(`r${r.id}`) >= r.goodQty} onClick={() => void act(() => execution.receive(order.id, { requestKey: newKey(), reportId: r.id, reworkId: null, warehouse: null, ...batchBody, processLossQty: lossOf(`r${r.id}`) }), lossOf(`r${r.id}`) > 0 ? `Received ${qty.format(r.goodQty - lossOf(`r${r.id}`))}; process loss ${qty.format(lossOf(`r${r.id}`))}` : 'Finished goods received', afterReceipt)}>Receive</button></div>)}
+          {reworkToReceive.map((w) => <div key={`w${w.id}`} className="flex items-center gap-3 text-sm"><span>{w.number}: {qty.format(w.goodQty)} recovered</span><button className="btn-secondary btn-compact" disabled={busy || !batchOk} onClick={() => void act(() => execution.receive(order.id, { requestKey: newKey(), reportId: null, reworkId: w.id, warehouse: null, ...batchBody }), 'Finished goods received', afterReceipt)}>Receive</button></div>)}
         </div>
       )}
       {error && <div role="alert" className="rounded-lg px-3 py-2 text-sm bg-danger-bg text-danger">{error}</div>}
       <div className="overflow-x-auto" data-table="receipts">
         <table className="sheet">
-          <thead><tr><th>Receipt</th><th>Date</th><th>Source</th><th>Quantity</th><th>Process loss</th><th>Warehouse</th><th>Unit cost</th><th>Total cost</th><th>Quality</th><th>SAP</th><th /></tr></thead>
+          <thead><tr><th>Receipt</th><th>Date</th><th>Source</th><th>Quantity</th><th>Process loss</th><th>Warehouse</th><th>Batch</th><th>Unit cost</th><th>Total cost</th><th>Quality</th><th>SAP</th><th /></tr></thead>
           <tbody>
-            {(receipts.data ?? []).length === 0 && <tr><td colSpan={11} className="px-3 py-4 text-center text-sm text-ink-tertiary">Nothing received yet. Each production report (or recovered rework) is received once.</td></tr>}
+            {(receipts.data ?? []).length === 0 && <tr><td colSpan={12} className="px-3 py-4 text-center text-sm text-ink-tertiary">Nothing received yet. Each production report (or recovered rework) is received once.</td></tr>}
             {(receipts.data ?? []).map((r) => (
               <tr key={r.id} className={`border-b border-border ${r.status === 'Reversed' ? 'line-through text-ink-tertiary' : ''}`}>
-                <td className="px-3 py-1.5"><DocLink value={docNumber('FG', r.id)} /></td><td className="px-3">{day(r.receiptDate)}</td><td className="px-3">{r.reportId ? <DocLink value={docNumber('PE', r.reportId)} /> : <DocLink value={docNumber('RW', r.reworkId ?? 0)} />}</td><td className="px-3 tabular-nums">{qty.format(r.quantity)}</td><td className="px-3 tabular-nums" data-cell="process-loss">{qty.format(r.processLossQty ?? 0)}</td><td className="px-3">{r.warehouse}</td>
+                <td className="px-3 py-1.5"><DocLink value={docNumber('FG', r.id)} /></td><td className="px-3">{day(r.receiptDate)}</td><td className="px-3">{r.reportId ? <DocLink value={docNumber('PE', r.reportId)} /> : <DocLink value={docNumber('RW', r.reworkId ?? 0)} />}</td><td className="px-3 tabular-nums">{qty.format(r.quantity)}</td><td className="px-3 tabular-nums" data-cell="process-loss">{qty.format(r.processLossQty ?? 0)}</td><td className="px-3">{r.warehouse}</td><td className="px-3" data-cell="batch">{r.batchNo ? <Link className="text-brand-600 hover:underline" to={`/ppc/batch-trace?batch=${encodeURIComponent(r.batchNo)}&item=${encodeURIComponent(r.itemCode)}`}>{r.batchNo}</Link> : '—'}{r.batchIsNew && <span className="badge-neutral ml-1">new</span>}{r.batchExpiryDate && <div className="text-[11px] text-ink-tertiary">expires {day(r.batchExpiryDate)}</div>}</td>
                 <td className="px-3 tabular-nums">{qty.format(r.unitCost)}</td><td className="px-3 tabular-nums">{qty.format(r.totalCost)}</td><td className="px-3">{r.qualityStatus}</td><td className="px-3">{r.sapStatus === 'Posted' ? 'Posted' : 'Not posted'}</td>
                 <td className="px-3">{r.status === 'Reversed' ? `Reversed: ${r.reversalReason}` : perms.canApprove ? <button className="btn-ghost !py-1 text-danger" disabled={busy} onClick={() => { const why = window.prompt('Why is this receipt reversed?'); if (why?.trim()) void act(() => execution.reverseReceipt(order.id, r.id, why), 'Receipt reversed'); }}>Reverse</button> : '—'}</td>
               </tr>

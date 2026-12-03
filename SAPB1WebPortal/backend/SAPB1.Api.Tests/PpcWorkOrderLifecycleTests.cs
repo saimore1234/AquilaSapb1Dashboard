@@ -185,7 +185,28 @@ public sealed class PpcWorkOrderLifecycleTests : IClassFixture<PpcApi>
         Assert.Equal(JsonValueKind.Null, cost.GetProperty("plannedLabour").ValueKind);
         Assert.Equal(JsonValueKind.Null, cost.GetProperty("actualMachine").ValueKind);   // direct: no time logs
         Assert.Equal(0m, Num(cost, "actualMaterial"));
-        Assert.Contains(List(cost, "notes"), n => n.GetString()!.Contains("Labour"));
+        Assert.Contains(List(cost, "notes"), n => n.GetString()!.Contains("No labour rate"));
+        Assert.Equal(JsonValueKind.Null, cost.GetProperty("plannedTotalComplete").ValueKind);   // incomplete: not a partial sum
+
+        // with labour and overhead rates on the workstations every category is costed
+        _api.ExecutePortal("UPDATE dbo.PpcWorkstations SET LabourRatePerHour = 30, OverheadRatePerHour = CASE Code WHEN 'CUT-1' THEN 12 ELSE 6 END");
+        cost = await Data(As().GetAsync($"/api/ppc/work-orders/{Id(order)}/costing"));
+        Assert.Equal(17.5m, Num(cost, "plannedLabour"));                  // 20 min x 30/h + 15 min x 30/h
+        Assert.Equal(5.5m, Num(cost, "plannedOverhead"));                 // 20 min x 12/h + 15 min x 6/h
+        Assert.Equal(101m, Num(cost, "plannedTotalComplete"));            // 50 + 27.5 + 17.5 + 5.5 + 0.5 scrap
+        Assert.Contains(List(cost, "calculation"), s => Text(s, "label") == "Planned unit cost" && Num(s, "result") == 10.1m);
+    }
+
+    [Fact]
+    public async Task A_fixed_time_operation_keeps_its_time_whatever_the_quantity()
+    {
+        await SetUp();
+        // packing takes setup 5 + 1 min for the whole order, not per unit
+        _api.ExecutePortal("UPDATE dbo.PpcBomOperations SET FixedTime = 1 WHERE Sequence = 20");
+        var order = await Create(100);
+        var ops = List(order, "operations");
+        Assert.Equal((false, 110m), (ops[0].GetProperty("fixedTime").GetBoolean(), Num(ops[0], "plannedMinutes")));   // 10 + 100 x 1
+        Assert.Equal((true, 6m), (ops[1].GetProperty("fixedTime").GetBoolean(), Num(ops[1], "plannedMinutes")));     // 5 + 1, any quantity
     }
 
     [Fact]

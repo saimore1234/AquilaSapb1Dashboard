@@ -7,8 +7,11 @@ namespace SAPB1.Api.Services.Ppc;
 ///   other committed = max(0, committed - the part of this run's demand SAP already counts as committed)
 ///   free stock      = on hand - other committed - safety stock
 ///   stock available = max(0, free stock)
-///   supply available = max(0, open purchase + open production + min(0, free stock))   (a deficit is refilled first)
-///   net requirement = gross demand - taken from stock - taken from supply
+///   supply available = open purchase + open production due on or before the requirement date, less what refills a deficit (free stock below zero) first
+///   net requirement = max(0, gross demand - taken from stock - taken from supply)
+/// Supply due after the requirement date is shown (LateSupply) but not counted for it; it still serves later requirements.
+/// Component quantity = parent quantity x line quantity x (1 + scrap% / 100) / (BOM quantity x (1 - process loss% / 100)).
+/// Every line carries its calculation (formula and figures) in <see cref="PpcMrpLine.Calculation"/>.
 /// Only the NET requirement of a made item is exploded into its components, so material behind existing stock is not planned again.
 /// Items are processed parents-first, so a component shared by several parents is netted once with all of its demand.
 /// A phantom item is never stocked or recommended: its demand passes straight to its components.
@@ -24,6 +27,22 @@ public static class PpcEngine
     private sealed record Plan(string Recommendation, PpcBom? Bom, string? Note);
 
     private static decimal Q(decimal v) => Math.Round(v, 6);
+
+    /// <summary>A figure as it is written in a formula: no trailing zeros, invariant culture.</summary>
+    public static string N(decimal v) => Q(v).ToString("#,0.######", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>Quantity of a component for a parent quantity, with the formula written out.</summary>
+    public static (decimal Quantity, string Formula) ComponentQuantity(decimal parentQty, PpcBom bom, PpcBomLine line)
+    {
+        var good = 1 - bom.ProcessLossPercent / 100m;
+        if (good <= 0) throw new ArgumentException($"The process loss of {bom.ItemCode} must be below 100%.");
+        var quantity = Q(parentQty * line.Quantity * (1 + line.ScrapPercent / 100m) / (bom.Quantity * good));
+        var formula = $"{N(parentQty)} × {N(line.Quantity)}"
+            + (line.ScrapPercent != 0 ? $" × (1 + {N(line.ScrapPercent)}% scrap)" : "")
+            + (bom.Quantity != 1 || bom.ProcessLossPercent != 0 ? $" ÷ ({N(bom.Quantity)}" + (bom.ProcessLossPercent != 0 ? $" × (1 − {N(bom.ProcessLossPercent)}% process loss))" : ")") : "")
+            + $" = {N(quantity)}";
+        return (quantity, formula);
+    }
 
     private static PpcItem Item(PpcContext ctx, string code) =>
         ctx.Items.TryGetValue(code, out var i) ? i : throw new ArgumentException($"Item {code} was not found in SAP.");
@@ -136,36 +155,52 @@ public static class PpcEngine
                     supply[i] = (supply[i].Date, supply[i].Quantity - used);
                     deficit -= used;
                 }
-                var nextSupply = 0;
+                var deficitCovered = Math.Max(0, -free) - deficit;
+                var stockBefore = stockLeft;
 
                 foreach (var chunk in chunks)
                 {
-                    decimal fromStock = 0, fromSupply = 0, net = chunk.Quantity;
-                    var supplyLate = false;
+                    decimal fromStock = 0, fromSupply = 0, net = chunk.Quantity, late = 0;
+                    var steps = new List<PpcCalcStep>
+                    {
+                        new("Gross requirement", (chunk.Parents.Count > 0 ? $"from {string.Join(", ", chunk.Parents.Take(MaxNames))}" : $"demand of {string.Join(", ", chunk.Sources.Take(MaxNames))}")
+                            + $" needed by {chunk.Date:dd-MM-yyyy} = {N(chunk.Quantity)}", Q(chunk.Quantity))
+                    };
                     if (!item.Phantom)
                     {
+                        if (chunk == chunks[0])
+                        {
+                            steps.Add(new("Other commitments", $"max(0, committed {N(stock.Committed)} − already counted in this demand {N(chunks.Sum(c => c.AlreadyCommitted))}) = {N(otherCommitted)}", Q(otherCommitted)));
+                            steps.Add(new("Free stock", $"on hand {N(stock.OnHand)} − other commitments {N(otherCommitted)} − safety stock {N(stock.SafetyStock)} = {N(free)}", Q(free)));
+                            if (free < 0) steps.Add(new("Deficit refilled first", $"incoming supply used to refill the deficit of {N(-free)} = {N(deficitCovered)}", Q(deficitCovered)));
+                        }
+                        stockBefore = stockLeft;
                         fromStock = Math.Min(stockLeft, net);
                         stockLeft -= fromStock;
                         net -= fromStock;
-                        while (net > 0 && nextSupply < supply.Count)
+                        steps.Add(new("Taken from stock", $"min(free stock left {N(stockBefore)}, requirement {N(chunk.Quantity)}) = {N(fromStock)}", Q(fromStock)));
+                        for (var i = 0; i < supply.Count && net > 0; i++)
                         {
-                            var (date, quantity) = supply[nextSupply];
+                            var (date, quantity) = supply[i];
+                            if (quantity <= 0 || date.Date > chunk.Date) continue;   // only supply due by the requirement date counts
                             var used = Math.Min(quantity, net);
-                            if (used > 0)
-                            {
-                                fromSupply += used;
-                                net -= used;
-                                supplyLate |= date.Date > chunk.Date;
-                                supply[nextSupply] = (date, quantity - used);
-                            }
-                            if (supply[nextSupply].Quantity <= 0) nextSupply++;
+                            fromSupply += used;
+                            net -= used;
+                            supply[i] = (date, quantity - used);
                         }
+                        late = supply.Where(x => x.Date.Date > chunk.Date && x.Quantity > 0).Sum(x => x.Quantity);
+                        steps.Add(new("Taken from open supply", $"purchase and production due by {chunk.Date:dd-MM-yyyy} = {N(fromSupply)}" + (late > 0 ? $" (not counted: {N(late)} due later)" : ""), Q(fromSupply)));
                     }
-                    net = Q(net);
+                    else steps.Add(new("Phantom item", "never stocked: the whole requirement passes to its components", Q(net)));
+                    net = Q(Math.Max(0, net));
+                    if (!item.Phantom)
+                        steps.Add(new("Net requirement", $"max(0, {N(chunk.Quantity)} − {N(fromStock)} − {N(fromSupply)}) = {N(net)}", net));
+                    var supplyLate = late > 0 && net > 0;
 
                     var lead = item.Phantom ? 0 : Math.Max(0, item.LeadTimeDays);
                     var orderDate = chunk.Date.AddDays(-lead);
                     var recommendation = net > 0 ? plan.Recommendation : PpcRecommendation.Sufficient;
+                    if (net > 0 && lead > 0) steps.Add(new("Order date", $"required {chunk.Date:dd-MM-yyyy} − lead time {lead} day(s) = {orderDate:dd-MM-yyyy}", lead));
 
                     if (!item.Phantom || recommendation == PpcRecommendation.Review)
                         result.Lines.Add(new PpcMrpLine
@@ -175,10 +210,10 @@ public static class PpcEngine
                             OpenPurchase = stock.Supply.Where(s => !s.IsProduction).Sum(s => s.Quantity), OpenProduction = stock.Supply.Where(s => s.IsProduction).Sum(s => s.Quantity),
                             IgnoredSupply = stock.IgnoredSupply, StaleCommitted = stock.StaleCommitted,
                             FromStock = Q(fromStock), FromSupply = Q(fromSupply), NetRequirement = net, Recommendation = recommendation, LeadTimeDays = lead,
-                            OrderDate = net > 0 ? orderDate : null, IsLate = net > 0 && orderDate < ctx.Today.Date, SupplyIsLate = supplyLate,
+                            OrderDate = net > 0 ? orderDate : null, IsLate = net > 0 && orderDate < ctx.Today.Date, SupplyIsLate = supplyLate, LateSupply = Q(late),
                             VendorCode = item.VendorCode, VendorName = item.VendorName,
                             Sources = chunk.Sources.Take(MaxNames).ToList(), UsedIn = chunk.Parents.Take(MaxNames).ToList(),
-                            Note = net > 0 ? plan.Note : null
+                            Note = net > 0 ? plan.Note : null, Calculation = steps
                         });
 
                     if (net <= 0 || plan.Bom is null) continue;
@@ -188,7 +223,7 @@ public static class PpcEngine
                     {
                         var child = Item(ctx, line.ItemCode);
                         if (!child.Stocked && !child.Phantom) { unplanned.Add(line.ItemCode); continue; }
-                        var quantity = Q(exploded * line.Quantity / plan.Bom.Quantity);
+                        var quantity = ComponentQuantity(exploded, plan.Bom, line).Quantity;
                         if (quantity <= 0) continue;
                         Need(line.ItemCode, ComponentWarehouse(ctx, line, warehouse), new Chunk(orderDate, quantity, 0, chunk.Sources, new[] { code }));
                         level[line.ItemCode] = Math.Max(level[line.ItemCode], level[code] + 1);
@@ -245,7 +280,10 @@ public static class PpcEngine
                 nodes++;
                 continue;
             }
-            node.Children.Add(Explode(ctx, line.ItemCode, componentWarehouse, required * per, per, depth + 1, above, ref nodes));
+            var (quantity, formula) = ComponentQuantity(required, plan.Bom, line);
+            var child = Explode(ctx, line.ItemCode, componentWarehouse, quantity, per, depth + 1, above, ref nodes);
+            child.Formula = formula;
+            node.Children.Add(child);
         }
         above.Remove(code);
         return node;

@@ -64,7 +64,7 @@ function Editor({ item, warehouses, onClose }: { item: ItemPlanning; warehouses:
   const [f, setF] = useState({
     method: item.method ?? (item.sapMethod === 'M' ? 'Manufacture' : item.sapMethod === 'B' ? 'Purchase' : ''), planningEnabled: item.configured ? item.planningEnabled : true,
     defaultBomRef: item.defaultBomRef ?? '', defaultWarehouse: item.defaultWarehouse ?? '', leadTimeDays: item.leadTimeDays?.toString() ?? '', safetyStock: item.safetyStock?.toString() ?? '',
-    minOrderQty: item.minOrderQty?.toString() ?? '', orderMultiple: item.orderMultiple?.toString() ?? '', preferredSupplier: item.preferredSupplier ?? ''
+    minOrderQty: item.minOrderQty?.toString() ?? '', orderMultiple: item.orderMultiple?.toString() ?? '', maxOrderQty: item.maxOrderQty?.toString() ?? '', processLossPercent: item.processLossPercent?.toString() ?? '', preferredSupplier: item.preferredSupplier ?? ''
   });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -75,7 +75,7 @@ function Editor({ item, warehouses, onClose }: { item: ItemPlanning; warehouses:
     try {
       onClose(await mrp.saveItemPlanning(item.itemCode, {
         method: f.method, planningEnabled: f.planningEnabled, defaultBomRef: f.defaultBomRef || null, defaultWarehouse: f.defaultWarehouse || null, leadTimeDays: num(f.leadTimeDays),
-        safetyStock: num(f.safetyStock), minOrderQty: num(f.minOrderQty), orderMultiple: num(f.orderMultiple), preferredSupplier: f.preferredSupplier || null, version: item.version
+        safetyStock: num(f.safetyStock), minOrderQty: num(f.minOrderQty), orderMultiple: num(f.orderMultiple), maxOrderQty: num(f.maxOrderQty), processLossPercent: num(f.processLossPercent), preferredSupplier: f.preferredSupplier || null, version: item.version
       }));
     } catch (err) {
       setError(errorText(err));
@@ -93,6 +93,8 @@ function Editor({ item, warehouses, onClose }: { item: ItemPlanning; warehouses:
         <Field label="Safety stock"><input className="ctl w-full" aria-label="Safety stock" type="number" min={0} step="any" value={f.safetyStock} onChange={(e) => set({ safetyStock: e.target.value })} /></Field>
         <Field label="Minimum order quantity"><input className="ctl w-full" aria-label="Minimum order quantity" type="number" min={0} step="any" value={f.minOrderQty} onChange={(e) => set({ minOrderQty: e.target.value })} /></Field>
         <Field label="Order multiple"><input className="ctl w-full" aria-label="Order multiple" type="number" min={0} step="any" value={f.orderMultiple} onChange={(e) => set({ orderMultiple: e.target.value })} /></Field>
+        <Field label="Maximum order quantity"><input className="ctl w-full" aria-label="Maximum order quantity" type="number" min={0} step="any" value={f.maxOrderQty} onChange={(e) => set({ maxOrderQty: e.target.value })} /></Field>
+        <Field label="Process loss %"><input className="ctl w-full" aria-label="Process loss percent" type="number" min={0} max={99.99} step="any" value={f.processLossPercent} onChange={(e) => set({ processLossPercent: e.target.value })} /></Field>
         <Field label="Preferred supplier"><input className="ctl w-full" aria-label="Preferred supplier" placeholder="SAP supplier code" value={f.preferredSupplier} onChange={(e) => set({ preferredSupplier: e.target.value })} /></Field>
         <label className="text-sm flex items-center gap-2 pt-5"><input type="checkbox" aria-label="Planning enabled" checked={f.planningEnabled} onChange={(e) => set({ planningEnabled: e.target.checked })} />Planning enabled</label>
       </div>

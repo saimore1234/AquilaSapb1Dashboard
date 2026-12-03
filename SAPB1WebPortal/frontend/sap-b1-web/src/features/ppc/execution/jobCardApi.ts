@@ -1,5 +1,6 @@
 import { apiClient } from '../../../api/client';
 import type { MaterialMovement } from './api';
+import type { BatchAllocation } from '../kit/BatchSelection';
 
 export interface CardRequirement {
   itemCode: string; itemName: string | null; uom: string | null; sourceWarehouse: string | null; perUnit: number; required: number; scrapAllowance: number;
@@ -29,7 +30,7 @@ export interface CardReport {
   reportedBy: string; reportedAt: string; reversedAt: string | null; reversalReason: string | null;
 }
 export interface JobCardDashboard { byStatus: Record<string, number>; overdue: number; pendingRequests: number; approvedAwaitingTransfer: number; goodQty: number; rejectedQty: number }
-export interface TransferLineBody { itemCode: string; quantity: number; fromWarehouse: string | null; batchNo: string | null; serialNos: string[] | null; fromBin: string | null; toBin: string | null }
+export interface TransferLineBody { itemCode: string; quantity: number; fromWarehouse: string | null; batchNo: string | null; serialNos: string[] | null; fromBin: string | null; toBin: string | null; batches?: BatchAllocation[] | null }
 export interface CompleteBody {
   requestKey: string; version: number; completedQty: number; rejectedQty: number; scrapQty: number; startTime: string | null; endTime: string | null;
   operatorName: string | null; remarks: string | null; rejectionReason: string | null;
@@ -78,4 +79,4 @@ export interface CardMaterialView {
   cardQuantity: number; reportedQty: number; sourceWarehouse: string | null; wipWarehouse: string | null; ready: boolean; blockers: string[];
   lines: CardMaterialBalance[]; movements: MaterialMovement[]; sapPosting: string;
 }
-export interface CardMoveBody { requestKey: string; lines: { itemCode: string; quantity: number }[]; reason?: string | null; movementDate?: string | null; toWarehouse?: string | null }
+export interface CardMoveBody { requestKey: string; lines: { itemCode: string; quantity: number; batches?: BatchAllocation[] | null }[]; reason?: string | null; movementDate?: string | null; toWarehouse?: string | null }

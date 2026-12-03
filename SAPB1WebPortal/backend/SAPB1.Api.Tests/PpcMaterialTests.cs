@@ -57,7 +57,7 @@ public sealed class PpcMaterialTests : IClassFixture<PpcApi>
     }
 
     private static object Mv(string type, string item, decimal quantity, string? key = null, string? reason = null, int? jobCard = null) =>
-        new { requestKey = key ?? Guid.NewGuid().ToString("N"), movementType = type, itemCode = item, quantity, reason, jobCardId = jobCard, batchNo = "B1" };
+        new { requestKey = key ?? Guid.NewGuid().ToString("N"), movementType = type, itemCode = item, quantity, reason, jobCardId = jobCard };
 
     private Task<JsonElement> Post(JsonElement order, object body, HttpStatusCode code = HttpStatusCode.OK, string? says = null, HttpClient? as_ = null) =>
         Data((as_ ?? Planner).PostAsJsonAsync($"/api/ppc/work-orders/{Id(order)}/movements", body), code, says);
@@ -214,7 +214,7 @@ public sealed class PpcMaterialTests : IClassFixture<PpcApi>
         var report = await Data(Planner.PostAsJsonAsync($"/api/ppc/work-orders/{Id(order)}/reports", new { requestKey = Guid.NewGuid().ToString("N"), goodQty = 4, rejectedQty = 1, operatorName = "ravi" }));
         var reportId = Id(List(report, "reports")[0]);
 
-        var receipts = await Data(Planner.PostAsJsonAsync($"/api/ppc/work-orders/{Id(order)}/receipts", new { requestKey = "receipt-key-0001", reportId, batchNo = "FG-B1" }));
+        var receipts = await Data(Planner.PostAsJsonAsync($"/api/ppc/work-orders/{Id(order)}/receipts", new { requestKey = "receipt-key-0001", reportId }));
         var r = receipts.EnumerateArray().First();
         Assert.Equal((4m, "W1", 12m, 48m, "NotPosted"), (Num(r, "quantity"), Text(r, "warehouse"), Num(r, "unitCost"), Num(r, "totalCost"), Text(r, "sapStatus")));   // 2 SUB x 5 + 1 RM1 x 2 per unit
 

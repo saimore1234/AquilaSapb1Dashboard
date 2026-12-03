@@ -5,9 +5,11 @@ import { ErrorState, LoadingState } from '../../../components/StateViews';
 import { errorText } from '../api';
 import { useLoad } from '../shared';
 import { MachineAdvice } from './MachineAdvice';
+import { MrpMachineCheck } from '../mrp/MrpMachineCheck';
+import { CalculationSteps } from '../kit/CalculationSteps';
 import { hours, local, parse, scheduling, STATE_TONE, when, type BoardStation, type Change } from './api';
 
-type Panel = 'none' | 'machine' | 'recommend' | 'compare' | 'reschedule' | 'duration' | 'history';
+type Panel = 'none' | 'machine' | 'recommend' | 'compare' | 'reschedule' | 'duration' | 'history' | 'calculation';
 
 /**
  * Everything about one operation, and its scheduling actions. Each action opens the preview of the change; nothing is saved here.
@@ -92,6 +94,12 @@ export function OperationDrawer({ operationRowId, stations, canEdit, round, onCh
           )}
         </section>
 
+        <section data-section="op-mrp-recommendation">
+          <h3 className="font-semibold text-ink-primary">MRP machine recommendation</h3>
+          <MrpMachineCheck workOrderId={op.workOrderId} operationRowId={op.operationRowId} canEdit={canEdit && op.editable} refreshKey={`${round}:${op.workstationId}:${op.start ?? ''}`}
+            onUse={(c) => c.mrpWorkstationId && onChange({ ...base, workstationId: c.mrpWorkstationId, start: keepStart, mode: keepStart ? 'exact' : 'next' })} />
+        </section>
+
         <div className="flex flex-wrap gap-2" role="group" aria-label="Operation actions">
           {canEdit && op.editable && <button type="button" className="btn-secondary !py-1 text-xs" onClick={() => toggle('machine')}>Change Workstation</button>}
           <button type="button" className="btn-secondary !py-1 text-xs" onClick={() => toggle('recommend')}>Recommend Machine</button>
@@ -101,6 +109,7 @@ export function OperationDrawer({ operationRowId, stations, canEdit, round, onCh
           <Link className="btn-secondary !py-1 text-xs" to={`/ppc/work-orders/${op.workOrderId}`}>Open Work Order</Link>
           {op.jobCardId && <Link className="btn-secondary !py-1 text-xs" to={`/ppc/job-cards/${op.jobCardId}`}>Open Job Card</Link>}
           <button type="button" className="btn-secondary !py-1 text-xs" onClick={() => toggle('history')}>View History</button>
+          <button type="button" className="btn-secondary !py-1 text-xs" onClick={() => toggle('calculation')}>Calculation Details</button>
           {canEdit && op.editable && op.start && <button type="button" className="btn-ghost !py-1 text-xs text-danger" onClick={() => void unschedule()}>Unschedule</button>}
         </div>
         {!op.editable && <p className="text-xs text-ink-tertiary">This operation is {op.status.toLowerCase()} or its work order is closed; it is not moved.</p>}
@@ -141,6 +150,12 @@ export function OperationDrawer({ operationRowId, stations, canEdit, round, onCh
             <label className="text-xs text-ink-tertiary">Duration (minutes)<input type="number" min={15} step={15} className="ctl block w-32" aria-label="Duration in minutes" value={minutes} onChange={(e) => setMinutes(e.target.value)} /></label>
             <button className="btn-primary !py-1 text-xs" disabled={Number(minutes) < 15}>Preview</button>
           </form>
+        )}
+        {panel === 'calculation' && (
+          <section data-section="op-calculation">
+            <h3 className="font-semibold text-ink-primary mb-1">Calculation details</h3>
+            <CalculationSteps name="operation" steps={data.calculation} />
+          </section>
         )}
         {panel === 'history' && (
           <section data-section="op-history">

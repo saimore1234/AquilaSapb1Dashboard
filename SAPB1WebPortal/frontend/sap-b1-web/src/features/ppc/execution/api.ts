@@ -1,6 +1,8 @@
+import type { CalcStep } from '../kit/CalculationSteps';
 import { apiClient } from '../../../api/client';
 import type { Paged } from '../api';
 import type { AuditEntry } from '../masters/api';
+import type { BatchAllocation } from '../kit/BatchSelection';
 
 export interface Material {
   itemCode: string; itemName: string | null; uom: string | null; warehouse: string | null; perUnit: number; requiredQty: number; availableQty?: number | null; shortageQty?: number | null; kind?: string | null;
@@ -49,8 +51,8 @@ export interface MaterialMovement {
   fromWarehouse: string | null; toWarehouse: string | null; batchNo: string | null; reason: string | null; movementDate: string; status: string; sapStatus: string; createdBy: string; reversalReason: string | null;
 }
 export interface MaterialView { materials: MaterialProgress[]; movements: MaterialMovement[]; notStocked?: string[] }
-export interface MovementInput { requestKey: string; movementType: string; itemCode: string; quantity: number; fromWarehouse: string | null; toWarehouse: string | null; jobCardId: number | null; batchNo: string | null; reason: string | null }
-export interface Receipt { id: number; workOrderNumber: string; reportId: number | null; reworkId: number | null; itemCode: string; quantity: number; warehouse: string; batchNo: string | null; qualityStatus: string; unitCost: number; totalCost: number; receiptDate: string; status: string; sapStatus: string; reversalReason: string | null; processLossQty?: number }
+export interface MovementInput { requestKey: string; movementType: string; itemCode: string; quantity: number; fromWarehouse: string | null; toWarehouse: string | null; jobCardId: number | null; batchNo: string | null; reason: string | null; batches?: BatchAllocation[] | null }
+export interface Receipt { id: number; workOrderNumber: string; reportId: number | null; reworkId: number | null; itemCode: string; quantity: number; warehouse: string; batchNo: string | null; qualityStatus: string; unitCost: number; totalCost: number; receiptDate: string; status: string; sapStatus: string; reversalReason: string | null; processLossQty?: number; batchManufacturingDate?: string | null; batchExpiryDate?: string | null; batchIsNew?: boolean | null }
 export interface QualityParam { position: number; name: string; paramType: 'Numeric' | 'PassFail'; targetValue: number | null; minValue: number | null; maxValue: number | null; unit: string | null }
 export interface QualityTemplate { id: number; code: string; name: string; inspectionType: 'Incoming' | 'InProcess' | 'Final'; status: string; version: number; parameters: number; params: QualityParam[] }
 export interface Inspection { id: number; number: string; templateName: string; inspectionType: string; workOrderNumber: string; jobCardId: number | null; operationRowId: number | null; itemCode: string; sampleQty: number; status: string; inspectorName: string; inspectedAt: string; results: { paramName: string; actualValue: number | null; passed: boolean; unit: string | null }[] }
@@ -75,6 +77,8 @@ export interface CostLine { key: string; name: string; plannedQty: number; actua
 export interface WorkOrderCosting {
   plannedMaterial: number; actualMaterial: number; plannedScrapAllowance: number; plannedLabour: number | null; actualLabour: number | null; plannedMachine: number; actualMachine: number | null;
   scrapCost: number; reworkCost: number | null; plannedTotal: number; actualTotal: number; variance: number; plannedPerUnit: number; actualPerUnit: number | null; notes: string[]; materials: CostLine[]; operations: CostLine[];
+  plannedOverhead: number | null; actualOverhead: number | null; categories: { name: string; planned: number | null; actual: number | null; variance: number | null; missing: string[] }[] | null;
+  plannedTotalComplete: number | null; actualTotalComplete: number | null; actualUnitCostComplete: number | null; calculation: CalcStep[] | null;
 }
 export interface TransferLineView {
   itemCode: string; itemName: string | null; uom: string | null; required: number; scrapAllowance: number; transferred: number; pending: number; excessRoom: number; sourceWarehouse: string;
@@ -120,7 +124,7 @@ export const execution = {
   transferPlan: (id: number) => unwrap<TransferPlan>(apiClient.get(`/ppc/work-orders/${id}/transfer-plan`)),
   transfers: (id: number) => unwrap<TransferDocument[]>(apiClient.get(`/ppc/work-orders/${id}/transfers`)),
   allTransfers: () => unwrap<TransferDocument[]>(apiClient.get('/ppc/material-transfers')),
-  transfer: (id: number, body: { requestKey: string; toWarehouse: string | null; transferDate: string | null; referenceNo: string | null; remarks: string | null; excessReason: string | null; skipShort: boolean; lines: { itemCode: string; quantity: number; fromWarehouse: string | null; batchNo: string | null }[] }) =>
+  transfer: (id: number, body: { requestKey: string; toWarehouse: string | null; transferDate: string | null; referenceNo: string | null; remarks: string | null; excessReason: string | null; skipShort: boolean; lines: { itemCode: string; quantity: number; fromWarehouse: string | null; batchNo: string | null; batches?: BatchAllocation[] | null }[] }) =>
     unwrap<TransferDocument>(apiClient.post(`/ppc/work-orders/${id}/transfers`, body)),
   reverseTransfer: (id: number, transferId: number, reason: string) => unwrap<TransferDocument>(apiClient.post(`/ppc/work-orders/${id}/transfers/${transferId}/reverse`, { reason })),
   costing: (id: number) => unwrap<WorkOrderCosting>(apiClient.get(`/ppc/work-orders/${id}/costing`)),
@@ -140,7 +144,7 @@ export const execution = {
   move: (id: number, body: MovementInput) => unwrap<MaterialView>(apiClient.post(`/ppc/work-orders/${id}/movements`, body)),
   reverseMove: (id: number, movementId: number, reason: string) => unwrap<MaterialView>(apiClient.post(`/ppc/work-orders/${id}/movements/${movementId}/reverse`, { reason })),
   receipts: (id: number) => unwrap<Receipt[]>(apiClient.get(`/ppc/work-orders/${id}/receipts`)),
-  receive: (id: number, body: { requestKey: string; reportId: number | null; reworkId: number | null; warehouse: string | null; batchNo: string | null; processLossQty?: number }) => unwrap<Receipt[]>(apiClient.post(`/ppc/work-orders/${id}/receipts`, body)),
+  receive: (id: number, body: { requestKey: string; reportId: number | null; reworkId: number | null; warehouse: string | null; batchNo: string | null; processLossQty?: number; batchMode?: 'New' | 'Existing' | null; batchManufacturingDate?: string | null; batchExpiryDate?: string | null }) => unwrap<Receipt[]>(apiClient.post(`/ppc/work-orders/${id}/receipts`, body)),
   reverseReceipt: (id: number, receiptId: number, reason: string) => unwrap<Receipt[]>(apiClient.post(`/ppc/work-orders/${id}/receipts/${receiptId}/reverse`, { reason })),
   quality: (id: number) => unwrap<QualityOverview>(apiClient.get(`/ppc/work-orders/${id}/quality`)),
   scrap: (id: number, body: { requestKey: string; kind: string; itemCode: string | null; quantity: number; reason: string }) => unwrap<QualityOverview>(apiClient.post(`/ppc/work-orders/${id}/scrap`, body)),

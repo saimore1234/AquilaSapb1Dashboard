@@ -17,7 +17,7 @@ const TABS = ['Overview', 'Items', 'Operations', 'Configuration', 'Costing', 'In
 type Tab = (typeof TABS)[number];
 
 interface LineRow { key: number; itemCode: string; itemName: string; uom: string; quantity: string; scrapPercent: string; warehouse: string; rate: string; operationSeq: string; remarks: string }
-interface OpRow { key: number; sequence: string; operationId: string; workstationId: string; setupMinutes: string; runMinutes: string; batchSize: string; hourRate: string; mandatory: boolean; qualityCheck: boolean; dependsOnSeq: string; instructions: string }
+interface OpRow { key: number; sequence: string; operationId: string; workstationId: string; setupMinutes: string; runMinutes: string; batchSize: string; fixedTime: boolean; hourRate: string; mandatory: boolean; qualityCheck: boolean; dependsOnSeq: string; instructions: string }
 interface Form { itemCode: string; itemName: string; uom: string; quantity: string; effectiveFrom: string; effectiveTo: string; multiLevel: boolean; instructions: string; remarks: string; lines: LineRow[]; ops: OpRow[] }
 
 let nextKey = 1;
@@ -30,7 +30,7 @@ function toForm(d: BomDocument): Form {
     itemCode: d.itemCode, itemName: d.itemName ?? '', uom: d.uom ?? '', quantity: String(d.quantity), effectiveFrom: d.effectiveFrom?.slice(0, 10) ?? '', effectiveTo: d.effectiveTo?.slice(0, 10) ?? '', multiLevel: d.multiLevel,
     instructions: d.instructions ?? '', remarks: d.remarks ?? '',
     lines: d.lines.map((l) => ({ key: nextKey++, itemCode: l.itemCode, itemName: l.itemName ?? '', uom: l.uom ?? '', quantity: String(l.quantity), scrapPercent: String(l.scrapPercent), warehouse: l.warehouse ?? '', rate: String(l.rate), operationSeq: l.operationSeq == null ? '' : String(l.operationSeq), remarks: l.remarks ?? '' })),
-    ops: d.operations.map((o) => ({ key: nextKey++, sequence: String(o.sequence), operationId: String(o.operationId), workstationId: String(o.workstationId), setupMinutes: String(o.setupMinutes), runMinutes: String(o.runMinutes), batchSize: String(o.batchSize), hourRate: String(o.hourRate), mandatory: o.mandatory, qualityCheck: o.qualityCheck, dependsOnSeq: o.dependsOnSeq == null ? '' : String(o.dependsOnSeq), instructions: o.instructions ?? '' }))
+    ops: d.operations.map((o) => ({ key: nextKey++, sequence: String(o.sequence), operationId: String(o.operationId), workstationId: String(o.workstationId), setupMinutes: String(o.setupMinutes), runMinutes: String(o.runMinutes), batchSize: String(o.batchSize), fixedTime: !!o.fixedTime, hourRate: String(o.hourRate), mandatory: o.mandatory, qualityCheck: o.qualityCheck, dependsOnSeq: o.dependsOnSeq == null ? '' : String(o.dependsOnSeq), instructions: o.instructions ?? '' }))
   };
 }
 
@@ -60,7 +60,7 @@ function toInput(f: Form, version: number): BomInput {
   return {
     itemCode: f.itemCode, quantity: Number(f.quantity), effectiveFrom: f.effectiveFrom || null, effectiveTo: f.effectiveTo || null, multiLevel: f.multiLevel, instructions: f.instructions || null, remarks: f.remarks || null, version,
     lines: f.lines.map((l, i) => ({ lineNo: i + 1, itemCode: l.itemCode, quantity: Number(l.quantity), scrapPercent: Number(l.scrapPercent || 0), warehouse: l.warehouse || null, rate: orNull(l.rate), operationSeq: orNull(l.operationSeq), remarks: l.remarks || null })),
-    operations: f.ops.map((o) => ({ sequence: Number(o.sequence), operationId: Number(o.operationId), workstationId: orNull(o.workstationId), setupMinutes: Number(o.setupMinutes || 0), runMinutes: Number(o.runMinutes || 0), batchSize: orNull(o.batchSize), hourRate: orNull(o.hourRate), mandatory: o.mandatory, qualityCheck: o.qualityCheck, dependsOnSeq: orNull(o.dependsOnSeq), instructions: o.instructions || null }))
+    operations: f.ops.map((o) => ({ sequence: Number(o.sequence), operationId: Number(o.operationId), workstationId: orNull(o.workstationId), setupMinutes: Number(o.setupMinutes || 0), runMinutes: Number(o.runMinutes || 0), batchSize: orNull(o.batchSize), fixedTime: o.fixedTime, hourRate: orNull(o.hourRate), mandatory: o.mandatory, qualityCheck: o.qualityCheck, dependsOnSeq: orNull(o.dependsOnSeq), instructions: o.instructions || null }))
   };
 }
 
@@ -218,7 +218,7 @@ export default function PpcBomEditor() {
         <div className="card p-0 overflow-x-auto" data-table="bom-operations">
           {sapOwned && <p className="px-4 py-3 text-sm text-ink-tertiary">SAP production BOMs carry no operations. A work order from this BOM takes its operations from a routing.</p>}
           {!sapOwned && <table className="sheet">
-            <thead><tr><th>Seq</th><th>Operation</th><th>Workstation</th><th>Setup min</th><th>Run min / batch</th><th>Batch size</th><th>Hour rate</th><th>Mandatory</th><th>Quality</th><th>After seq</th>{!ro && <th />}</tr></thead>
+            <thead><tr><th>Seq</th><th>Operation</th><th>Workstation</th><th>Setup min</th><th>Run min / batch</th><th>Batch size</th><th title="ERPNext Fixed Time: setup and run are taken once, whatever the quantity">Fixed time</th><th>Hour rate</th><th>Mandatory</th><th>Quality</th><th>After seq</th>{!ro && <th />}</tr></thead>
             <tbody>
               {form.ops.map((o, i) => (
                 <tr key={o.key} className="border-b border-border align-top" data-op={o.sequence}>
@@ -234,6 +234,7 @@ export default function PpcBomEditor() {
                   <td className="px-3"><input className="ctl w-20" aria-label={`Setup ${i + 1}`} type="number" min={0} step="any" disabled={ro} value={o.setupMinutes} onChange={(e) => setOp(o.key, { setupMinutes: e.target.value })} /></td>
                   <td className="px-3"><input className="ctl w-20" aria-label={`Run ${i + 1}`} type="number" min={0} step="any" disabled={ro} value={o.runMinutes} onChange={(e) => setOp(o.key, { runMinutes: e.target.value })} /></td>
                   <td className="px-3"><input className="ctl w-20" aria-label={`Batch size ${i + 1}`} type="number" min={0} step="any" disabled={ro} value={o.batchSize} onChange={(e) => setOp(o.key, { batchSize: e.target.value })} /></td>
+                  <td className="px-3 py-2"><input type="checkbox" aria-label={`Fixed time ${i + 1}`} disabled={ro} checked={o.fixedTime} onChange={(e) => setOp(o.key, { fixedTime: e.target.checked })} /></td>
                   <td className="px-3"><input className="ctl w-20" aria-label={`Hour rate ${i + 1}`} type="number" min={0} step="any" disabled={ro} value={o.hourRate} onChange={(e) => setOp(o.key, { hourRate: e.target.value })} /></td>
                   <td className="px-3 py-2"><input type="checkbox" aria-label={`Mandatory ${i + 1}`} disabled={ro} checked={o.mandatory} onChange={(e) => setOp(o.key, { mandatory: e.target.checked })} /></td>
                   <td className="px-3 py-2"><input type="checkbox" aria-label={`Quality check ${i + 1}`} disabled={ro} checked={o.qualityCheck} onChange={(e) => setOp(o.key, { qualityCheck: e.target.checked })} /></td>
@@ -244,7 +245,7 @@ export default function PpcBomEditor() {
               {form.ops.length === 0 && <tr><td colSpan={11} className="px-3 py-6 text-center text-sm text-ink-tertiary">No operations. A work order from this BOM will use an active routing instead.</td></tr>}
             </tbody>
           </table>}
-          {!ro && !sapOwned && <div className="p-3 space-y-2"><button type="button" className="btn-secondary" onClick={() => set({ ops: [...form.ops, { key: nextKey++, sequence: String(Math.max(0, ...form.ops.map((o) => Number(o.sequence) || 0)) + 10), operationId: '', workstationId: '', setupMinutes: '0', runMinutes: '0', batchSize: '1', hourRate: '0', mandatory: true, qualityCheck: false, dependsOnSeq: '', instructions: '' }] })}><Plus className="h-4 w-4" /> Add operation</button><p className="text-xs text-ink-tertiary">Run time is per batch; planned minutes = setup + run × number of batches. The hour rate starts from the workstation's cost rate.</p></div>}
+          {!ro && !sapOwned && <div className="p-3 space-y-2"><button type="button" className="btn-secondary" onClick={() => set({ ops: [...form.ops, { key: nextKey++, sequence: String(Math.max(0, ...form.ops.map((o) => Number(o.sequence) || 0)) + 10), operationId: '', workstationId: '', setupMinutes: '0', runMinutes: '0', batchSize: '1', fixedTime: false, hourRate: '0', mandatory: true, qualityCheck: false, dependsOnSeq: '', instructions: '' }] })}><Plus className="h-4 w-4" /> Add operation</button><p className="text-xs text-ink-tertiary">Run time is per batch; planned minutes = setup + run × number of batches (batch size 1 = per unit). With Fixed time, planned minutes = setup + run, whatever the quantity. The hour rate starts from the workstation's cost rate.</p></div>}
         </div>
       )}
 

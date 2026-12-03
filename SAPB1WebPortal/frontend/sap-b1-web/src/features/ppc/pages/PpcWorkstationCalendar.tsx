@@ -5,6 +5,7 @@ import { useToast } from '../../../context/ToastContext';
 import { usePermissions } from '../../../permissions/usePermissions';
 import { errorText } from '../api';
 import { PageHeader, todayIso, useLoad } from '../shared';
+import { CalculationSteps } from '../kit/CalculationSteps';
 import { local, parse, scheduling, STATE_TONE, when, type MaintenanceInput, type MaintenanceResult, type MaintenanceWindow } from '../scheduling/api';
 
 const blank = (workstationId: number): MaintenanceInput => {
@@ -97,7 +98,9 @@ export default function PpcWorkstationCalendar() {
               <p className="text-xs text-ink-tertiary">{view.code} · {view.status}{view.maintenanceStatus ? ` · maintenance ${view.maintenanceStatus}` : ''} · {view.parallel} job(s) at once · efficiency {view.efficiencyPercent ?? 100}%</p></div>
             <div className="panel p-3 text-xs" data-section="shifts"><b className="text-ink-primary">Shifts</b>
               {view.shifts.length === 0 ? <p className="text-ink-tertiary">No shift: the working hours of the workstation are used from 08:00.</p> :
-                <ul>{view.shifts.map((s) => <li key={s.code}>{s.name} ({s.code}): {s.startTime}–{s.endTime}, break {s.breakMinutes} min</li>)}</ul>}</div>
+                <ul>{view.shifts.map((s) => <li key={s.code} data-shift={s.code}>{s.name} ({s.code}): {s.startTime}–{s.endTime}, break {s.breakMinutes} min
+                  {s.capacity && <> · net {s.capacity.netHours} h · effective <b>{s.capacity.effectiveHours} h</b> at {s.capacity.efficiencyPercent}%
+                    <div className="mt-1"><CalculationSteps name={`shift-${s.code}`} steps={s.capacity.calculation} /></div></>}</li>)}</ul>}</div>
             <div className="panel p-3 text-xs"><b className="text-ink-primary">Working days</b><p>{view.workingDays.join(', ')}</p><p className="text-ink-tertiary">Holidays and shutdowns come from the calendar entries.</p></div>
           </section>
           <section className="panel p-3" aria-label="Daily capacity">

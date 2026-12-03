@@ -22,7 +22,11 @@ public record AffectedOperation(int OperationRowId, int WorkOrderId, string Work
 public record MaintenanceResult(MaintenanceWindow? Window, List<AffectedOperation> Affected, bool Saved, string Note);
 public record MaintenanceHistoryRow(string Action, string? Detail, string ChangedBy, DateTime ChangedAt);
 
-public record CalendarShift(string Code, string Name, string StartTime, string EndTime, int BreakMinutes);
+public record CalendarShift(string Code, string Name, string StartTime, string EndTime, int BreakMinutes)
+{
+    /// <summary>Gross, net and effective hours of the shift with the workstation's efficiency, written out.</summary>
+    public CapacityMath.ShiftCapacity? Capacity { get; init; }
+}
 public record CalendarDay(string Date, string DayName, decimal WorkingHours, decimal BookedHours, decimal MaintenanceHours, decimal FreeHours, decimal Utilization, string? Note, List<Segment> Working);
 public record WorkstationCalendarView(int WorkstationId, string Code, string Name, string Status, string? MaintenanceStatus, int Parallel, decimal? EfficiencyPercent,
     List<CalendarShift> Shifts, List<string> WorkingDays, List<CalendarDay> Days, List<MaintenanceWindow> Maintenance, MachineAvailability Availability);
@@ -383,7 +387,7 @@ public partial class ProductionScheduler
         var cal = (await _finite.LoadAsync(db, null, company, new[] { s.Id }, start, days)).GetValueOrDefault(s.Id);
         var shifts = (await db.QueryAsync<CalendarShift>(@"SELECT s.Code, s.Name, s.StartTime, s.EndTime, s.BreakMinutes FROM dbo.PpcShifts s WHERE s.CompanyCode = @company AND s.Id IN (
                 SELECT ShiftId FROM dbo.PpcWorkstationShifts WHERE WorkstationId = @workstationId UNION SELECT ShiftId FROM dbo.PpcWorkstations WHERE Id = @workstationId AND ShiftId IS NOT NULL) ORDER BY s.StartTime",
-            new { company, workstationId })).ToList();
+            new { company, workstationId })).Select(x => x with { Capacity = CapacityMath.TryShift(x.StartTime, x.EndTime, x.BreakMinutes, s.EfficiencyPercent) }).ToList();
         var week = await db.ExecuteScalarAsync<string?>("SELECT WorkingDays FROM dbo.PpcWorkingWeek WHERE CompanyCode = @company", new { company });
         var workingDays = (week ?? "1,2,3,4,5,6").Split(',').Select(d => ((DayOfWeek)int.Parse(d)).ToString()).ToList();
         var list = new List<CalendarDay>();

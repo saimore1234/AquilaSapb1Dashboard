@@ -198,6 +198,7 @@ export const shellModules: ShellModule[] = [
         title: 'Planning',
         links: [
           { label: 'Sales Order Planning', to: '/ppc/demand' },
+          { label: 'New Production Plan', to: '/ppc/plans/new' },
           { label: 'Production Plans', to: '/ppc/plans' },
           { label: 'Capacity Planning', to: '/ppc/capacity' },
           { label: 'Gantt Planning', to: '/ppc/gantt' },
@@ -222,6 +223,7 @@ export const shellModules: ShellModule[] = [
           { label: 'Production Entry', to: '/ppc/production-entry' },
           { label: 'Finished Goods Receipt', to: '/ppc/finished-goods' },
           { label: 'Stock Movement', to: '/ppc/materials/movements' },
+          { label: 'Batch Traceability', to: '/ppc/batch-trace' },
           { label: 'Production Gantt', to: '/ppc/gantt-production' },
           { label: 'PPC Control Tower', to: '/ppc/control-tower' },
           { label: 'Workstation Calendar', to: '/ppc/workstation-calendar' },

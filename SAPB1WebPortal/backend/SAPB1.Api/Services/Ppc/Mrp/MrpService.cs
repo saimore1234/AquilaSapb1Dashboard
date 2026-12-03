@@ -101,7 +101,7 @@ public partial class MrpService
     }
 
     private Task<Dictionary<string, ItemPlanning>> SettingsAsync(IDbConnection db, string company) =>
-        db.QueryAsync<ItemPlanning>(@"SELECT ItemCode, Method, PlanningEnabled, DefaultBomRef, DefaultWarehouse, LeadTimeDays, SafetyStock, MinOrderQty, OrderMultiple, PreferredSupplier,
+        db.QueryAsync<ItemPlanning>(@"SELECT ItemCode, Method, PlanningEnabled, DefaultBomRef, DefaultWarehouse, LeadTimeDays, SafetyStock, MinOrderQty, OrderMultiple, MaxOrderQty, ProcessLossPercent, PreferredSupplier,
                 UpdatedBy, UpdatedAt, Version, CAST(1 AS BIT) AS Configured FROM dbo.PpcItemPlanning WHERE CompanyCode = @company", new { company })
             .ContinueWith(t => t.Result.ToDictionary(r => r.ItemCode, StringComparer.OrdinalIgnoreCase));
 
@@ -136,6 +136,9 @@ public partial class MrpService
         foreach (var (v, name) in new[] { (input.SafetyStock, "Safety stock"), (input.MinOrderQty, "Minimum order quantity") })
             if (v is < 0) throw new ArgumentException($"{name} cannot be negative.");
         if (input.OrderMultiple is <= 0) throw new ArgumentException("Order multiple must be above zero, or empty.");
+        if (input.MaxOrderQty is <= 0) throw new ArgumentException("Maximum order quantity must be above zero, or empty.");
+        if (input.MaxOrderQty is decimal max && input.MinOrderQty is decimal min && max < min) throw new ArgumentException("Maximum order quantity cannot be below the minimum order quantity.");
+        if (input.ProcessLossPercent is < 0 or >= 100) throw new ArgumentException("Process loss must be from 0 to below 100%.");
         var bomRef = Text(input.DefaultBomRef, "Default BOM", 50);
         var warehouse = Text(input.DefaultWarehouse, "Default warehouse", 8);
         var supplier = Text(input.PreferredSupplier, "Preferred supplier", 15);
@@ -155,16 +158,16 @@ public partial class MrpService
         }
         await Write(company, async (db, tx) =>
         {
-            var args = new { company, code, input.Method, input.PlanningEnabled, bomRef, warehouse, input.LeadTimeDays, input.SafetyStock, input.MinOrderQty, input.OrderMultiple, supplier, user, input.Version };
+            var args = new { company, code, input.Method, input.PlanningEnabled, bomRef, warehouse, input.LeadTimeDays, input.SafetyStock, input.MinOrderQty, input.OrderMultiple, input.MaxOrderQty, input.ProcessLossPercent, supplier, user, input.Version };
             var exists = await db.ExecuteScalarAsync<int?>("SELECT Version FROM dbo.PpcItemPlanning WHERE CompanyCode = @company AND ItemCode = @code", args, tx);
             if (exists is null)
             {
                 if (input.Version != 0) throw new PpcConflictException("These settings were removed meanwhile. Reload.");
-                await db.ExecuteAsync(@"INSERT INTO dbo.PpcItemPlanning (CompanyCode, ItemCode, Method, PlanningEnabled, DefaultBomRef, DefaultWarehouse, LeadTimeDays, SafetyStock, MinOrderQty, OrderMultiple, PreferredSupplier, UpdatedBy)
-                    VALUES (@company, @code, @Method, @PlanningEnabled, @bomRef, @warehouse, @LeadTimeDays, @SafetyStock, @MinOrderQty, @OrderMultiple, @supplier, @user)", args, tx);
+                await db.ExecuteAsync(@"INSERT INTO dbo.PpcItemPlanning (CompanyCode, ItemCode, Method, PlanningEnabled, DefaultBomRef, DefaultWarehouse, LeadTimeDays, SafetyStock, MinOrderQty, OrderMultiple, MaxOrderQty, ProcessLossPercent, PreferredSupplier, UpdatedBy)
+                    VALUES (@company, @code, @Method, @PlanningEnabled, @bomRef, @warehouse, @LeadTimeDays, @SafetyStock, @MinOrderQty, @OrderMultiple, @MaxOrderQty, @ProcessLossPercent, @supplier, @user)", args, tx);
             }
             else if (await db.ExecuteAsync(@"UPDATE dbo.PpcItemPlanning SET Method = @Method, PlanningEnabled = @PlanningEnabled, DefaultBomRef = @bomRef, DefaultWarehouse = @warehouse, LeadTimeDays = @LeadTimeDays,
-                    SafetyStock = @SafetyStock, MinOrderQty = @MinOrderQty, OrderMultiple = @OrderMultiple, PreferredSupplier = @supplier, UpdatedBy = @user, UpdatedAt = SYSUTCDATETIME(), Version = Version + 1
+                    SafetyStock = @SafetyStock, MinOrderQty = @MinOrderQty, OrderMultiple = @OrderMultiple, MaxOrderQty = @MaxOrderQty, ProcessLossPercent = @ProcessLossPercent, PreferredSupplier = @supplier, UpdatedBy = @user, UpdatedAt = SYSUTCDATETIME(), Version = Version + 1
                     WHERE CompanyCode = @company AND ItemCode = @code AND Version = @Version", args, tx) != 1)
                 throw new PpcConflictException("Someone else changed these settings. Reload them.");
             await MasterDb.LogAsync(db, tx, company, "itemplanning", 0, "Saved", $"{code}: {input.Method}{(input.PlanningEnabled ? "" : " (planning off)")}", user);
@@ -362,7 +365,9 @@ public partial class MrpService
             if (bomProblems.ContainsKey(code)) { boms.Remove(code); continue; }
             if (chosen.TryGetValue(code, out var doc) && doc.Source == BomSource.Portal)
                 boms[code] = new PpcBom(code, doc.Quantity, doc.Warehouse,
-                    doc.Lines.Where(l => l.Quantity > 0 && l.Kind == "Material").Select(l => new PpcBomLine(l.ItemCode, R(l.Quantity * (1 + l.ScrapPercent / 100m)), l.Warehouse)).ToList());
+                    doc.Lines.Where(l => l.Quantity > 0 && l.Kind == "Material").Select(l => new PpcBomLine(l.ItemCode, l.Quantity, l.Warehouse, false, l.ScrapPercent)).ToList());
+            if (boms.TryGetValue(code, out var made) && Setting(code)?.ProcessLossPercent is decimal loss && loss > 0)
+                boms[code] = made with { ProcessLossPercent = loss };
         }
         var stock = new Dictionary<(string, string), PpcStock>(ctx.Stock);
         foreach (var s in settings.Values.Where(s => s.SafetyStock is not null && items.ContainsKey(s.ItemCode)))
@@ -419,11 +424,15 @@ public partial class MrpService
                 RequiredDate = line.RequiredDate, OrderDate = line.OrderDate, LeadTimeDays = line.LeadTimeDays, Gross = line.GrossDemand, OnHand = line.OnHand, OtherCommitted = line.OtherCommitted,
                 SafetyStock = line.SafetyStock, OpenPurchase = line.OpenPurchase, OpenProduction = line.OpenProduction, FromStock = line.FromStock, FromSupply = line.FromSupply, Net = line.NetRequirement,
                 VendorCode = line.VendorCode, VendorName = line.VendorName, Sources = Join(line.Sources), UsedIn = Join(line.UsedIn), IsLate = line.IsLate,
+                LateSupply = line.LateSupply > 0 ? line.LateSupply : null,
                 BomSource = action is MrpAction.Manufacture or MrpAction.Subcontract ? bom?.Source ?? BomSource.Sap : null,
                 BomRef = action is MrpAction.Manufacture or MrpAction.Subcontract ? bom?.Code ?? line.ItemCode : null,
                 BomVersion = bom?.Source == BomSource.Portal ? bom.VersionNo : null
             };
             req.Proposed = MrpAction.Proposes(action) && req.Net > 0 ? Lot(req.Net, s) : 0;
+            var steps = line.Calculation.ToList();
+            if (req.Proposed > 0) steps.AddRange(LotSteps(req.Net, s));
+            req.Calculation = steps;
             if (MrpAction.Proposes(action) && overrides.TryGetValue(line.ItemCode, out var wanted) && !calc.Requirements.Any(r => r.ItemCode == line.ItemCode && MrpAction.Proposes(r.Action)))
                 req.Proposed = wanted;
             calc.Requirements.Add(req);
@@ -437,7 +446,7 @@ public partial class MrpService
             if (line.IsLate && req.Net > 0)
                 calc.Exceptions.Add(MrpException.Warning("DeliveryRisk", line.ItemCode, $"{line.ItemCode} should have been started or ordered on {line.OrderDate:dd-MM-yyyy} ({line.LeadTimeDays} days lead time) to be ready on {line.RequiredDate:dd-MM-yyyy}."));
             if (line.SupplyIsLate)
-                calc.Exceptions.Add(MrpException.Warning("LateSupply", line.ItemCode, $"Open supply counted for {line.ItemCode} arrives after {line.RequiredDate:dd-MM-yyyy}."));
+                calc.Exceptions.Add(MrpException.Warning("LateSupply", line.ItemCode, $"Open supply of {PpcEngine.N(line.LateSupply)} for {line.ItemCode} is due after {line.RequiredDate:dd-MM-yyyy}, so it was not counted."));
         }
         foreach (var (code, why) in bomProblems.Where(p => !calc.Exceptions.Any(e => e.ItemCode == p.Key && e.Severity == "Blocking")))
             if (calc.Requirements.Any(r => r.ItemCode == code && r.Net > 0))
@@ -448,6 +457,33 @@ public partial class MrpService
     }
 
     private static string? Join(List<string> list) => list.Count == 0 ? null : string.Join(", ", list).Length > 500 ? string.Join(", ", list)[..497] + "..." : string.Join(", ", list);
+
+    /// <summary>The order policy written out: minimum, multiple and the lots a maximum order quantity splits the proposal into.</summary>
+    public static List<PpcCalcStep> LotSteps(decimal net, ItemPlanning? s)
+    {
+        var steps = new List<PpcCalcStep>();
+        var min = s?.MinOrderQty ?? 0;
+        var atLeast = Math.Max(net, min);
+        if (min > 0) steps.Add(new("Minimum order quantity", $"max(net {PpcEngine.N(net)}, minimum {PpcEngine.N(min)}) = {PpcEngine.N(atLeast)}", atLeast));
+        var proposed = Lot(net, s);
+        if (s?.OrderMultiple is decimal m && m > 0) steps.Add(new("Order multiple", $"ceiling({PpcEngine.N(atLeast)} ÷ {PpcEngine.N(m)}) × {PpcEngine.N(m)} = {PpcEngine.N(proposed)}", proposed));
+        var lots = Lots(proposed, s?.MaxOrderQty);
+        if (lots.Count > 1) steps.Add(new("Split by maximum order quantity", $"{PpcEngine.N(proposed)} in orders of at most {PpcEngine.N(s!.MaxOrderQty!.Value)}: {string.Join(" + ", lots.Select(PpcEngine.N))}", lots.Count));
+        steps.Add(new("Proposed quantity", $"{PpcEngine.N(proposed)}", proposed));
+        return steps;
+    }
+
+    /// <summary>A proposal split into orders of at most <paramref name="max"/>: full lots first, the remainder last.</summary>
+    public static List<decimal> Lots(decimal proposed, decimal? max)
+    {
+        if (proposed <= 0) return new();
+        if (max is not decimal m || m <= 0 || proposed <= m) return new() { proposed };
+        var lots = new List<decimal>();
+        var left = proposed;
+        while (left > m) { lots.Add(m); left -= m; }
+        lots.Add(R(left));
+        return lots;
+    }
 
     /// <summary>The quantity to propose for a net requirement: at least the minimum order quantity, rounded up to the order multiple.</summary>
     public static decimal Lot(decimal net, ItemPlanning? s)
@@ -469,11 +505,11 @@ public partial class MrpService
         var requirementIds = new Dictionary<int, int>();
         foreach (var r in calc.Requirements)
             requirementIds[r.LineNumber] = await db.ExecuteScalarAsync<int>(@"INSERT INTO dbo.PpcMrpRequirements (VersionId, LineNumber, Action, ItemCode, ItemName, Uom, ItemType, Level, Warehouse, RequiredDate, OrderDate, LeadTimeDays, Gross, OnHand, OtherCommitted,
-                    SafetyStock, OpenPurchase, OpenProduction, FromStock, FromSupply, Net, Proposed, BomSource, BomRef, BomVersion, VendorCode, VendorName, Sources, UsedIn, IsLate)
+                    SafetyStock, OpenPurchase, OpenProduction, FromStock, FromSupply, Net, Proposed, BomSource, BomRef, BomVersion, VendorCode, VendorName, Sources, UsedIn, IsLate, LateSupply, CalculationJson)
                 VALUES (@versionId, @LineNumber, @Action, @ItemCode, @ItemName, @Uom, @ItemType, @Level, @Warehouse, @RequiredDate, @OrderDate, @LeadTimeDays, @Gross, @OnHand, @OtherCommitted,
-                    @SafetyStock, @OpenPurchase, @OpenProduction, @FromStock, @FromSupply, @Net, @Proposed, @BomSource, @BomRef, @BomVersion, @VendorCode, @VendorName, @Sources, @UsedIn, @IsLate); SELECT CAST(SCOPE_IDENTITY() AS INT);",
+                    @SafetyStock, @OpenPurchase, @OpenProduction, @FromStock, @FromSupply, @Net, @Proposed, @BomSource, @BomRef, @BomVersion, @VendorCode, @VendorName, @Sources, @UsedIn, @IsLate, @LateSupply, @CalculationJson); SELECT CAST(SCOPE_IDENTITY() AS INT);",
                 new { versionId, r.LineNumber, r.Action, r.ItemCode, r.ItemName, r.Uom, r.ItemType, r.Level, r.Warehouse, r.RequiredDate, r.OrderDate, r.LeadTimeDays, r.Gross, r.OnHand, r.OtherCommitted,
-                    r.SafetyStock, r.OpenPurchase, r.OpenProduction, r.FromStock, r.FromSupply, r.Net, r.Proposed, r.BomSource, r.BomRef, r.BomVersion, r.VendorCode, r.VendorName, r.Sources, r.UsedIn, r.IsLate }, tx);
+                    r.SafetyStock, r.OpenPurchase, r.OpenProduction, r.FromStock, r.FromSupply, r.Net, r.Proposed, r.BomSource, r.BomRef, r.BomVersion, r.VendorCode, r.VendorName, r.Sources, r.UsedIn, r.IsLate, r.LateSupply, r.CalculationJson }, tx);
         foreach (var e in calc.Exceptions)
             await db.ExecuteAsync("INSERT INTO dbo.PpcMrpExceptions (VersionId, Severity, Code, ItemCode, Message) VALUES (@versionId, @Severity, @Code, @ItemCode, @Message)",
                 new { versionId, e.Severity, e.Code, e.ItemCode, Message = e.Message.Length > 500 ? e.Message[..497] + "..." : e.Message }, tx);

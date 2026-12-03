@@ -32,7 +32,12 @@ const STATUS: Record<string, [Tone, string?]> = {
   // sources
   SAP: ['info'], Portal: ['brand'], MRP: ['brand'], Manual: ['neutral'],
   // execution modes
-  JobCard: ['brand', 'Job cards'], Direct: ['neutral', 'Direct']
+  JobCard: ['brand', 'Job cards'], Direct: ['neutral', 'Direct'],
+  // machine recommendations (advisory: never a reservation)
+  NotEvaluated: ['neutral', 'Not evaluated'], RecommendationAvailable: ['success', 'Recommendation available'], ManualSelectionRequired: ['warning', 'Manual selection required'],
+  NoSuitableMachine: ['danger', 'No suitable machine'], CapacityConflict: ['danger', 'Capacity conflict'], RecalculationRequired: ['warning', 'Recalculation required'],
+  Scheduled: ['info'], Stale: ['warning', 'Recalculation required'], Current: ['success', 'Up to date'], Conflict: ['danger'], Maintenance: ['danger', 'Under maintenance'], Unknown: ['neutral'],
+  Valid: ['success'], Invalid: ['danger'], InUse: ['success', 'In use'], NoRecommendation: ['neutral', 'No recommendation']
 };
 
 const TONE_CLASS: Record<Tone, string> = {

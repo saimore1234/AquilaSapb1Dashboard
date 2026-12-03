@@ -104,13 +104,14 @@ public class PpcEngineTests
     }
 
     [Fact]
-    public void Purchase_and_production_supply_are_shown_apart_and_late_supply_is_flagged()
+    public void Purchase_and_production_supply_are_shown_apart_and_late_supply_is_shown_but_not_counted()
     {
         var w = new World().Item("RM").Have("RM", supply: new[] { new PpcSupply(Due.AddDays(10), 4, false), new PpcSupply(Today, 3, true) });
 
         var line = Line(w.Run(Want("RM", 10)), "RM");
 
-        Assert.Equal((4m, 3m, 7m, 3m, true), (line.OpenPurchase, line.OpenProduction, line.FromSupply, line.NetRequirement, line.SupplyIsLate));
+        // only supply due by the requirement date counts: the 4 due ten days later is shown, not used
+        Assert.Equal((4m, 3m, 3m, 7m, true, 4m), (line.OpenPurchase, line.OpenProduction, line.FromSupply, line.NetRequirement, line.SupplyIsLate, line.LateSupply));
         Assert.False(Line(w.Run(Want("RM", 3)), "RM").SupplyIsLate);
     }
 

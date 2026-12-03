@@ -13,7 +13,12 @@ public record TransferLineView(string ItemCode, string? ItemName, string? Uom, d
 public record TransferPlan(int WorkOrderId, string Number, string ItemCode, string? ItemName, decimal Quantity, string Status, string? SourceWarehouse, string? WipWarehouse,
     bool CanTransfer, string? Blocked, List<TransferLineView> Lines, string SapNote);
 
-public record TransferLineInput(string? ItemCode, decimal Quantity, string? FromWarehouse, string? BatchNo, List<string>? SerialNos = null, string? FromBin = null, string? ToBin = null);
+/// <param name="Batches">The batches of a batch-managed component and the quantity of each; they must add up to <c>Quantity</c>. <c>BatchNo</c> alone is one batch for the whole quantity.</param>
+public record TransferLineInput(string? ItemCode, decimal Quantity, string? FromWarehouse, string? BatchNo, List<string>? SerialNos = null, string? FromBin = null, string? ToBin = null,
+    List<BatchAllocation>? Batches = null)
+{
+    public IReadOnlyList<BatchAllocation>? Chosen => Batches is { Count: > 0 } ? Batches : string.IsNullOrWhiteSpace(BatchNo) ? null : new[] { new BatchAllocation(BatchNo, Quantity) };
+}
 /// <summary>A transfer made from a job card: only that card's components, and when <c>MaterialRequestId</c> is set, never more than the request approved.</summary>
 public record JobCardScope(int JobCardId, int? MaterialRequestId);
 /// <param name="SkipShort">Explicitly confirmed by the user: components whose source stock is short are left out (and listed), the rest is transferred.</param>
@@ -220,20 +225,30 @@ public partial class MaterialService
             if (problems.Count > 0) throw new PpcConflictException("Stock is short, nothing was transferred. " + string.Join(" ", problems) + " Transfer the available components only, or wait for stock.");
             if (lines.Count == 0) throw new PpcConflictException("No component has enough stock; nothing was transferred.");
 
+            // batches: exactly the line quantity, from batches of that warehouse that are released, unexpired and available
+            var allocations = new Dictionary<TransferLineInput, List<BatchAllocation>>();
+            foreach (var (m, l, from) in lines)
+            {
+                try { allocations[l] = await AllocateAsync(db, tx, company, m.ItemCode, l.Quantity, l.Chosen, BatchSource.Store(from)); }
+                catch (Exception ex) when (ex is ArgumentException or PpcConflictException) { problems.Add(ex.Message); }
+            }
+            if (problems.Count > 0) throw new ArgumentException("Nothing was transferred. " + string.Join(" ", problems));
+
             var id = await db.ExecuteScalarAsync<int>(@"INSERT INTO dbo.PpcMaterialTransfers (CompanyCode, RequestKey, WorkOrderId, TransferDate, ToWarehouse, ReferenceNo, Remarks, ExcessReason, SkippedJson, Status, CreatedBy, JobCardId, MaterialRequestId, SapStatus)
                 VALUES (@company, @key, @workOrderId, @date, @to, @reference, @remarks, @excessReason, @skipped, 'Posted', @user, @cardId, @requestId, @sapStatus); SELECT CAST(SCOPE_IDENTITY() AS INT);",
                 new { company, key, workOrderId, date, to, reference, remarks, excessReason = excess ? excessReason : null, skipped = skipped.Count == 0 ? null : JsonSerializer.Serialize(skipped, new JsonSerializerOptions(JsonSerializerDefaults.Web)), user,
                       cardId = card?.Id, requestId = card?.Request?.Id, sapStatus = sapOn ? "Pending" : "NotPosted" }, tx);
             var n = 0;
             foreach (var (m, l, from) in lines)
+            foreach (var part in allocations[l])
             {
                 var d = details[l];
-                var batch = d.BatchNo;
+                var batch = part.BatchNo;
                 var movementId = await db.ExecuteScalarAsync<int>(@"INSERT INTO dbo.PpcMaterialMovements (CompanyCode, RequestKey, WorkOrderId, JobCardId, OperationSeq, MovementType, ItemCode, ItemName, Uom, Quantity, FromWarehouse, ToWarehouse, BatchNo, SerialNos, Reason, ReferenceNo, MovementDate, Status, SapStatus, CreatedBy, TransferId, FromBin, ToBin)
                     VALUES (@company, @lineKey, @workOrderId, @cardId, @seq, 'Transfer', @ItemCode, @ItemName, @Uom, @Quantity, @from, @to, @batch, @serials, @reason, @reference, @date, 'Posted', 'NotPosted', @user, @id, @fromBin, @toBin); SELECT CAST(SCOPE_IDENTITY() AS INT);",
-                    new { company, lineKey = $"{key}:{++n}", workOrderId, cardId = card?.Id, seq = card?.Sequence, m.ItemCode, m.ItemName, m.Uom, l.Quantity, from, to, batch, serials = d.Serials.Count == 0 ? null : string.Join(",", d.Serials),
+                    new { company, lineKey = $"{key}:{++n}", workOrderId, cardId = card?.Id, seq = card?.Sequence, m.ItemCode, m.ItemName, m.Uom, part.Quantity, from, to, batch, serials = d.Serials.Count == 0 ? null : string.Join(",", d.Serials),
                           reason = excess ? excessReason : null, reference = reference ?? $"MT-{id:D6}", date, user, id, fromBin = d.FromBin, toBin = d.ToBin }, tx);
-                var posted = await PostAsync(new StockPosting(company, "Transfer", $"{order.Number}/M{movementId}", m.ItemCode, l.Quantity, from, to, batch, false));
+                var posted = await PostAsync(new StockPosting(company, "Transfer", $"{order.Number}/M{movementId}", m.ItemCode, part.Quantity, from, to, batch, false));
                 if (posted.Posted) await db.ExecuteAsync("UPDATE dbo.PpcMaterialMovements SET SapStatus = 'Posted', SapDocRef = @doc WHERE Id = @movementId", new { movementId, doc = posted.DocumentRef }, tx);
             }
             Verify(await ProgressAsync(db, tx, company, order));
@@ -339,14 +354,10 @@ public partial class MaterialService
         var toBin = Text(line.ToBin, "To bin", 228);
         using var sap = _sap.CreateConnection();
         var flags = await sap.QuerySingleOrDefaultAsync<(string? ManBtchNum, string? ManSerNum)>("SELECT ManBtchNum, ManSerNum FROM OITM WHERE ItemCode = @item", new { item });
-        if (flags.ManBtchNum == "Y")
-        {
-            if (batch is null) throw new ArgumentException($"{item} is batch managed in SAP: choose the batch.");
-            var inBatch = await sap.ExecuteScalarAsync<decimal?>(@"SELECT SUM(q.Quantity) FROM OBTQ q JOIN OBTN n ON n.ItemCode = q.ItemCode AND n.SysNumber = q.SysNumber
-                WHERE q.ItemCode = @item AND q.WhsCode = @from AND n.DistNumber = @batch", new { item, from, batch }) ?? 0;
-            if (inBatch < line.Quantity) throw new ArgumentException($"{item}: batch {batch} has only {Q(inBatch)} in {from}.");
-        }
-        else if (batch is not null) throw new ArgumentException($"{item} is not batch managed in SAP; leave the batch empty.");
+        // batches are allocated (and their stock checked) by AllocateAsync (BatchSelection.cs); the plain mistakes are reported here, before any stock check
+        var hasBatch = line.Chosen?.Any(b => !string.IsNullOrWhiteSpace(b.BatchNo)) == true;
+        if (flags.ManBtchNum == "Y" && !hasBatch) throw new ArgumentException($"{item} is batch managed in SAP: choose the batch.");
+        if (flags.ManBtchNum != "Y" && hasBatch) throw new ArgumentException($"{item} is not batch managed in SAP; leave the batch empty.");
         if (flags.ManSerNum == "Y")
         {
             if (line.Quantity != decimal.Truncate(line.Quantity) || serials.Count != (int)line.Quantity)

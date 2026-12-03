@@ -10,10 +10,12 @@ import { day, Field, Note, PageHeader, qty, todayIso, useLoad } from '../shared'
 import { StatusBadge } from '../kit/status';
 import { execution, newKey, type TransferDocument, type TransferLineView } from '../execution/api';
 import { JobCardModeGuard, jobCardMode } from '../execution/JobCardMaterialMode';
+import { BatchCell, type BatchAllocation } from '../kit/BatchSelection';
+import { Breadcrumbs } from '../kit/document';
 
 const TONE: Record<string, string> = { 'Not stocked': 'badge-neutral', Ready: 'badge-success', Transferred: 'badge-neutral', 'Partial stock': 'badge-warning', 'No stock': 'badge-danger' };
 
-interface Row { quantity: string; from: string; batch: string }
+interface Row { quantity: string; from: string; batches: BatchAllocation[] }
 
 /** The transfer documents of a work order (or of the company) with authorised reversal. */
 export function TransferHistory({ workOrderId, onChanged }: { workOrderId?: number; onChanged?: () => void }) {
@@ -96,21 +98,23 @@ export default function PpcMaterialTransferDoc() {
   useEffect(() => {
     if (!plan.data) return;
     setTo((t) => t || plan.data!.wipWarehouse || '');
-    setRows((r) => Object.fromEntries(plan.data!.lines.map((l) => [l.itemCode, r[l.itemCode] ?? { quantity: '', from: l.sourceWarehouse, batch: '' }])));
+    setRows((r) => Object.fromEntries(plan.data!.lines.map((l) => [l.itemCode, r[l.itemCode] ?? { quantity: '', from: l.sourceWarehouse, batches: [] }])));
   }, [plan.data]);
 
   const lines = plan.data?.lines ?? [];
   const stockedLines = lines.filter((l) => l.stocked);
-  const chosen = useMemo(() => stockedLines.map((l) => ({ l, r: rows[l.itemCode] ?? { quantity: '', from: l.sourceWarehouse, batch: '' } })).filter((x) => Number(x.r.quantity) > 0), [stockedLines, rows]);
+  const chosen = useMemo(() => stockedLines.map((l) => ({ l, r: rows[l.itemCode] ?? { quantity: '', from: l.sourceWarehouse, batches: [] } })).filter((x) => Number(x.r.quantity) > 0), [stockedLines, rows]);
   const short = chosen.filter((x) => x.r.from === x.l.sourceWarehouse && Number(x.r.quantity) > x.l.available);
   const excess = chosen.filter((x) => Number(x.r.quantity) > x.l.pending);
   // a transfer moves material from a store into a different (WIP) warehouse
   const wip = plan.data?.wipWarehouse ?? '';
   const same = chosen.filter((x) => !!wip && x.r.from.toUpperCase() === wip.toUpperCase());
   const set = (item: string, patch: Partial<Row>) => { setRows((r) => ({ ...r, [item]: { ...r[item], ...patch } })); setReview(false); };
+  /** Batch proposals follow the quantity and do not close the summary; a warehouse change from the batch list does. */
+  const setBatches = (item: string, batches: BatchAllocation[], from?: string | null) => { setRows((r) => ({ ...r, [item]: { ...r[item], batches, ...(from ? { from } : {}) } })); if (from) setReview(false); };
 
   function transferAll() {
-    setRows((r) => Object.fromEntries(lines.map((l) => [l.itemCode, { ...(r[l.itemCode] ?? { from: l.sourceWarehouse, batch: '' }), quantity: l.stocked && l.pending > 0 ? String(l.pending) : '' }])));
+    setRows((r) => Object.fromEntries(lines.map((l) => [l.itemCode, { ...(r[l.itemCode] ?? { from: l.sourceWarehouse, batches: [] }), quantity: l.stocked && l.pending > 0 ? String(l.pending) : '' }])));
     setReview(true);
   }
 
@@ -134,7 +138,7 @@ export default function PpcMaterialTransferDoc() {
     try {
       const doc = await execution.transfer(id, {
         requestKey: key, toWarehouse: plan.data?.wipWarehouse ?? null, transferDate: date || null, referenceNo: reference || null, remarks: remarks || null, excessReason: excessReason || null, skipShort,
-        lines: chosen.map(({ l, r }) => ({ itemCode: l.itemCode, quantity: Number(r.quantity), fromWarehouse: r.from || null, batchNo: r.batch || null }))
+        lines: chosen.map(({ l, r }) => ({ itemCode: l.itemCode, quantity: Number(r.quantity), fromWarehouse: r.from || null, batchNo: null, batches: r.batches.length ? r.batches : null }))
       });
       toast.show({ variant: 'success', title: `${doc.number}: ${doc.lines.length} component(s) transferred to ${doc.toWarehouse}`, description: doc.skipped.length ? `Skipped for short stock: ${doc.skipped.map((s) => s.itemCode).join(', ')}` : 'Portal only – not posted to SAP.' });
       setKey(newKey());
@@ -153,7 +157,7 @@ export default function PpcMaterialTransferDoc() {
   // job card mode: the work order level transfer is closed (the server refuses it too); the job cards move their own material
   if (order.data && jobCardMode(order.data)) return (
     <div className="space-y-4" data-page="material-transfer">
-      <nav aria-label="Breadcrumb" className="text-sm text-ink-tertiary"><Link className="hover:underline" to="/ppc/work-orders">Work Orders</Link> / <Link className="hover:underline" to={`/ppc/work-orders/${id}`}>{order.data.number}</Link> / Material Transfer</nav>
+      <Breadcrumbs trail={[{ label: 'Work Orders', to: '/ppc/work-orders' }, { label: order.data.number, to: `/ppc/work-orders/${id}` }, { label: 'Material Transfer' }]} />
       <PageHeader title={`Material Transfer for Manufacture · ${order.data.number}`} subtitle="Job Card-based material"><Link className="btn-secondary" to={`/ppc/work-orders/${id}?tab=${encodeURIComponent('Job Cards')}`}>Back to work order</Link></PageHeader>
       <JobCardModeGuard order={order.data} />
     </div>
@@ -165,7 +169,7 @@ export default function PpcMaterialTransferDoc() {
 
   return (
     <div className="space-y-4" data-page="material-transfer">
-      <nav aria-label="Breadcrumb" className="text-sm text-ink-tertiary"><Link className="hover:underline" to="/ppc/work-orders">Work Orders</Link> / <Link className="hover:underline" to={`/ppc/work-orders/${id}`}>{p.number}</Link> / Material Transfer</nav>
+      <Breadcrumbs trail={[{ label: 'Work Orders', to: '/ppc/work-orders' }, { label: p.number, to: `/ppc/work-orders/${id}` }, { label: 'Material Transfer' }]} />
       <PageHeader title={`Material Transfer for Manufacture · ${p.number}`} subtitle={`${p.itemCode} — ${p.itemName ?? ''} · planned ${qty.format(p.quantity)} · ${p.status} · ${readiness}% of the material is in WIP`}>
         <Link className="btn-secondary" to={`/ppc/work-orders/${id}?tab=${encodeURIComponent('Material Transfer')}`}>Back to work order</Link>
       </PageHeader>
@@ -201,7 +205,7 @@ export default function PpcMaterialTransferDoc() {
           <table className="sheet" data-table="transfer-lines">
             <thead><tr><th>Item</th><th>Required</th><th>Transferred</th><th>Pending</th><th>In WIP</th><th>Consumed</th><th>Source</th><th>Available</th><th>Readiness</th><th>Transfer now</th><th>UOM</th><th>Batch</th></tr></thead>
             <tbody>{lines.map((l: TransferLineView) => {
-              const r = rows[l.itemCode] ?? { quantity: '', from: l.sourceWarehouse, batch: '' };
+              const r = rows[l.itemCode] ?? { quantity: '', from: l.sourceWarehouse, batches: [] };
               const over = Number(r.quantity) > l.pending;
               return (
                 <tr key={l.itemCode} className="border-b border-border" data-line={l.itemCode}>
@@ -215,7 +219,9 @@ export default function PpcMaterialTransferDoc() {
                     {over && <div className="text-xs text-warning">over pending (max {qty.format(l.pending + l.excessRoom)})</div>}
                     {Number(r.quantity) > 0 && wip && r.from.toUpperCase() === wip.toUpperCase() && <div className="text-xs text-danger" data-same-warehouse>source is the WIP warehouse</div>}</td>
                   <td className="px-3">{l.uom}</td>
-                  <td className="px-3"><input className="ctl w-24" aria-label={`Batch ${l.itemCode}`} maxLength={50} disabled={!p.canTransfer || !l.stocked} value={r.batch} onChange={(e) => set(l.itemCode, { batch: e.target.value })} /></td>
+                  <td className="px-3"><BatchCell itemCode={l.itemCode} itemName={l.itemName} source={l.stocked && r.from ? { kind: 'store', warehouse: r.from } : null} quantity={Number(r.quantity) || 0} value={r.batches}
+                    disabled={!p.canTransfer} warehouses={(warehouses.data ?? []).map((w) => w.code)}
+                    onChange={(batches, from) => setBatches(l.itemCode, batches, from && from !== r.from ? from : null)} onQuantity={(q) => set(l.itemCode, { quantity: String(q) })} /></td>
                 </tr>
               );
             })}
@@ -229,7 +235,7 @@ export default function PpcMaterialTransferDoc() {
           <h2 className="font-semibold text-ink-primary">Transfer summary</h2>
           {toWarehouse !== (p.wipWarehouse ?? '') && <div role="alert" className="rounded-lg px-3 py-2 text-sm bg-danger-bg text-danger" data-section="wip-not-saved">
             The destination {toWarehouse || '(none)'} is not the work order's WIP warehouse ({p.wipWarehouse ?? 'not set'}). Material always goes to the work order's WIP warehouse: press {p.wipWarehouse ? 'Change WIP' : 'Set as WIP'} first, or choose {p.wipWarehouse ?? 'a warehouse'} again.</div>}
-          <ul className="text-sm list-disc pl-5">{chosen.map(({ l, r }) => <li key={l.itemCode} data-review={l.itemCode}>{qty.format(Number(r.quantity))} {l.uom} {l.itemCode} from {r.from} to {p.wipWarehouse}{short.some((x) => x.l.itemCode === l.itemCode) ? <b className="text-danger"> — short: only {qty.format(l.available)} available, will be skipped</b> : ''}</li>)}</ul>
+          <ul className="text-sm list-disc pl-5">{chosen.map(({ l, r }) => <li key={l.itemCode} data-review={l.itemCode}>{qty.format(Number(r.quantity))} {l.uom} {l.itemCode} from {r.from} to {p.wipWarehouse}{r.batches.length > 0 && <span className="text-ink-secondary" data-review-batches> · batches {r.batches.map((b) => `${b.batchNo} (${qty.format(b.quantity)})`).join(', ')}</span>}{short.some((x) => x.l.itemCode === l.itemCode) ? <b className="text-danger"> — short: only {qty.format(l.available)} available, will be skipped</b> : ''}</li>)}</ul>
           {same.length > 0 && <div role="alert" className="rounded-lg px-3 py-2 text-sm bg-danger-bg text-danger" data-section="same-warehouse">
             {same.map((x) => x.l.itemCode).join(', ')}: the source warehouse is the WIP warehouse ({wip}). Choose a different WIP warehouse (and press Change WIP) or a different source.</div>}
           {excess.length > 0 && <Field label="Reason for transferring more than pending (needs approval)"><input className="ctl w-full" aria-label="Excess reason" maxLength={400} value={excessReason} onChange={(e) => setExcess(e.target.value)} /></Field>}

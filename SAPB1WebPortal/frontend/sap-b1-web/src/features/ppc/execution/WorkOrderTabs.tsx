@@ -6,6 +6,7 @@ import { errorText } from '../api';
 import { day, qty, useLoad } from '../shared';
 import { execution, type WorkOrder } from './api';
 import ItemPicker from '../bom/ItemPicker';
+import { CalculationSteps } from '../kit/CalculationSteps';
 
 const READY: Record<string, string> = { 'Not stocked': 'badge-neutral', Transferred: 'badge-success', Available: 'badge-success', 'On order': 'badge-warning', Short: 'badge-danger' };
 
@@ -107,8 +108,18 @@ export function CostingPlannedActual({ order }: { order: WorkOrder }) {
         {([['Planned total', c.plannedTotal], ['Actual total', c.actualTotal], ['Variance', c.variance], ['Per unit (planned)', c.plannedPerUnit], ['Per unit (actual)', c.actualPerUnit]] as const)
           .map(([k, v]) => <div key={k} className="panel p-3" data-cost={k}><div className="text-xs text-ink-tertiary">{k}</div><div className={`text-lg font-semibold tabular-nums ${k === 'Variance' && (v ?? 0) > 0 ? 'text-danger' : ''}`}>{n(v)}</div></div>)}
       </div>
-      <table className="sheet" data-table="cost-summary"><thead><tr><th>Cost</th><th>Planned</th><th>Actual</th></tr></thead>
-        <tbody>{rows.map(([k, p, a]) => <tr key={k} className="border-b border-border"><td className="px-3 py-1.5">{k}</td><td className="px-3 tabular-nums">{n(p)}</td><td className="px-3 tabular-nums">{n(a)}</td></tr>)}</tbody></table>
+      {c.categories ? (
+        <table className="sheet" data-table="cost-summary"><thead><tr><th>Cost</th><th>Planned</th><th>Actual</th><th>Variance</th><th>Not configured</th></tr></thead>
+          <tbody>{c.categories.map((k) => <tr key={k.name} className="border-b border-border" data-cost-category={k.name}><td className="px-3 py-1.5">{k.name}</td><td className="px-3 tabular-nums">{n(k.planned)}</td>
+            <td className="px-3 tabular-nums">{n(k.actual)}</td><td className={`px-3 tabular-nums ${(k.variance ?? 0) > 0 ? 'text-danger' : ''}`}>{n(k.variance)}</td><td className="px-3 text-xs text-ink-tertiary">{k.missing.join(', ')}</td></tr>)}
+            <tr className="font-semibold" data-cost-category="Total"><td className="px-3 py-1.5">Total (every category)</td><td className="px-3 tabular-nums">{n(c.plannedTotalComplete)}</td><td className="px-3 tabular-nums">{n(c.actualTotalComplete)}</td>
+              <td className="px-3 tabular-nums">{c.plannedTotalComplete != null && c.actualTotalComplete != null ? qty.format(c.actualTotalComplete - c.plannedTotalComplete) : n(null)}</td><td className="px-3 text-xs">unit cost per accepted unit: {n(c.actualUnitCostComplete)}</td></tr>
+          </tbody></table>
+      ) : (
+        <table className="sheet" data-table="cost-summary"><thead><tr><th>Cost</th><th>Planned</th><th>Actual</th></tr></thead>
+          <tbody>{rows.map(([k, p, a]) => <tr key={k} className="border-b border-border"><td className="px-3 py-1.5">{k}</td><td className="px-3 tabular-nums">{n(p)}</td><td className="px-3 tabular-nums">{n(a)}</td></tr>)}</tbody></table>
+      )}
+      {c.calculation && <details className="panel p-3"><summary className="cursor-pointer text-sm font-medium">Calculation details</summary><div className="mt-2"><CalculationSteps name="costing" steps={c.calculation} /></div></details>}
       <div className="grid gap-3 lg:grid-cols-2">
         <table className="sheet"><thead><tr><th>Material</th><th>Planned qty</th><th>Used</th><th>Rate</th><th>Planned</th><th>Actual</th></tr></thead>
           <tbody>{c.materials.map((m) => <tr key={m.key} className="border-b border-border"><td className="px-3 py-1.5">{m.key}</td><td className="px-3 tabular-nums">{qty.format(m.plannedQty)}</td><td className="px-3 tabular-nums">{qty.format(m.actualQty)}</td><td className="px-3 tabular-nums">{qty.format(m.rate)}</td><td className="px-3 tabular-nums">{qty.format(m.planned)}</td><td className="px-3 tabular-nums">{n(m.actual)}</td></tr>)}</tbody></table>

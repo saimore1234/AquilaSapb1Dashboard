@@ -14,6 +14,15 @@ public class PpcLineInput
     public DateTime? RequiredDate { get; set; }
     public DateTime? PlannedStart { get; set; }
     public DateTime? PlannedEnd { get; set; }
+    /// <summary>"Assembly" (default: a finished good) or "SubAssembly" (made for an assembly item; never from a sales order line).</summary>
+    public string? LineType { get; set; }
+    public int BomLevel { get; set; }
+    public string? ParentItemCode { get; set; }
+    /// <summary>Sub-assembly only: "In House" (a work order on approval) or "Subcontract" (a purchase request on approval).</summary>
+    public string? ManufacturingType { get; set; }
+    public string? BomSource { get; set; }
+    public string? BomRef { get; set; }
+    public int? BomVersion { get; set; }
 }
 
 public class PpcPlanInput
@@ -27,6 +36,11 @@ public class PpcPlanInput
     public string? Remarks { get; set; }
     public int Version { get; set; }
     public List<PpcLineInput> Lines { get; set; } = new();
+    /// <summary>"Sales Order", or null for a plan of manual lines.</summary>
+    public string? GetItemsFrom { get; set; }
+    /// <summary>Set by the production plan screen; null keeps the plan a simple plan (no sub-assemblies or raw materials).</summary>
+    public PpcPlanOptions? Options { get; set; }
+    public List<PpcPlanMaterialInput>? Materials { get; set; }
 }
 
 public class PpcSaveRunRequest
@@ -183,6 +197,10 @@ public class PpcService
         return result;
     }
 
+    /// <summary>Quantity of each line of these sales orders already on non-cancelled plans (except one plan being edited).</summary>
+    public Task<Dictionary<(int, int), decimal>> PlannedBySalesLineAsync(IReadOnlyCollection<int> docEntries, int? exceptPlan, CancellationToken ct) =>
+        _plans.PlannedBySalesLineAsync(Company, docEntries, exceptPlan, ct);
+
     // ------------------------------------------------------------------ SAP master data and open supply, read only
     public Task<PagedResult<PpcItemRow>> ItemsAsync(PpcItemQuery query, CancellationToken ct) => _sap.ItemsAsync(query, ct);
     public Task<List<PpcCode>> ItemGroupsAsync(CancellationToken ct) => _sap.ItemGroupsAsync(ct);
@@ -234,18 +252,49 @@ public class PpcService
             if (l.Quantity <= 0 || l.Quantity > 1_000_000_000m) throw new ArgumentException("Every line needs a quantity above zero.");
             if (l.SoDocEntry.HasValue != l.SoLineNum.HasValue) throw new ArgumentException("A sales order line needs both the order and the line number.");
             if (l.SoDocEntry is int e && !keys.Add((e, l.SoLineNum!.Value))) throw new ArgumentException("The same sales order line is on the plan twice.");
+            var type = string.IsNullOrWhiteSpace(l.LineType) ? PpcPlanLineType.Assembly : l.LineType.Trim();
+            if (type is not (PpcPlanLineType.Assembly or PpcPlanLineType.SubAssembly)) throw new ArgumentException("A line is an Assembly or a SubAssembly item.");
+            if (type == PpcPlanLineType.SubAssembly && l.SoDocEntry is not null) throw new ArgumentException("A sub-assembly line is never a sales order line.");
+            if (type == PpcPlanLineType.SubAssembly && l.ManufacturingType is not (PpcPlanLineType.InHouse or PpcPlanLineType.Subcontract))
+                throw new ArgumentException("A sub-assembly line is made In House or by Subcontract.");
+            if (l.BomLevel is < 0 or > 50) throw new ArgumentException("The BOM level is out of range.");
         }
+        var options = input.Options is null ? null : PpcPlanOptions.Validate(input.Options);
+        if (input.GetItemsFrom is not (null or "" or "Sales Order")) throw new ArgumentException("Items are taken from sales orders or added by hand.");
+        if (input.Materials is { Count: > MaxLines }) throw new ArgumentException($"A plan can hold at most {MaxLines} raw material rows.");
+        if (input.Materials is { Count: > 0 } && options is null) throw new ArgumentException("Raw materials belong to a production plan with its options.");
 
         var sales = (await _sap.SalesLinesByKeyAsync(keys, ct)).ToDictionary(s => (s.DocEntry, s.LineNum));
         var manualCodes = input.Lines.Where(l => l.SoDocEntry is null).Select(l => Trimmed(l.ItemCode, 50, "Item code") ?? throw new ArgumentException("A manual line needs an item code.")).ToList();
-        var codes = manualCodes.Concat(sales.Values.Select(s => s.ItemCode)).Distinct(StringComparer.Ordinal).ToList();
+        var materialCodes = (input.Materials ?? new()).Select(m => Trimmed(m.ItemCode, 50, "Item code") ?? throw new ArgumentException("A raw material row needs an item code.")).ToList();
+        var codes = manualCodes.Concat(sales.Values.Select(s => s.ItemCode)).Concat(materialCodes).Distinct(StringComparer.Ordinal).ToList();
         var context = codes.Count == 0 ? null : await _sap.ContextAsync(codes, Today, ct);
 
-        var plan = new PpcPlan { Name = name, PlanDate = planDate, PeriodFrom = from, PeriodTo = to, Warehouse = warehouse, Priority = priority, Remarks = Trimmed(input.Remarks, 1000, "Remarks") };
+        var plan = new PpcPlan { Name = name, PlanDate = planDate, PeriodFrom = from, PeriodTo = to, Warehouse = warehouse, Priority = priority, Remarks = Trimmed(input.Remarks, 1000, "Remarks"),
+            Options = options, GetItemsFrom = string.IsNullOrWhiteSpace(input.GetItemsFrom) ? null : input.GetItemsFrom };
         var warehouses = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        async Task<string> Warehouse(string? code, string what)
+        {
+            var whs = Trimmed(code, 8, "Warehouse") ?? throw new ArgumentException($"{what}: choose a warehouse.");
+            if (!warehouses.TryGetValue(whs, out var ok)) warehouses[whs] = ok = await _sap.WarehouseExistsAsync(whs, ct);
+            if (!ok) throw new ArgumentException($"Warehouse {whs} does not exist in SAP.");
+            return whs;
+        }
+        if (options is not null)
+            foreach (var w in new[] { options.SubAssemblyWarehouse, options.RawMaterialsWarehouse }.Where(w => !string.IsNullOrWhiteSpace(w))) await Warehouse(w, "Options");
         foreach (var l in input.Lines)
         {
-            var line = new PpcPlanLine { Quantity = Math.Round(l.Quantity, 6) };
+            var line = new PpcPlanLine
+            {
+                Quantity = Math.Round(l.Quantity, 6),
+                LineType = string.IsNullOrWhiteSpace(l.LineType) ? PpcPlanLineType.Assembly : l.LineType.Trim(),
+                BomLevel = l.BomLevel,
+                ParentItemCode = Trimmed(l.ParentItemCode, 50, "Parent item"),
+                BomSource = l.BomSource is null or "" ? null : l.BomSource is "Portal" or "SAP" ? l.BomSource : throw new ArgumentException("The BOM source is Portal or SAP."),
+                BomRef = Trimmed(l.BomRef, 60, "BOM"),
+                BomVersion = l.BomVersion
+            };
+            line.ManufacturingType = line.LineType == PpcPlanLineType.SubAssembly ? l.ManufacturingType : null;
             DateTime required;
             if (l.SoDocEntry is int entry)
             {
@@ -267,12 +316,30 @@ public class PpcService
                 required = (l.RequiredDate ?? to).Date;
             }
             line.RequiredDate = required;
+            line.Uom = context is not null && context.Items.TryGetValue(line.ItemCode, out var unit) ? unit.Uom : null;
             line.LeadTimeDays = context is not null && context.Items.TryGetValue(line.ItemCode, out var made) ? Math.Clamp(made.LeadTimeDays, 0, 3650) : 0;
             line.PlannedEnd = (l.PlannedEnd ?? required).Date;
             line.PlannedStart = (l.PlannedStart ?? line.PlannedEnd.AddDays(-Math.Min(line.LeadTimeDays, PpcEngine.MaxBarDays))).Date;
+            // production plan screen: an overdue line (required date already past) runs from its start and is late, instead of ending before it starts
+            if (options is not null && line.PlannedEnd < line.PlannedStart) line.PlannedEnd = line.PlannedStart;
             if (!Sensible(line.RequiredDate) || !Sensible(line.PlannedStart) || !Sensible(line.PlannedEnd)) throw new ArgumentException("A date is out of range.");
             PpcEngine.ScheduleWarnings(line.PlannedStart, line.PlannedEnd, line.RequiredDate, line.LeadTimeDays, Today); // refuses impossible dates
             plan.Lines.Add(line);
+        }
+        foreach (var m in input.Materials ?? new())
+        {
+            var code = m.ItemCode!.Trim();
+            if (context is null || !context.Items.TryGetValue(code, out var item)) throw new ArgumentException($"Item {code} was not found in SAP.");
+            if (m.MaterialType is not (PpcPlanMaterial.Purchase or PpcPlanMaterial.Transfer)) throw new ArgumentException($"{code}: the type is Purchase or Transfer.");
+            if (m.PlanQty < 0 || m.PlanQty > 1_000_000_000m || m.BomQty < 0 || m.BomQty > 1_000_000_000m) throw new ArgumentException($"{code}: quantities must be zero or more.");
+            var required = (m.RequiredBy ?? to).Date;
+            if (!Sensible(required)) throw new ArgumentException("A date is out of range.");
+            plan.Materials.Add(new PpcPlanMaterial
+            {
+                ItemCode = item.Code, ItemName = item.Name, Uom = item.Uom, Warehouse = await Warehouse(m.Warehouse, code), MaterialType = m.MaterialType,
+                BomQty = Math.Round(m.BomQty, 6), AvailableQty = m.AvailableQty, SafetyStock = Math.Max(0, m.SafetyStock), MinOrderQty = m.MinOrderQty, PlanQty = Math.Round(m.PlanQty, 6),
+                RequiredBy = required, SupplierCode = Trimmed(m.SupplierCode, 15, "Supplier"), SupplierName = Trimmed(m.SupplierName, 100, "Supplier name"), Calculation = m.Calculation is { Length: > 500 } calc ? calc[..500] : m.Calculation
+            });
         }
         return (plan, sales.ToDictionary(s => s.Key, s => s.Value.OpenQuantity));
     }

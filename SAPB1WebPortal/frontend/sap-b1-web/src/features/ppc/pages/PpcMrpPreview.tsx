@@ -11,8 +11,12 @@ import { MrpStatusPill } from './PpcMrpWorkspace';
 import { DecisionTable } from '../mrp/DecisionTable';
 import { DocLink } from '../kit/links';
 import { StatusBadge } from '../kit/status';
+import { CalculationSteps } from '../kit/CalculationSteps';
+import { recommendations } from '../mrp/recommendations';
+import { Breadcrumbs } from '../kit/document';
+import { Cpu } from 'lucide-react';
 
-const TABS = ['Overview', 'Make / Buy Decisions', 'Sales Order Demand', 'Production Requirements', 'Purchase Requirements', 'Material Requirements', 'BOM Explosion', 'Stock Availability', 'Exceptions', 'Versions', 'Audit History'] as const;
+const TABS = ['Overview', 'Make / Buy Decisions', 'Sales Order Demand', 'Production Requirements', 'Purchase Requirements', 'Material Requirements', 'BOM Explosion', 'Stock Availability', 'Calculation Details', 'Exceptions', 'Versions', 'Audit History'] as const;
 type Tab = (typeof TABS)[number];
 
 function Tree({ node }: { node: BomNode }) {
@@ -25,6 +29,7 @@ function Tree({ node }: { node: BomNode }) {
         <span className="badge-neutral">{node.supplyType}</span>
         <span className="tabular-nums">{qty.format(node.required)} {node.uom}</span>
         {node.level > 0 && <span className="text-xs text-ink-tertiary">({qty.format(node.quantityPerParent)} per parent)</span>}
+        {node.formula && <span className="font-mono text-[11px] text-ink-tertiary" data-tree-formula>{node.formula}</span>}
         {node.circular && <span className="badge-danger">circular</span>}
       </div>
       {open && node.children.length > 0 && <ul>{node.children.map((c, i) => <Tree key={`${c.itemCode}-${i}`} node={c} />)}</ul>}
@@ -49,6 +54,8 @@ export default function PpcMrpPreview() {
   const history = useLoad(() => (tab === 'Audit History' ? mrp.history(id) : Promise.resolve(null)), `mrp-history:${id}:${tab}:${p?.doc.version}`);
   const compare = useLoad(() => (tab === 'Versions' && compareFrom && p ? mrp.compare(id, compareFrom, p.version.versionNo) : Promise.resolve(null)), `mrp-compare:${id}:${compareFrom}:${p?.version.versionNo}`);
   const warehouses = useLoad(() => ppc.warehouses(), 'mrp-warehouses');
+  // the machine recommendation state of the version shown (advisory; the preview page has the details)
+  const recs = useLoad(() => recommendations.forMrp(id, versionNo), `mrp-recs:${id}:${versionNo}:${p?.doc.version}`);
 
   async function act(label: string, work: () => Promise<MrpPreview>) {
     setBusy(true);
@@ -91,13 +98,16 @@ export default function PpcMrpPreview() {
 
   return (
     <div className="space-y-4" data-page="mrp-preview">
-      <nav aria-label="Breadcrumb" className="text-sm text-ink-tertiary"><Link className="hover:underline" to="/ppc/mrp-workspace">MRP</Link> / <Link className="hover:underline" to="/ppc/mrp-runs">MRP Runs</Link> / {doc.number}</nav>
+      <Breadcrumbs trail={[{ label: 'MRP', to: '/ppc/mrp-workspace' }, { label: 'MRP Runs', to: '/ppc/mrp-runs' }, { label: doc.number }]} />
       <PageHeader title={`${doc.number} · SO ${doc.salesOrderNum}`} subtitle={<span className="inline-flex flex-wrap items-center gap-2"><MrpStatusPill status={doc.status} /><span>{doc.customerName} ({doc.customerCode})</span><span>· ordered {day(doc.orderDate)} · delivery {day(doc.deliveryDate)}</span></span>}>
         <label className="text-sm flex items-center gap-2">Version
           <select className="ctl" aria-label="MRP version" value={version.versionNo} onChange={(e) => { setData(null); setVersionNo(Number(e.target.value)); }}>
             {p.versions.map((v) => <option key={v.versionNo} value={v.versionNo}>v{v.versionNo} — {mrpWord(v.status)}{v.versionNo === doc.currentVersionNo ? ' (current)' : ''}</option>)}
           </select>
         </label>
+        {recs.data && <StatusBadge status={recs.data.state === 'Stale' ? 'RecalculationRequired' : recs.data.state === 'Current' ? (recs.data.counts.capacityConflicts + recs.data.counts.noSuitableMachine > 0 ? 'CapacityConflict' : 'RecommendationAvailable') : 'NotEvaluated'}
+          title={recs.data.state === 'Current' ? `${recs.data.counts.recommended} operation(s) with a recommended machine` : recs.data.staleReasons[0] ?? 'Machine recommendations not calculated yet'} />}
+        <Link className="btn-secondary inline-flex items-center gap-1.5" to={`/ppc/mrp-runs/${id}/machine-recommendations`} data-action="preview-machines"><Cpu className="h-4 w-4" />Preview Machine Recommendations</Link>
       </PageHeader>
 
       {/* ---- the MRP decision: separate from anything that executes production ---- */}
@@ -230,6 +240,23 @@ export default function PpcMrpPreview() {
         <div className="card" data-section="tree">
           <p className="text-xs text-ink-tertiary mb-2">Each sales order item, and why every component is needed. Quantities are before stock is considered.</p>
           <ul>{p.tree.map((n, i) => <Tree key={`${n.itemCode}-${i}`} node={n} />)}</ul>
+        </div>
+      )}
+
+      {tab === 'Calculation Details' && (
+        <div className="space-y-2" data-section="calculation">
+          <p className="text-xs text-ink-tertiary">How each requirement was calculated in this version, with the figures the calculation used:
+            free stock = on hand − other commitments − safety stock; open supply counts only when it is due by the required date; net = max(0, gross − from stock − from supply);
+            components = parent × quantity × (1 + scrap) ÷ (BOM quantity × (1 − process loss)); then minimum order, multiple and maximum order quantity.</p>
+          {p.requirements.map((r) => (
+            <details key={r.id} className="card !p-3" data-calc-requirement={`${r.itemCode}-${r.lineNumber}`}>
+              <summary className="cursor-pointer text-sm">
+                <b>{r.itemCode}</b> <span className="text-ink-tertiary">{r.itemName}</span> · {r.warehouse} · needed {day(r.requiredDate)} · gross {qty.format(r.gross)} → net <b>{qty.format(r.net)}</b>
+                {r.proposed > 0 ? <> · proposed <b>{qty.format(r.proposed)}</b></> : null}{r.lateSupply ? <span className="text-amber-700"> · {qty.format(r.lateSupply)} due later not counted</span> : null}
+              </summary>
+              <div className="mt-2"><CalculationSteps name="requirement" steps={r.calculation} empty="This version was calculated before calculation details were recorded. Recalculate to see them." /></div>
+            </details>
+          ))}
         </div>
       )}
 

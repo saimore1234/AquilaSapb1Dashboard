@@ -8,6 +8,7 @@ import { CardGridSkeleton } from '../../../components/ui/Skeleton';
 import { EmptyState, ErrorState } from '../../../components/StateViews';
 import { useChartTheme } from '../../../components/sales/salesShared';
 import { ppc, type Query } from '../api';
+import { RecommendationSummary } from '../mrp/RecommendationSummary';
 import { day, Field, Note, PageHeader, qty, useDebounced, useLoad } from '../shared';
 
 const EMPTY = { dateFrom: '', dateTo: '', status: '', warehouse: '', item: '', customer: '', salesOrder: '', priority: '' };
@@ -77,6 +78,8 @@ export default function PpcDashboard() {
               ))}
             </div>
           )}
+
+          <RecommendationSummary />
 
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
             <ChartCard title="Planned vs completed" subtitle="Number of orders by due month">

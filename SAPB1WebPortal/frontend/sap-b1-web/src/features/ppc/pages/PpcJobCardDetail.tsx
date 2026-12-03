@@ -7,7 +7,7 @@ import { usePermissions } from '../../../permissions/usePermissions';
 import { errorText } from '../api';
 import { day, Field, Note, PageHeader, qty, useLoad } from '../shared';
 import { execution } from '../execution/api';
-import { CostSummary, type CostRow } from '../kit/document';
+import { Breadcrumbs, CostSummary, type CostRow } from '../kit/document';
 import { SalesOrderLink, BomLink } from '../kit/links';
 import { ACTIONS, EditCard, ExecStatus, ReportDialog } from '../execution/parts';
 import { jobCards, type MaterialRequest } from '../execution/jobCardApi';
@@ -91,9 +91,7 @@ export default function PpcJobCardDetail() {
 
   return (
     <div className="space-y-4" data-page="job-card">
-      <nav aria-label="Breadcrumb" className="text-sm text-ink-tertiary">
-        <Link className="hover:underline" to="/ppc/job-cards">Job Cards</Link> / <Link className="hover:underline" to={`/ppc/work-orders/${c.workOrderId}`}>{c.workOrderNumber}</Link> / {c.number}
-      </nav>
+      <Breadcrumbs trail={[{ label: 'Job Cards', to: '/ppc/job-cards' }, { label: c.workOrderNumber, to: `/ppc/work-orders/${c.workOrderId}` }, { label: c.number }]} />
       <PageHeader title={c.number} subtitle={<span className="inline-flex flex-wrap items-center gap-2"><ExecStatus status={c.status} /><span>Step {c.sequence} {c.operationName}</span><span>· {c.itemCode}</span><span>· {c.workstationName}</span></span>}>
         <span className="rounded-lg border border-border px-3 py-1.5 font-mono text-lg tabular-nums" data-timer title="Time worked">{clock(worked)}</span>
         {canEdit && (c.status === 'Draft' || c.status === 'Released') && <button className="btn-secondary !px-4 !py-2.5" onClick={() => setDialog('edit')}>{needsOperator ? 'Assign operator' : 'Edit'}</button>}

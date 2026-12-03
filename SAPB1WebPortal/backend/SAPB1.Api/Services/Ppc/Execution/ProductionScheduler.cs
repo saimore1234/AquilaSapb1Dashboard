@@ -27,7 +27,8 @@ public record SchedulePreview(int OperationRowId, int WorkOrderId, string WorkOr
     MaterialSummary? Material, bool CanSave, string Note);
 
 public record MachineAvailability(int WorkstationId, string Code, string Name, string? Department, string State, decimal CapacityHours, decimal ScheduledHours, decimal AvailableHours,
-    decimal MaintenanceHours, decimal Utilization, DateTime? EarliestSlot, DateTime? EstimatedCompletion, int RunningOperations, string? Note);
+    decimal MaintenanceHours, decimal Utilization, DateTime? EarliestSlot, DateTime? EstimatedCompletion, int RunningOperations, string? Note,
+    decimal EfficiencyPercent = 100, decimal EffectiveCapacityHours = 0, List<PpcCalcStep>? Calculation = null);
 
 public record BoardOperation(int OperationRowId, int WorkOrderId, string WorkOrderNumber, int WorkOrderVersion, string WorkOrderStatus, string ItemCode, string? ItemName, string? Priority,
     DateTime? DueDate, int OperationId, string OperationName, int Sequence, int WorkstationId, string Workstation, int? DepartmentId, string? Department, DateTime? Start, DateTime? End,
@@ -54,7 +55,7 @@ public record ScheduleHistoryRow(int Id, int? RevisionNo, string Action, string 
 
 public record OperationDetail(BoardOperation Operation, string? BomCode, decimal RequiredQty, decimal CompletedQty, decimal RejectedQty, decimal PendingQty, DateTime? ActualStart, DateTime? ActualEnd,
     decimal? ActualMinutes, string? Operator, MaterialSummary Material, MachineAvailability? Availability, BoardOperation? Previous, BoardOperation? Next,
-    List<ScheduleHistoryRow> History, List<PpcCode> JobCards, string ExecutionMode, string? TransferAgainst);
+    List<ScheduleHistoryRow> History, List<PpcCode> JobCards, string ExecutionMode, string? TransferAgainst, List<PpcCalcStep>? Calculation = null);
 
 public record MaintenanceWindow(int Id, int WorkstationId, string Workstation, string Kind, DateTime StartAt, DateTime EndAt, string Reason, string Status, int Version, string CreatedBy, DateTime CreatedAt);
 
@@ -269,10 +270,15 @@ public partial class ProductionScheduler
         else if (available < h) state = "Occupied";
         else if (used > 0 || running > 0) state = "Partially Available";
         else state = "Available";
-        return new(s.Id, s.Code, s.Name, s.Department, state, capacityHours, usedHours, Math.Max(0, available), Math.Round(down * h, 2), utilization, earliest?.Start, completion, running, note);
+        var efficiency = s.EfficiencyPercent is decimal e && e > 0 ? e : 100m;
+        var steps = CapacityMath.Period(capacityHours, Math.Round(down * h, 2), usedHours, efficiency);
+        if (minutes is decimal job && completion is DateTime done)
+            steps.Add(new("Estimated completion", $"{PpcEngine.N(job)} min placed from the earliest free slot on the shift calendar = {done:dd-MM-yyyy HH:mm}", job));
+        return new(s.Id, s.Code, s.Name, s.Department, state, capacityHours, usedHours, Math.Max(0, available), Math.Round(down * h, 2), utilization, earliest?.Start, completion, running, note,
+            efficiency, Math.Round(capacityHours * efficiency / 100m, 2), steps);
     }
 
-    private static async Task<Dictionary<int, int>> RunningAsync(IDbConnection db, IDbTransaction? tx, string company) =>
+    internal static async Task<Dictionary<int, int>> RunningAsync(IDbConnection db, IDbTransaction? tx, string company) =>
         (await db.QueryAsync<(int WorkstationId, int N)>("SELECT WorkstationId, COUNT(*) FROM dbo.PpcJobCards WHERE CompanyCode = @company AND Status = 'InProgress' GROUP BY WorkstationId", new { company }, tx))
             .ToDictionary(x => x.WorkstationId, x => x.N);
 
@@ -809,7 +815,7 @@ public partial class ProductionScheduler
 
     public Task<OperationDetail> DetailAsync(string company, int operationRowId) => Task.Run(async () =>
     {
-        var (order, op, board, prev, next, availability, actual, history) = await _db.Run(async db =>
+        var (order, op, board, prev, next, availability, actual, history, detailStation) = await _db.Run(async db =>
         {
             var woId = await db.ExecuteScalarAsync<int?>(@"SELECT o.WorkOrderId FROM dbo.PpcWorkOrderOperations o JOIN dbo.PpcWorkOrders w ON w.Id = o.WorkOrderId WHERE o.Id = @operationRowId AND w.CompanyCode = @company",
                 new { operationRowId, company }) ?? throw new KeyNotFoundException("That operation was not found.");
@@ -833,15 +839,41 @@ public partial class ProductionScheduler
             var actual = await db.QuerySingleAsync<(DateTime? First, DateTime? Last)>(@"SELECT MIN(t.StartedAt), MAX(t.EndedAt) FROM dbo.PpcJobCardTimeLogs t JOIN dbo.PpcJobCards c ON c.Id = t.JobCardId
                 WHERE c.OperationRowId = @operationRowId", new { operationRowId });
             var history = await HistoryCoreAsync(db, company, null, operationRowId);
-            return (order, op, board, prev, next, availability, actual, history);
+            return (order, op, board, prev, next, availability, actual, history, station: r.Station(op.WorkstationId));
         });
         var material = await MaterialAsync(company, order, op);
         var cards = order.JobCards.Where(c => c.OperationRowId == op.Id).ToList();
         var minutes = cards.Sum(c => c.ActualMinutes);
+        var calculation = OperationSteps(order, op, board, detailStation, availability);
         return new OperationDetail(board, order.BomCode, order.Quantity, op.GoodQty, op.RejectedQty, op.PendingQty, actual.First, actual.Last, cards.Count == 0 ? null : minutes,
             cards.Select(c => c.OperatorName).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n)), material, availability, prev, next, history,
-            cards.Select(c => new PpcCode { Code = c.Id.ToString(), Name = $"{c.Number} · {c.Status}" }).ToList(), order.ExecutionMode, order.TransferAgainst);
+            cards.Select(c => new PpcCode { Code = c.Id.ToString(), Name = $"{c.Number} · {c.Status}" }).ToList(), order.ExecutionMode, order.TransferAgainst, calculation);
     });
+
+    /// <summary>How the operation's quantity, duration, schedule and machine load were calculated, with the figures in use.</summary>
+    internal static List<PpcCalcStep> OperationSteps(WorkOrder order, WorkOrderOperation op, BoardOperation board, StationInfo? station, MachineAvailability? availability)
+    {
+        string N(decimal v) => PpcEngine.N(v);
+        var steps = new List<PpcCalcStep>
+        {
+            new("Production quantity", $"work order quantity {N(order.Quantity)}; handed to this step {N(op.AvailableQty)}", order.Quantity)
+        };
+        var (basis, formula) = SAPB1.Api.Services.Ppc.Bom.BomService.OperationTimeFormula(op.SetupMinutes, op.RunMinutes, op.BatchSize, order.Quantity, op.FixedTime);
+        steps.Add(new($"Operation duration ({basis.ToLowerInvariant()})", formula, op.PlannedMinutes));
+        var setup = op.SetupMinutes <= 0 ? station?.SetupMinutes ?? 0 : 0;
+        if (setup > 0) steps.Add(new("Machine setup added", $"the operation has no setup, so the machine's {N(setup)} min is added = {N(op.PlannedMinutes + setup)} min", op.PlannedMinutes + setup));
+        var efficiency = station?.EfficiencyPercent is decimal e && e > 0 ? e : 100m;
+        var standard = Standard(op, station);
+        steps.Add(new("Time on this machine", $"{N(op.PlannedMinutes + setup)} min ÷ efficiency {N(efficiency)}% = {N(standard)} min", standard));
+        if (board.Minutes != standard) steps.Add(new("Scheduled duration", $"set by the planner = {N(board.Minutes)} min", board.Minutes));
+        if (board.Start is DateTime s && board.End is DateTime f)
+            steps.Add(new("Planned start and completion", $"{s:dd-MM-yyyy HH:mm} → {f:dd-MM-yyyy HH:mm} on the shift calendar of {board.Workstation}" + (board.Exact ? "" : " (day plan only)"), board.Minutes));
+        steps.Add(new("Pending quantity", $"handed to this step {N(op.AvailableQty)} − good {N(op.GoodQty)} − rejected {N(op.RejectedQty)} = {N(op.PendingQty)}", op.PendingQty));
+        var done = op.AvailableQty > 0 ? Math.Round(100 * op.GoodQty / op.AvailableQty, 1) : 0;
+        steps.Add(new("Progress", $"good {N(op.GoodQty)} ÷ {N(op.AvailableQty)} × 100 = {N(done)}% (from reported quantities, not a typed percentage)", done));
+        if (availability?.Calculation is { } capacity) steps.AddRange(capacity.Select(c => c with { Label = $"{board.Workstation}, day of the operation: {c.Label.ToLowerInvariant()}" }));
+        return steps;
+    }
 
     public Task<List<ScheduleHistoryRow>> HistoryAsync(string company, int? workOrderId, int? operationRowId) => _db.Run(db => HistoryCoreAsync(db, company, workOrderId, operationRowId));
 

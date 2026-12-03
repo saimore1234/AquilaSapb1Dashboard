@@ -57,6 +57,10 @@ public class ItemPlanning
     public decimal? SafetyStock { get; set; }
     public decimal? MinOrderQty { get; set; }
     public decimal? OrderMultiple { get; set; }
+    /// <summary>The largest quantity of one order; a larger proposal is split into lots of at most this quantity. Empty = no limit.</summary>
+    public decimal? MaxOrderQty { get; set; }
+    /// <summary>Share of the input lost when the item is made (ERPNext BOM process loss %). Its components are planned for net / (1 - loss).</summary>
+    public decimal? ProcessLossPercent { get; set; }
     public string? PreferredSupplier { get; set; }
     public string? UpdatedBy { get; set; }
     public DateTime? UpdatedAt { get; set; }
@@ -67,7 +71,7 @@ public class ItemPlanning
 }
 
 public record ItemPlanningInput(string? Method, bool PlanningEnabled, string? DefaultBomRef, string? DefaultWarehouse, int? LeadTimeDays, decimal? SafetyStock,
-    decimal? MinOrderQty, decimal? OrderMultiple, string? PreferredSupplier, int Version);
+    decimal? MinOrderQty, decimal? OrderMultiple, string? PreferredSupplier, int Version, decimal? MaxOrderQty = null, decimal? ProcessLossPercent = null);
 
 public class MrpDoc
 {
@@ -143,6 +147,15 @@ public class MrpRequirement
     public string? Sources { get; set; }
     public string? UsedIn { get; set; }
     public bool IsLate { get; set; }
+    /// <summary>Open supply due after the required date: shown, not counted.</summary>
+    public decimal? LateSupply { get; set; }
+    /// <summary>The calculation of this requirement as it was made (JSON of <see cref="PpcCalcStep"/>).</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public string? CalculationJson { get; set; }
+    public List<PpcCalcStep> Calculation
+    {
+        get => string.IsNullOrEmpty(CalculationJson) ? new() : System.Text.Json.JsonSerializer.Deserialize<List<PpcCalcStep>>(CalculationJson) ?? new();
+        set => CalculationJson = value.Count == 0 ? null : System.Text.Json.JsonSerializer.Serialize(value);
+    }
     public bool Excluded { get; set; }
     public string? ExcludeReason { get; set; }
     public string? EditedBy { get; set; }

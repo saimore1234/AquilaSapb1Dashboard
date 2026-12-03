@@ -52,7 +52,7 @@ export interface MrpLine {
   vendorCode: string | null; vendorName: string | null; sources: string[]; usedIn: string[]; note: string | null;
 }
 
-export interface BomNode { itemCode: string; itemName: string; uom: string | null; warehouse: string; level: number; supplyType: string; required: number; quantityPerParent: number; circular?: boolean; children: BomNode[] }
+export interface BomNode { itemCode: string; itemName: string; uom: string | null; warehouse: string; level: number; supplyType: string; required: number; quantityPerParent: number; circular?: boolean; formula?: string | null; children: BomNode[] }
 export interface PlanningRules { warehouses: string[]; overdueDays: number; includePlanned: boolean; ignoreStaleCommitments: boolean }
 export const DEFAULT_RULES: PlanningRules = { warehouses: [], overdueDays: 30, includePlanned: true, ignoreStaleCommitments: false };
 export interface ItemRow {

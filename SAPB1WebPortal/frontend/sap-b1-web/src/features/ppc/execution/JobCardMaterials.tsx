@@ -7,6 +7,7 @@ import { errorText } from '../api';
 import { day, Field, Note, qty, todayIso, useLoad } from '../shared';
 import { execution, newKey, type JobCard } from './api';
 import { useUsers } from './parts';
+import { BatchCell, type BatchAllocation } from '../kit/BatchSelection';
 import {
   jobCards, REQUEST_TONES, REQUEST_WORDS, SAP_TONES, SAP_WORDS,
   type CardRequirement, type CardRequirements, type CardTransfer, type MaterialRequest
@@ -203,7 +204,7 @@ export function RequestsPanel({ card, requests, canRequest, canApprove, canTrans
   );
 }
 
-interface Row { quantity: string; from: string; batch: string; serials: string; fromBin: string; toBin: string }
+interface Row { quantity: string; from: string; batches: BatchAllocation[]; serials: string; fromBin: string; toBin: string }
 
 /**
  * A transfer from the card to the work order's WIP warehouse: against an approved request (never more than it left open) or, for stores, without one.
@@ -215,7 +216,7 @@ export function TransferDialog({ card, needs, request, onClose }: { card: JobCar
   const lines = useMemo(() => request
     ? request.lines.filter((l) => l.remainingQty > 0).map((l) => ({ itemCode: l.itemCode, itemName: l.itemName, uom: l.uom, open: l.remainingQty, from: l.fromWarehouse ?? needs.sourceWarehouse ?? '' }))
     : needs.lines.filter((l: CardRequirement) => l.stocked).map((l) => ({ itemCode: l.itemCode, itemName: l.itemName, uom: l.uom, open: Math.max(0, l.required - l.transferred), from: l.sourceWarehouse ?? '' })), [needs, request]);
-  const [rows, setRows] = useState<Record<string, Row>>(() => Object.fromEntries(lines.map((l) => [l.itemCode, { quantity: l.open > 0 ? String(l.open) : '', from: l.from, batch: '', serials: '', fromBin: '', toBin: '' }])));
+  const [rows, setRows] = useState<Record<string, Row>>(() => Object.fromEntries(lines.map((l) => [l.itemCode, { quantity: l.open > 0 ? String(l.open) : '', from: l.from, batches: [], serials: '', fromBin: '', toBin: '' }])));
   const [date, setDate] = useState(todayIso());
   const [reference, setReference] = useState('');
   const [remarks, setRemarks] = useState('');
@@ -234,7 +235,7 @@ export function TransferDialog({ card, needs, request, onClose }: { card: JobCar
         lines: lines.filter((l) => Number(rows[l.itemCode].quantity || 0) > 0).map((l) => {
           const r = rows[l.itemCode];
           const serials = r.serials.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
-          return { itemCode: l.itemCode, quantity: Number(r.quantity), fromWarehouse: r.from || null, batchNo: r.batch.trim() || null, serialNos: serials.length ? serials : null, fromBin: r.fromBin.trim() || null, toBin: r.toBin.trim() || null };
+          return { itemCode: l.itemCode, quantity: Number(r.quantity), fromWarehouse: r.from || null, batchNo: null, batches: r.batches.length ? r.batches : null, serialNos: serials.length ? serials : null, fromBin: r.fromBin.trim() || null, toBin: r.toBin.trim() || null };
         })
       });
       toast.show({
@@ -260,7 +261,8 @@ export function TransferDialog({ card, needs, request, onClose }: { card: JobCar
                   <td className="px-3 tabular-nums">{qty.format(l.open)} {l.uom}</td>
                   <td className="px-3"><input className="ctl w-24" type="number" min={0} step="any" aria-label={`Transfer ${l.itemCode}`} value={r.quantity} onChange={(e) => set(l.itemCode, { quantity: e.target.value })} /></td>
                   <td className="px-3"><input className="ctl w-20" aria-label={`From ${l.itemCode}`} maxLength={20} value={r.from} disabled={!!request} onChange={(e) => set(l.itemCode, { from: e.target.value })} /></td>
-                  <td className="px-3"><input className="ctl w-24" aria-label={`Batch ${l.itemCode}`} maxLength={50} value={r.batch} onChange={(e) => set(l.itemCode, { batch: e.target.value })} /></td>
+                  <td className="px-3"><BatchCell itemCode={l.itemCode} itemName={l.itemName} source={r.from ? { kind: 'store', warehouse: r.from } : null} quantity={Number(r.quantity) || 0} value={r.batches}
+                    onChange={(batches) => set(l.itemCode, { batches })} onQuantity={(q) => set(l.itemCode, { quantity: String(q) })} /></td>
                   <td className="px-3"><input className="ctl w-32" aria-label={`Serials ${l.itemCode}`} placeholder="S1, S2" value={r.serials} onChange={(e) => set(l.itemCode, { serials: e.target.value })} /></td>
                   <td className="px-3"><input className="ctl w-20" aria-label={`From bin ${l.itemCode}`} maxLength={228} value={r.fromBin} onChange={(e) => set(l.itemCode, { fromBin: e.target.value })} /></td>
                   <td className="px-3"><input className="ctl w-20" aria-label={`To bin ${l.itemCode}`} maxLength={228} value={r.toBin} onChange={(e) => set(l.itemCode, { toBin: e.target.value })} /></td>
@@ -269,7 +271,7 @@ export function TransferDialog({ card, needs, request, onClose }: { card: JobCar
             })}</tbody>
           </table>
         </div>
-        <p className="text-xs text-ink-tertiary">Batch, serial numbers and bins are needed only where SAP manages the item or warehouse that way; the server checks them against SAP.</p>
+        <p className="text-xs text-ink-tertiary">Batches are chosen from SAP's stock of the source warehouse (earliest expiry proposed); serial numbers and bins are needed only where SAP manages the item or warehouse that way. The server checks them all against SAP.</p>
         <div className="grid grid-cols-3 gap-3">
           <Field label="Posting date"><input className="ctl w-full" type="date" max={todayIso()} value={date} onChange={(e) => setDate(e.target.value)} /></Field>
           <Field label="Reference"><input className="ctl w-full" maxLength={100} value={reference} onChange={(e) => setReference(e.target.value)} /></Field>

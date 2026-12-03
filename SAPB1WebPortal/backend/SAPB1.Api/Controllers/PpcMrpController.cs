@@ -55,7 +55,10 @@ public class PpcMrpController : PpcMasterControllerBase
         if (!await MayAsync(Page, "Edit")) return RoleAccessResolver.Forbidden();
         var since = _clock.GetLocalNow().Date.AddDays(-Math.Clamp(days, 1, 366));
         // the same lock and history as the background service: never two at once
-        return Done((await _sync.RunAsync(Company, "Manual", Me, _portal, ct => _mrp.SyncAsync(Company, since, Me, ct), HttpContext.RequestAborted))!);
+        var result = (await _sync.RunAsync(Company, "Manual", Me, _portal, ct => _mrp.SyncAsync(Company, since, Me, ct), HttpContext.RequestAborted))!;
+        // the sales orders just planned get their preliminary machine recommendations (advisory; a failure is logged, never fails the sync)
+        await HttpContext.RequestServices.GetRequiredService<SAPB1.Api.Services.Ppc.Execution.MachineRecommendationService>().RefreshPendingAsync(Company, Me);
+        return Done(result);
     }
 
     /// <summary>The automatic synchronisation: on or off, interval, last success, current state and the latest runs.</summary>
@@ -77,7 +80,9 @@ public class PpcMrpController : PpcMasterControllerBase
     public async Task<ActionResult<ApiResponse<MrpDoc>>> PlanSalesOrder(int docEntry)
     {
         if (!await MayAsync(Page, "Edit")) return RoleAccessResolver.Forbidden();
-        return Done(await _mrp.PlanSalesOrderAsync(Company, docEntry, Me));
+        var doc = await _mrp.PlanSalesOrderAsync(Company, docEntry, Me);
+        await HttpContext.RequestServices.GetRequiredService<SAPB1.Api.Services.Ppc.Execution.MachineRecommendationService>().RefreshPendingAsync(Company, Me);
+        return Done(doc);
     }
 
     [HttpPut("{id:int}/requirements/{requirementId:int}")]

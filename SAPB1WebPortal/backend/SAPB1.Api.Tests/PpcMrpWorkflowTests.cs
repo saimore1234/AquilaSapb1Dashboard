@@ -152,6 +152,36 @@ public sealed class PpcMrpWorkflowTests : IClassFixture<PpcApi>
     }
 
     [Fact]
+    public async Task Process_loss_and_maximum_order_quantity_change_the_plan_and_each_requirement_keeps_its_calculation()
+    {
+        await SetUp();
+        // 20% of M-FG's input is lost in production; P-BUY is ordered in lots of at most 4
+        await Data(Admin.PutAsJsonAsync("/api/ppc/item-planning/M-FG", new { method = "Manufacture", planningEnabled = true, processLossPercent = 20, version = 1 }));
+        await Data(Admin.PutAsJsonAsync("/api/ppc/item-planning/P-BUY", new { method = "Purchase", planningEnabled = true, orderMultiple = 6, maxOrderQty = 4, version = 1 }));
+        await Data(Admin.PutAsJsonAsync("/api/ppc/item-planning/P-RAW", new { method = "Purchase", planningEnabled = true, maxOrderQty = 2, minOrderQty = 5, version = 0 }), HttpStatusCode.BadRequest, "maximum");
+        await Sync();
+        var p = await Preview(Id(await Doc(9000)));
+
+        // 8 M-FG to make: 8 x 2 / (1 - 20%) = 20 M-SUB (16 without the loss)
+        var sub = Req(p, "M-SUB");
+        Assert.Equal(20m, Num(sub, "net"));
+        Assert.Contains(List(sub, "calculation"), s => Text(s, "label") == "Net requirement" && Num(s, "result") == 20m);
+        // P-RAW: 20 x 3 for M-SUB + 8 x 1 / 0.8 for M-FG = 70 gross, 20 on hand and 10 on order
+        var raw = List(p, "requirements").Where(r => Text(r, "itemCode") == "P-RAW").ToList();
+        Assert.Equal((70m, 40m), (raw.Sum(r => Num(r, "gross")), raw.Sum(r => Num(r, "net"))));
+        Assert.All(raw, r => Assert.Equal(JsonValueKind.Null, r.GetProperty("lateSupply").ValueKind));   // all supply due in time
+        // the explosion records how each quantity was reached
+        var fgTree = List(p, "tree").Single(t => Text(t, "itemCode") == "M-FG");
+        Assert.Contains("20% process loss", Text(List(fgTree, "children").Single(c => Text(c, "itemCode") == "M-SUB"), "formula"));
+        // P-BUY: 4 short, rounded to the multiple of 6, split into orders of at most 4
+        var buy = Req(p, "P-BUY");
+        Assert.Equal(6m, Num(buy, "proposed"));
+        var steps = List(buy, "calculation");
+        Assert.Contains(steps, s => Text(s, "label") == "Order multiple" && Text(s, "formula") == "ceiling(4 ÷ 6) × 6 = 6");
+        Assert.Contains(steps, s => Text(s, "label") == "Split by maximum order quantity" && Text(s, "formula")!.EndsWith("4 + 2"));
+    }
+
+    [Fact]
     public async Task Only_mrp_approvers_are_notified_and_may_decide_and_blocking_exceptions_stop_approval()
     {
         await SetUp();

@@ -69,6 +69,7 @@ const PpcDashboard = lazy(() => import('./features/ppc/pages/PpcDashboard'));
 const PpcDemand = lazy(() => import('./features/ppc/pages/PpcDemand'));
 const PpcPlans = lazy(() => import('./features/ppc/pages/PpcPlans'));
 const PpcPlanDetail = lazy(() => import('./features/ppc/pages/PpcPlanDetail'));
+const PpcProductionPlan = lazy(() => import('./features/ppc/pages/PpcProductionPlan'));
 const PpcMrp = lazy(() => import('./features/ppc/pages/PpcMrp'));
 const PpcOrders = lazy(() => import('./features/ppc/pages/PpcOrders'));
 const PpcGantt = lazy(() => import('./features/ppc/pages/PpcGantt'));
@@ -105,11 +106,13 @@ const PpcJobCardDetail = lazy(() => import('./features/ppc/pages/PpcJobCardDetai
 const PpcMrpWorkspace = lazy(() => import('./features/ppc/pages/PpcMrpWorkspace'));
 const PpcMrpRuns = lazy(() => import('./features/ppc/pages/PpcMrpWorkspace').then((m) => ({ default: m.PpcMrpRuns })));
 const PpcMrpPreview = lazy(() => import('./features/ppc/pages/PpcMrpPreview'));
+const PpcMachineRecommendations = lazy(() => import('./features/ppc/pages/PpcMachineRecommendations'));
 const PpcItemPlanning = lazy(() => import('./features/ppc/pages/PpcItemPlanning'));
 const PpcCapacity = lazy(() => import('./features/ppc/pages/PpcCapacity'));
 const PpcSystemStatus = lazy(() => import('./features/ppc/pages/PpcSystemStatus'));
 const PpcMaterialTransferDoc = lazy(() => import('./features/ppc/pages/PpcMaterialTransferDoc'));
 const PpcMaterialRequests = lazy(() => import('./features/ppc/pages/PpcMaterialRequests'));
+const PpcBatchTrace = lazy(() => import('./features/ppc/pages/PpcBatchTrace'));
 const PpcTransferDocuments = lazy(() => import('./features/ppc/pages/PpcMaterialTransferDoc').then((m) => ({ default: m.PpcTransferDocuments })));
 const PpcBomList = lazy(() => import('./features/ppc/pages/PpcBomList'));
 const PpcBomEditor = lazy(() => import('./features/ppc/pages/PpcBomEditor'));
@@ -262,11 +265,14 @@ export default function App() {
           <Route path="ppc" element={<PpcDashboard />} />
           <Route path="ppc/demand" element={<PpcDemand />} />
           <Route path="ppc/plans" element={<PpcPlans />} />
+          <Route path="ppc/plans/new" element={<PpcProductionPlan />} />
           <Route path="ppc/plans/:id" element={<PpcPlanDetail />} />
+          <Route path="ppc/plans/:id/production" element={<PpcProductionPlan />} />
           <Route path="ppc/mrp" element={<PpcMrp />} />
           <Route path="ppc/mrp-workspace" element={<PpcMrpWorkspace />} />
           <Route path="ppc/mrp-runs" element={<PpcMrpRuns />} />
           <Route path="ppc/mrp-runs/:id" element={<PpcMrpPreview />} />
+          <Route path="ppc/mrp-runs/:id/machine-recommendations" element={<PpcMachineRecommendations />} />
           <Route path="ppc/item-planning" element={<PpcItemPlanning />} />
           <Route path="ppc/capacity" element={<PpcCapacity />} />
           <Route path="ppc/system-status" element={<PpcSystemStatus />} />
@@ -295,6 +301,7 @@ export default function App() {
           <Route path="ppc/work-orders/:id/edit" element={<PpcWorkOrderWizard />} />
           <Route path="ppc/work-orders/:id/transfer" element={<PpcMaterialTransferDoc />} />
           <Route path="ppc/material-transfers" element={<PpcTransferDocuments />} />
+          <Route path="ppc/batch-trace" element={<PpcBatchTrace />} />
           <Route path="ppc/material-requests" element={<PpcMaterialRequests />} />
           <Route path="ppc/job-cards" element={<PpcJobCards />} />
           <Route path="ppc/job-cards/:id" element={<PpcJobCardDetail />} />

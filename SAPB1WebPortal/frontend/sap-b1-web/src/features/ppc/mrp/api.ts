@@ -1,3 +1,4 @@
+import type { CalcStep } from '../kit/CalculationSteps';
 import { apiClient } from '../../../api/client';
 import type { BomNode, Paged } from '../api';
 import type { AuditEntry } from '../masters/api';
@@ -21,6 +22,7 @@ export interface MrpRequirement {
   level: number; warehouse: string; requiredDate: string; orderDate: string | null; leadTimeDays: number; gross: number; onHand: number; otherCommitted: number; safetyStock: number;
   openPurchase: number; openProduction: number; fromStock: number; fromSupply: number; net: number; proposed: number; bomSource: string | null; bomRef: string | null; bomVersion: number | null;
   vendorCode: string | null; vendorName: string | null; sources: string | null; usedIn: string | null; isLate: boolean; excluded: boolean; excludeReason: string | null; editedBy: string | null; available: number;
+  lateSupply: number | null; calculation: CalcStep[];
 }
 export interface MrpException { id: number; severity: 'Blocking' | 'Warning'; code: string; itemCode: string | null; message: string }
 export interface MrpSummary {
@@ -43,12 +45,12 @@ export interface MrpDashboard { byStatus: Record<string, number>; pendingApprova
 export interface MrpSyncResult { seen: number; created: number; amended: number; cancelled: number; unchanged: number; failed: number; messages: string[] }
 export interface ItemPlanning {
   itemCode: string; itemName: string | null; uom: string | null; sapMethod: string | null; configured: boolean; method: string | null; planningEnabled: boolean; defaultBomRef: string | null;
-  defaultWarehouse: string | null; leadTimeDays: number | null; safetyStock: number | null; minOrderQty: number | null; orderMultiple: number | null; preferredSupplier: string | null;
+  defaultWarehouse: string | null; leadTimeDays: number | null; safetyStock: number | null; minOrderQty: number | null; orderMultiple: number | null; maxOrderQty: number | null; processLossPercent: number | null; preferredSupplier: string | null;
   updatedBy: string | null; updatedAt: string | null; version: number; effectiveMethod: string;
 }
 export interface ItemPlanningInput {
   method: string; planningEnabled: boolean; defaultBomRef: string | null; defaultWarehouse: string | null; leadTimeDays: number | null; safetyStock: number | null;
-  minOrderQty: number | null; orderMultiple: number | null; preferredSupplier: string | null; version: number;
+  minOrderQty: number | null; orderMultiple: number | null; maxOrderQty: number | null; processLossPercent: number | null; preferredSupplier: string | null; version: number;
 }
 
 const unwrap = async <T,>(call: Promise<{ data: { data: T } }>): Promise<T> => (await call).data.data;

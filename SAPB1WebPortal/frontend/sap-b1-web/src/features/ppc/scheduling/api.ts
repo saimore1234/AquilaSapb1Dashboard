@@ -1,3 +1,4 @@
+import type { CalcStep } from '../kit/CalculationSteps';
 import { apiClient } from '../../../api/client';
 
 export interface Segment { start: string; end: string }
@@ -12,6 +13,7 @@ export interface MaterialSummary { state: string; transferAgainst: string; note:
 export interface Availability {
   workstationId: number; code: string; name: string; department: string | null; state: string; capacityHours: number; scheduledHours: number; availableHours: number; maintenanceHours: number;
   utilization: number; earliestSlot: string | null; estimatedCompletion: string | null; runningOperations: number; note: string | null;
+  efficiencyPercent: number; effectiveCapacityHours: number; calculation: CalcStep[] | null;
 }
 export interface Preview {
   operationRowId: number; workOrderId: number; workOrderNumber: string; version: number; sequence: number; operationName: string; itemCode: string; action: string;
@@ -45,7 +47,7 @@ export interface HistoryRow {
 export interface Detail {
   operation: BoardOperation; bomCode: string | null; requiredQty: number; completedQty: number; rejectedQty: number; pendingQty: number; actualStart: string | null; actualEnd: string | null; actualMinutes: number | null;
   operator: string | null; material: MaterialSummary; availability: Availability | null; previous: BoardOperation | null; next: BoardOperation | null; history: HistoryRow[]; jobCards: { code: string; name: string | null }[];
-  executionMode: string; transferAgainst: string | null;
+  executionMode: string; transferAgainst: string | null; calculation: CalcStep[] | null;
 }
 
 export type Strategy = 'Forward' | 'Backward' | 'EarliestAvailable' | 'HighestCapacity' | 'LowestCost' | 'EarliestCompletion' | 'Manual';
@@ -63,7 +65,7 @@ export interface MaintenanceResult { window: MaintenanceWindow | null; affected:
 export interface CalendarDay { date: string; dayName: string; workingHours: number; bookedHours: number; maintenanceHours: number; freeHours: number; utilization: number; note: string | null; working: Segment[] }
 export interface StationCalendar {
   workstationId: number; code: string; name: string; status: string; maintenanceStatus: string | null; parallel: number; efficiencyPercent: number | null;
-  shifts: { code: string; name: string; startTime: string; endTime: string; breakMinutes: number }[]; workingDays: string[]; days: CalendarDay[]; maintenance: MaintenanceWindow[]; availability: Availability;
+  shifts: { code: string; name: string; startTime: string; endTime: string; breakMinutes: number; capacity: { grossHours: number; netHours: number; effectiveHours: number; efficiencyPercent: number; calculation: CalcStep[] } | null }[]; workingDays: string[]; days: CalendarDay[]; maintenance: MaintenanceWindow[]; availability: Availability;
 }
 export interface TowerKpi { key: string; label: string; value: number; unit: string; link: string; note: string | null }
 export interface TowerChart { key: string; title: string; unit: string; secondLabel: string | null; points: { label: string; value: number; second: number | null; link: string | null }[]; link: string }

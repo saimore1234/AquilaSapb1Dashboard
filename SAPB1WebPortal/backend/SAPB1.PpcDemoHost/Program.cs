@@ -321,7 +321,14 @@ static void Seed(PpcApi world)
             (108,7008,'DEMO-MUSK',100,0,'P','S',{D(0)},{D(30)},{D(48)},NULL,'W1',NULL,NULL,NULL);
         INSERT INTO WOR1 VALUES (102,'DEMO-OIL','W1',80,30,4), (102,'DEMO-DRUM','W1',16,6,4), (103,'DEMO-ETHANOL','W1',450,180,4), (101,'DEMO-OIL','W1',120,0,4), (101,'DEMO-DRUM','W1',12,0,4), (107,'DEMO-OIL','W1',60,0,4);
         INSERT INTO OPOR VALUES (31,'N','O',{D(9)});
-        INSERT INTO POR1 VALUES (31,'DEMO-OIL','W1',{D(9)},150,'O'), (31,'DEMO-ETHANOL','W1',{D(9)},500,'O');");
+        INSERT INTO POR1 VALUES (31,'DEMO-OIL','W1',{D(9)},150,'O'), (31,'DEMO-ETHANOL','W1',{D(9)},500,'O');
+        -- batch selection: a batch-managed resin with three batches in W1 (one of them expired) and a product made from it
+        INSERT INTO OITM (ItemCode, ItemName, InvntryUom, PrcrmntMtd, PrchseItem, InvntItem, Phantom, LeadTime, CardCode, ManBtchNum) VALUES
+            ('DEMO-RESIN','Demo resin (batch managed)','Kg','B','Y','Y','N',12,'V2','Y'), ('DEMO-AMBER','Demo amber accord','Kg','M','N','Y','N',4,NULL,'N');
+        INSERT INTO OITW (ItemCode, WhsCode, OnHand, IsCommited, MinStock) VALUES ('DEMO-RESIN','W1',500,0,0), ('DEMO-AMBER','W1',0,0,0);
+        INSERT INTO OBTN (ItemCode, SysNumber, DistNumber, ExpDate, InDate, MnfDate, Status) VALUES
+            ('DEMO-RESIN',1,'RES-A',{D(40)},{D(-60)},{D(-70)},'0'), ('DEMO-RESIN',2,'RES-B',{D(120)},{D(-20)},{D(-25)},'0'), ('DEMO-RESIN',3,'RES-OLD',{D(-5)},{D(-200)},{D(-210)},'0');
+        INSERT INTO OBTQ (ItemCode, SysNumber, WhsCode, Quantity, CommitQty) VALUES ('DEMO-RESIN',1,'W1',200,0), ('DEMO-RESIN',2,'W1',250,0), ('DEMO-RESIN',3,'W1',50,0);");
 }
 
 // one draft plan, made through the real endpoint, so the plan list and the Gantt are not empty

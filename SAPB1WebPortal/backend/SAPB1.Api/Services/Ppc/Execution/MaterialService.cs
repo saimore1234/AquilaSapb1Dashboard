@@ -93,7 +93,8 @@ public record MaterialReadiness(string ItemCode, string? ItemName, string? Uom, 
 /// <summary>Planned against actual cost of a work order. A figure is null when the data to calculate it does not exist; it is never estimated.</summary>
 public record WorkOrderCosting(decimal PlannedMaterial, decimal ActualMaterial, decimal PlannedScrapAllowance, decimal? PlannedLabour, decimal? ActualLabour, decimal PlannedMachine, decimal? ActualMachine,
     decimal ScrapCost, decimal? ReworkCost, decimal PlannedTotal, decimal ActualTotal, decimal Variance, decimal PlannedPerUnit, decimal? ActualPerUnit, List<string> Notes,
-    List<CostLine> Materials, List<CostLine> Operations);
+    List<CostLine> Materials, List<CostLine> Operations, decimal? PlannedOverhead = null, decimal? ActualOverhead = null, List<CostEngine.Category>? Categories = null,
+    decimal? PlannedTotalComplete = null, decimal? ActualTotalComplete = null, decimal? ActualUnitCostComplete = null, List<PpcCalcStep>? Calculation = null);
 public record CostLine(string Key, string Name, decimal PlannedQty, decimal ActualQty, decimal Rate, decimal Planned, decimal? Actual);
 
 public class FinishedGoodsReceipt
@@ -107,6 +108,9 @@ public class FinishedGoodsReceipt
     public decimal Quantity { get; set; }
     public string Warehouse { get; set; } = "";
     public string? BatchNo { get; set; }
+    public DateTime? BatchManufacturingDate { get; set; }
+    public DateTime? BatchExpiryDate { get; set; }
+    public bool? BatchIsNew { get; set; }
     public string? SerialNos { get; set; }
     public string QualityStatus { get; set; } = "NotRequired";
     public decimal UnitCost { get; set; }
@@ -136,10 +140,17 @@ public record MaterialAvailability(string ItemCode, string? ItemName, string? Uo
 
 public record CardItemBalance(decimal Transferred, decimal Issued, decimal Consumed, decimal Returned);
 
+/// <param name="Batches">Batch-managed items: the batches and the quantity of each, adding up to <c>Quantity</c>. <c>BatchNo</c> alone is one batch for the whole quantity.</param>
+/// <param name="AutoBatch">Set by automatic movements (bulk issue and consumption): with no batch chosen, the batches are taken in order.</param>
 public record MovementInput(string? RequestKey, string? MovementType, string? ItemCode, decimal Quantity, string? FromWarehouse, string? ToWarehouse, int? JobCardId,
-    string? BatchNo, string? SerialNos, string? Reason, string? ReferenceNo, DateTime? MovementDate);
+    string? BatchNo, string? SerialNos, string? Reason, string? ReferenceNo, DateTime? MovementDate, List<BatchAllocation>? Batches = null, bool AutoBatch = false)
+{
+    public IReadOnlyList<BatchAllocation>? Chosen => Batches is { Count: > 0 } ? Batches : string.IsNullOrWhiteSpace(BatchNo) ? null : new[] { new BatchAllocation(BatchNo, Quantity) };
+}
 /// <summary>Receive against exactly one production report, or one completed rework order.</summary>
-public record ReceiptInput(string? RequestKey, int? ReportId, string? Warehouse, string? BatchNo, string? SerialNos, DateTime? ReceiptDate, int? ReworkId = null, decimal ProcessLossQty = 0);
+/// <param name="BatchMode">Batch-managed finished goods: "New" opens a new batch (its number must not exist yet), "Existing" adds to a batch of the item; empty decides from the number.</param>
+public record ReceiptInput(string? RequestKey, int? ReportId, string? Warehouse, string? BatchNo, string? SerialNos, DateTime? ReceiptDate, int? ReworkId = null, decimal ProcessLossQty = 0,
+    string? BatchMode = null, DateTime? BatchManufacturingDate = null, DateTime? BatchExpiryDate = null);
 
 /// <summary>
 /// Material movements and finished goods receipts of work orders. Every change is one transaction under the company lock:
@@ -344,6 +355,8 @@ public partial class MaterialService
         var operations = order.Operations.Select(o => new CostLine($"{o.Sequence}", $"{o.Sequence} {o.OperationName} · {o.WorkstationName}", o.PlannedMinutes, worked.GetValueOrDefault(o.Id), o.HourRate,
             Math.Round(o.PlannedMinutes / 60m * o.HourRate, 2), direct ? null : Math.Round(worked.GetValueOrDefault(o.Id) / 60m * o.HourRate, 2))).ToList();
         var scrapCost = await db.ExecuteScalarAsync<decimal>("SELECT ISNULL(SUM(Amount), 0) FROM dbo.PpcScrapEntries WHERE CompanyCode = @company AND WorkOrderId = @workOrderId AND Status = 'Posted'", new { company, workOrderId });
+        var rates = (await db.QueryAsync<(int Id, decimal? Labour, decimal? Overhead)>("SELECT Id, LabourRatePerHour, OverheadRatePerHour FROM dbo.PpcWorkstations WHERE CompanyCode = @company",
+            new { company })).ToDictionary(r => r.Id);
         var plannedMaterial = materials.Sum(m => m.Planned);
         var plannedScrap = Math.Round(progress.Sum(p => p.ScrapAllowance * p.Rate), 2);
         var plannedMachine = operations.Sum(o => o.Planned);
@@ -352,15 +365,23 @@ public partial class MaterialService
         var plannedTotal = plannedMaterial + plannedScrap + plannedMachine;
         var actualTotal = actualMaterial + (actualMachine ?? 0) + scrapCost;
         var good = order.CompletedQty;
-        var notes = new List<string>
+
+        // the complete calculation: every category, with unknown rates kept unknown
+        var engine = CostEngine.Calculate(new CostEngine.Input(order.Quantity, good,
+            progress.Where(p => p.Required > 0).Select(p => new CostEngine.Material(p.ItemCode, p.ItemName ?? p.ItemCode, p.Required, p.Consumed + p.Scrapped, p.Rate > 0 ? p.Rate : null)).ToList(),
+            order.Operations.Select(o => new CostEngine.Operation($"{o.Sequence}", $"{o.Sequence} {o.OperationName}", o.PlannedMinutes, direct ? null : worked.GetValueOrDefault(o.Id),
+                o.HourRate > 0 ? o.HourRate : null, rates.GetValueOrDefault(o.WorkstationId).Labour, rates.GetValueOrDefault(o.WorkstationId).Overhead)).ToList(),
+            plannedScrap, scrapCost));
+        var labour = engine.Categories.Single(c => c.Name == "Labour");
+        var overhead = engine.Categories.Single(c => c.Name == "Overhead");
+        var notes = new List<string>(engine.Notes)
         {
-            "Labour cost is not shown: no labour rate is kept for operators. Machine cost uses each operation's hour rate.",
-            "Rework orders carry no cost data, so rework cost is not shown."
+            "Rework orders carry no cost data, so rework cost is not shown.",
+            "Portal estimate from portal records; it is not a SAP valuation and posts nothing."
         };
-        if (direct) notes.Add("Direct work orders have no job card time logs, so actual machine time is not known.");
-        if (materials.Any(m => m.Rate == 0)) notes.Add("Some materials have no rate; their cost is understated.");
-        return new WorkOrderCosting(plannedMaterial, actualMaterial, plannedScrap, null, null, plannedMachine, actualMachine, scrapCost, null, plannedTotal, actualTotal,
-            actualTotal - plannedTotal, order.Quantity > 0 ? Math.Round(plannedTotal / order.Quantity, 4) : 0, good > 0 ? Math.Round(actualTotal / good, 4) : null, notes, materials, operations);
+        return new WorkOrderCosting(plannedMaterial, actualMaterial, plannedScrap, labour.Planned, labour.Actual, plannedMachine, actualMachine, scrapCost, null, plannedTotal, actualTotal,
+            actualTotal - plannedTotal, order.Quantity > 0 ? Math.Round(plannedTotal / order.Quantity, 4) : 0, good > 0 ? Math.Round(actualTotal / good, 4) : null, notes, materials, operations,
+            overhead.Planned, overhead.Actual, engine.Categories, engine.PlannedTotal, engine.ActualTotal, engine.ActualUnitCost, engine.Calculation);
     });
 
     // ================================================================ movements
@@ -394,7 +415,7 @@ public partial class MaterialService
         var today = _clock.GetLocalNow().Date;
         var date = (input.MovementDate ?? today).Date;
         if (date > today || date < today.AddDays(-366)) throw new ArgumentException("The date cannot be in the future or over a year old.");
-        var batch = Text(input.BatchNo, "Batch", 50);
+        Text(input.BatchNo, "Batch", 50);
         var serials = Text(input.SerialNos, "Serial numbers", 1000);
         var reason = Text(input.Reason, "Reason", 400);
         var reference = Text(input.ReferenceNo, "Reference", 100);
@@ -403,8 +424,10 @@ public partial class MaterialService
         return Write(company, async (db, tx) =>
         {
             var order = await ExecutionService.LoadAsync(db, tx, company, workOrderId);
+            // a movement split over batches is stored under its key and key#2, key#3 ...: the same submission again is recognised by its total
             var same = await db.QuerySingleOrDefaultAsync<(int WorkOrderId, string MovementType, string ItemCode, decimal Quantity)?>(
-                "SELECT WorkOrderId, MovementType, ItemCode, Quantity FROM dbo.PpcMaterialMovements WHERE CompanyCode = @company AND RequestKey = @key", new { company, key }, tx);
+                @"SELECT MIN(WorkOrderId), MIN(MovementType), MIN(ItemCode), SUM(Quantity) FROM dbo.PpcMaterialMovements
+                  WHERE CompanyCode = @company AND (RequestKey = @key OR LEFT(RequestKey, LEN(@key) + 1) = @key + '#') HAVING COUNT(*) > 0", new { company, key }, tx);
             if (same is { } s)
             {
                 if (s.WorkOrderId == workOrderId && s.MovementType == type && string.Equals(s.ItemCode, itemCode, StringComparison.OrdinalIgnoreCase) && s.Quantity == input.Quantity) return await ViewAsync(db, tx, company, order);
@@ -502,19 +525,27 @@ public partial class MaterialService
                 if (input.Quantity > available) throw new PpcConflictException($"Only {Q(Math.Max(0, available))} of {material.ItemCode} is available in {from}.");
             }
 
-            var id = await db.ExecuteScalarAsync<int>(@"INSERT INTO dbo.PpcMaterialMovements (CompanyCode, RequestKey, WorkOrderId, JobCardId, OperationSeq, MovementType, ItemCode, ItemName, Uom, Quantity, FromWarehouse, ToWarehouse, BatchNo, SerialNos, Reason, ReferenceNo, MovementDate, Status, SapStatus, CreatedBy)
-                VALUES (@company, @key, @workOrderId, @JobCardId, @seq, @type, @ItemCode, @ItemName, @Uom, @quantity, @from, @to, @batch, @serials, @reason, @reference, @date, 'Posted', 'NotPosted', @user); SELECT CAST(SCOPE_IDENTITY() AS INT);",
-                new { company, key, workOrderId, input.JobCardId, seq, type, material.ItemCode, material.ItemName, material.Uom, quantity = input.Quantity, from, to, batch, serials, reason, reference, date, user }, tx);
-
-            // Issue is an assignment inside the portal; the others are real stock events
-            if (type != "Issue")
+            // batches: out of a store from that warehouse's eligible batches; inside work in progress only from what the order or card holds of each batch
+            var source = type == "Transfer" || (type == "Issue" && order.SkipTransfer) ? BatchSource.Store(from!) : BatchSource.Wip(order, input.JobCardId, type);
+            var parts = await AllocateAsync(db, tx, company, material.ItemCode, input.Quantity, input.Chosen, source, input.AutoBatch);
+            for (var b = 0; b < parts.Count; b++)
             {
-                var posted = await PostAsync(new StockPosting(company, type, $"{order.Number}/M{id}", material.ItemCode, input.Quantity, from, to, batch, false));
-                if (posted.Posted) await db.ExecuteAsync("UPDATE dbo.PpcMaterialMovements SET SapStatus = 'Posted', SapDocRef = @doc WHERE Id = @id", new { id, doc = posted.DocumentRef }, tx);
+                var part = parts[b];
+                var id = await db.ExecuteScalarAsync<int>(@"INSERT INTO dbo.PpcMaterialMovements (CompanyCode, RequestKey, WorkOrderId, JobCardId, OperationSeq, MovementType, ItemCode, ItemName, Uom, Quantity, FromWarehouse, ToWarehouse, BatchNo, SerialNos, Reason, ReferenceNo, MovementDate, Status, SapStatus, CreatedBy)
+                    VALUES (@company, @key, @workOrderId, @JobCardId, @seq, @type, @ItemCode, @ItemName, @Uom, @quantity, @from, @to, @batch, @serials, @reason, @reference, @date, 'Posted', 'NotPosted', @user); SELECT CAST(SCOPE_IDENTITY() AS INT);",
+                    new { company, key = LineKey(key, b), workOrderId, input.JobCardId, seq, type, material.ItemCode, material.ItemName, material.Uom, quantity = part.Quantity, from, to, batch = part.BatchNo, serials, reason, reference, date, user }, tx);
+
+                // Issue is an assignment inside the portal; the others are real stock events
+                if (type != "Issue")
+                {
+                    var posted = await PostAsync(new StockPosting(company, type, $"{order.Number}/M{id}", material.ItemCode, part.Quantity, from, to, part.BatchNo, false));
+                    if (posted.Posted) await db.ExecuteAsync("UPDATE dbo.PpcMaterialMovements SET SapStatus = 'Posted', SapDocRef = @doc WHERE Id = @id", new { id, doc = posted.DocumentRef }, tx);
+                }
             }
             Verify(await ProgressAsync(db, tx, company, order), order.SkipTransfer);
             await db.ExecuteAsync("UPDATE dbo.PpcWorkOrders SET Version = Version + 1, UpdatedBy = @user, UpdatedAt = SYSUTCDATETIME() WHERE Id = @workOrderId", new { user, workOrderId }, tx);
-            await MasterDb.LogAsync(db, tx, company, "workorders", workOrderId, type, $"{Q(input.Quantity)} {material.ItemCode}{(from is null ? "" : " from " + from)}{(to is null ? "" : " to " + to)}", user);
+            await MasterDb.LogAsync(db, tx, company, "workorders", workOrderId, type, $"{Q(input.Quantity)} {material.ItemCode}{(from is null ? "" : " from " + from)}{(to is null ? "" : " to " + to)}"
+                + (parts.Any(p => p.BatchNo is not null) ? "; batches " + string.Join(", ", parts.Select(p => $"{p.BatchNo ?? "(none)"} {Q(p.Quantity)}")) : ""), user);
             return await ViewAsync(db, tx, company, order);
         });
     }
@@ -565,7 +596,7 @@ public partial class MaterialService
 
     // ================================================================ finished goods
 
-    private const string ReceiptColumns = "Id, WorkOrderId, ReportId, ReworkId, ItemCode, Quantity, Warehouse, BatchNo, SerialNos, QualityStatus, UnitCost, TotalCost, ReceiptDate, Status, SapStatus, SapDocRef, CreatedBy, CreatedAt, ReversedAt, ReversedBy, ReversalReason, ProcessLossQty";
+    private const string ReceiptColumns = "Id, WorkOrderId, ReportId, ReworkId, ItemCode, Quantity, Warehouse, BatchNo, BatchManufacturingDate, BatchExpiryDate, BatchIsNew, SerialNos, QualityStatus, UnitCost, TotalCost, ReceiptDate, Status, SapStatus, SapDocRef, CreatedBy, CreatedAt, ReversedAt, ReversedBy, ReversalReason, ProcessLossQty";
 
     public Task<List<FinishedGoodsReceipt>> ReceiptsAsync(string company, int workOrderId) => Run(async db =>
         (await db.QueryAsync<FinishedGoodsReceipt>($"SELECT {ReceiptColumns} FROM dbo.PpcFinishedGoodsReceipts WHERE CompanyCode = @company AND WorkOrderId = @workOrderId ORDER BY Id DESC", new { company, workOrderId })).ToList());
@@ -636,6 +667,7 @@ public partial class MaterialService
             }
             var warehouse = Text(input.Warehouse, "Warehouse", 20) ?? order.Warehouse;
             await CheckWarehouseAsync("Finished goods warehouse", warehouse);
+            var fgBatch = await ReceiptBatchAsync(db, tx, company, order, batch, input, date);
 
             // a failed final inspection stops the receipt until a later one passes
             var final = await db.QueryFirstOrDefaultAsync<string?>("SELECT TOP 1 Status FROM dbo.PpcQualityInspections WHERE CompanyCode = @company AND WorkOrderId = @workOrderId AND InspectionType = 'Final' ORDER BY Id DESC", new { company, workOrderId }, tx);
@@ -644,13 +676,15 @@ public partial class MaterialService
 
             var unit = UnitCost(order);
             var loss = input.ReportId is null ? 0m : input.ProcessLossQty;
-            var id = await db.ExecuteScalarAsync<int>(@"INSERT INTO dbo.PpcFinishedGoodsReceipts (CompanyCode, RequestKey, WorkOrderId, ReportId, ReworkId, ItemCode, Quantity, Warehouse, BatchNo, SerialNos, QualityStatus, UnitCost, TotalCost, ReceiptDate, Status, SapStatus, CreatedBy, ProcessLossQty)
-                VALUES (@company, @key, @workOrderId, @ReportId, @ReworkId, @ItemCode, @quantity, @warehouse, @batch, @serials, @quality, @unit, @total, @date, 'Posted', 'NotPosted', @user, @loss); SELECT CAST(SCOPE_IDENTITY() AS INT);",
-                new { company, key, workOrderId, input.ReportId, input.ReworkId, order.ItemCode, quantity, warehouse, batch, serials, quality, unit, total = decimal.Round(unit * quantity, 2), date, user, loss }, tx);
-            var posted = await PostAsync(new StockPosting(company, "Receipt", $"{order.Number}/R{id}", order.ItemCode, quantity, null, warehouse, batch, false));
+            var id = await db.ExecuteScalarAsync<int>(@"INSERT INTO dbo.PpcFinishedGoodsReceipts (CompanyCode, RequestKey, WorkOrderId, ReportId, ReworkId, ItemCode, Quantity, Warehouse, BatchNo, BatchManufacturingDate, BatchExpiryDate, BatchIsNew, SerialNos, QualityStatus, UnitCost, TotalCost, ReceiptDate, Status, SapStatus, CreatedBy, ProcessLossQty)
+                VALUES (@company, @key, @workOrderId, @ReportId, @ReworkId, @ItemCode, @quantity, @warehouse, @batch, @made, @expiry, @isNew, @serials, @quality, @unit, @total, @date, 'Posted', 'NotPosted', @user, @loss); SELECT CAST(SCOPE_IDENTITY() AS INT);",
+                new { company, key, workOrderId, input.ReportId, input.ReworkId, order.ItemCode, quantity, warehouse, batch = fgBatch?.BatchNo, made = fgBatch?.Made, expiry = fgBatch?.Expiry, isNew = fgBatch?.IsNew,
+                      serials, quality, unit, total = decimal.Round(unit * quantity, 2), date, user, loss }, tx);
+            var posted = await PostAsync(new StockPosting(company, "Receipt", $"{order.Number}/R{id}", order.ItemCode, quantity, null, warehouse, fgBatch?.BatchNo, false));
             if (posted.Posted) await db.ExecuteAsync("UPDATE dbo.PpcFinishedGoodsReceipts SET SapStatus = 'Posted', SapDocRef = @doc WHERE Id = @id", new { id, doc = posted.DocumentRef }, tx);
             await db.ExecuteAsync("UPDATE dbo.PpcWorkOrders SET Version = Version + 1, UpdatedBy = @user, UpdatedAt = SYSUTCDATETIME() WHERE Id = @workOrderId", new { user, workOrderId }, tx);
-            await MasterDb.LogAsync(db, tx, company, "workorders", workOrderId, "Receipt", $"{Q(quantity)} {order.ItemCode} to {warehouse} for {(input.ReportId is int rp ? "report " + rp : "rework " + input.ReworkId)}", user);
+            await MasterDb.LogAsync(db, tx, company, "workorders", workOrderId, "Receipt", $"{Q(quantity)} {order.ItemCode} to {warehouse} for {(input.ReportId is int rp ? "report " + rp : "rework " + input.ReworkId)}"
+                + (fgBatch is null ? "" : $"; {(fgBatch.IsNew ? "new " : "")}batch {fgBatch.BatchNo}"), user);
             return await ReceiptsInAsync(db, tx, company, workOrderId);
         });
     }

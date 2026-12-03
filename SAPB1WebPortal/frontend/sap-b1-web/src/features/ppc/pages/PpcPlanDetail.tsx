@@ -7,6 +7,7 @@ import { useToast } from '../../../context/ToastContext';
 import { usePermissions } from '../../../permissions/usePermissions';
 import { errorText, ppc, type Plan, type PlanLine } from '../api';
 import { Badge, day, Field, isoDay, Note, PageHeader, qty, useLoad } from '../shared';
+import { SalesOrderMachines } from '../mrp/RecommendationSummary';
 
 const STEPS = ['Draft', 'Planning', 'Review', 'Approved'];
 const MOVES: Record<string, { to: string; label: string; primary?: boolean; approval?: boolean; reason?: boolean }[]> = {
@@ -71,6 +72,7 @@ export default function PpcPlanDetail() {
     <div className="space-y-4">
       <Link to="/ppc/plans" className="inline-flex items-center gap-1.5 text-sm text-brand-600 dark:text-brand-400 hover:underline"><ArrowLeft className="h-4 w-4" /> Production Plans</Link>
       <PageHeader title={plan.name} subtitle={<>{plan.number} · created by {plan.createdBy} on {day(plan.createdAt)} · <Badge text={plan.status} /></>}>
+        {(plan as { options?: unknown }).options != null && <Link className="btn-primary" to={`/ppc/plans/${plan.id}/production`}>Open production plan</Link>}
         <button className="btn-secondary" disabled={!canCreate || dirty || plan.lines.length === 0} title={dirty ? 'Save first' : ''} onClick={() => navigate(`/ppc/mrp?plan=${plan.id}`)}>Run MRP</button>
         {MOVES[plan.status]?.filter((m) => canEdit && (!m.approval || canApprove)).map((m) => (
           <button key={m.to} className={m.primary ? 'btn-primary' : 'btn-secondary'} disabled={busy || dirty} title={dirty ? 'Save first' : ''}
@@ -112,7 +114,7 @@ export default function PpcPlanDetail() {
           <tbody>
             {plan.lines.map((l, i) => (
               <tr key={l.id ?? `new-${i}`} className="border-b border-border">
-                <td className="px-3 py-1.5">{l.soDocEntry ? <>SO {l.soDocNum}<div className="text-xs text-ink-tertiary">{l.customerName}</div></> : 'Manual'}</td>
+                <td className="px-3 py-1.5">{l.soDocEntry ? <>SO {l.soDocNum}<div className="text-xs text-ink-tertiary">{l.customerName}</div><SalesOrderMachines salesOrderNum={l.soDocNum} /></> : 'Manual'}</td>
                 <td className="px-3"><div className="font-medium">{l.itemCode}</div><div className="text-xs text-ink-tertiary">{l.itemName}</div></td>
                 <td className="px-3">{l.warehouse}</td>
                 <td className="px-3">{editable ? <input type="number" min={0} step="any" aria-label={`Quantity for ${l.itemCode}`} className="ctl w-28 text-right" value={l.quantity} onChange={(e) => changeLine(i, { quantity: Number(e.target.value) })} /> : qty.format(l.quantity)}</td>

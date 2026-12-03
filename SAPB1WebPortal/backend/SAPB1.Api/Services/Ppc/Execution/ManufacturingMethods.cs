@@ -180,9 +180,9 @@ public class ManufacturingMethods
             {
                 if (!order.SkipTransfer && issue > p.InWip)
                     throw new PpcConflictException($"Backflush needs {Q(need)} of {p.ItemCode} for the {Q(produced)} units produced, but only {Q(p.InWip + unconsumed)} is in WIP. Transfer the material first, or set backflush to Manual.");
-                await InsertAsync(db, tx, company, order.Id, $"BF{reportId}I{n}", "Issue", p, issue, from, reportId, date, user);
+                await InsertAsync(db, tx, company, order, $"BF{reportId}I{n}", "Issue", p, issue, from, reportId, date, user);
             }
-            await InsertAsync(db, tx, company, order.Id, $"BF{reportId}C{n}", "Consumption", p, need, from, reportId, date, user);
+            await InsertAsync(db, tx, company, order, $"BF{reportId}C{n}", "Consumption", p, need, from, reportId, date, user);
         }
         if (n > 0)
         {
@@ -191,10 +191,16 @@ public class ManufacturingMethods
         }
     }
 
-    private static Task InsertAsync(IDbConnection db, IDbTransaction tx, string company, int workOrderId, string key, string type, MaterialProgress p, decimal quantity, string? from, int reportId, DateTime date, string user, int? jobCardId = null, int? seq = null) =>
-        db.ExecuteAsync(@"INSERT INTO dbo.PpcMaterialMovements (CompanyCode, RequestKey, WorkOrderId, JobCardId, OperationSeq, MovementType, ItemCode, ItemName, Uom, Quantity, FromWarehouse, Reason, MovementDate, Status, SapStatus, CreatedBy, ReportId)
-            VALUES (@company, @key, @workOrderId, @jobCardId, @seq, @type, @ItemCode, @ItemName, @Uom, @quantity, @from, @reason, @date, 'Posted', 'NotPosted', @user, @reportId)",
-            new { company, key, workOrderId, jobCardId, seq = seq ?? p.OperationSeq, type, p.ItemCode, p.ItemName, p.Uom, quantity, from, reason = $"Backflush {N("PE", reportId)}", date, user, reportId }, tx);
+    /// <summary>A backflushed issue or consumption, split over the batches the order (or card) holds, first transferred first: batch traceability survives automatic consumption.</summary>
+    private static async Task InsertAsync(IDbConnection db, IDbTransaction tx, string company, WorkOrder order, string key, string type, MaterialProgress p, decimal quantity, string? from, int reportId, DateTime date, string user, int? jobCardId = null, int? seq = null)
+    {
+        var parts = await MaterialService.WipSplitAsync(db, tx, company, order, jobCardId, p.ItemCode, type, quantity);
+        for (var b = 0; b < parts.Count; b++)
+            await db.ExecuteAsync(@"INSERT INTO dbo.PpcMaterialMovements (CompanyCode, RequestKey, WorkOrderId, JobCardId, OperationSeq, MovementType, ItemCode, ItemName, Uom, Quantity, FromWarehouse, BatchNo, Reason, MovementDate, Status, SapStatus, CreatedBy, ReportId)
+                VALUES (@company, @key, @workOrderId, @jobCardId, @seq, @type, @ItemCode, @ItemName, @Uom, @quantity, @from, @batch, @reason, @date, 'Posted', 'NotPosted', @user, @reportId)",
+                new { company, key = MaterialService.LineKey(key, b), workOrderId = order.Id, jobCardId, seq = seq ?? p.OperationSeq, type, p.ItemCode, p.ItemName, p.Uom, quantity = parts[b].Quantity, from, batch = parts[b].BatchNo,
+                      reason = $"Backflush {N("PE", reportId)}", date, user, reportId }, tx);
+    }
 
     /// <summary>
     /// Job card mode: the card's components are consumed for the units it just reported, from what was transferred to that card. BOM uses the card's share of
@@ -223,8 +229,8 @@ public class ManufacturingMethods
                 throw new PpcConflictException($"Backflush needs {Q(need)} of {m.ItemCode} for the {Q(produced)} units reported on JC-{cardId:D6}, but only {Q(unused)} was transferred to that card and is unused. Transfer it to the job card first, or set backflush to Manual.");
             n++;
             var issue = Math.Max(0, need - (bal.Issued - bal.Consumed));
-            if (issue > 0) await InsertAsync(db, tx, company, order.Id, $"BF{reportId}I{n}", "Issue", p, issue, order.WipWarehouse, reportId, date, user, cardId, card.Sequence);
-            await InsertAsync(db, tx, company, order.Id, $"BF{reportId}C{n}", "Consumption", p, need, order.WipWarehouse, reportId, date, user, cardId, card.Sequence);
+            if (issue > 0) await InsertAsync(db, tx, company, order, $"BF{reportId}I{n}", "Issue", p, issue, order.WipWarehouse, reportId, date, user, cardId, card.Sequence);
+            await InsertAsync(db, tx, company, order, $"BF{reportId}C{n}", "Consumption", p, need, order.WipWarehouse, reportId, date, user, cardId, card.Sequence);
         }
         if (n > 0)
         {

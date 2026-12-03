@@ -191,6 +191,16 @@ public static class MrpServices
         var execution = ActivatorUtilities.CreateInstance<ExecutionService>(sp, sap, boms);
         return ActivatorUtilities.CreateInstance<MrpService>(sp, sap, (IPpcSapData)sapData, boms, execution);
     }
+
+    /// <summary>The machine recommendations of a company outside a request (the background trigger), on that company's SAP connection.</summary>
+    public static SAPB1.Api.Services.Ppc.Execution.MachineRecommendationService Recommendations(IServiceProvider sp, ICompanyConnectionFactory sap)
+    {
+        var sapData = ActivatorUtilities.CreateInstance<SqlPpcSapData>(sp, sap);
+        var boms = ActivatorUtilities.CreateInstance<BomService>(sp, sap);
+        var execution = ActivatorUtilities.CreateInstance<ExecutionService>(sp, sap, boms);
+        var mrp = ActivatorUtilities.CreateInstance<MrpService>(sp, sap, (IPpcSapData)sapData, boms, execution);
+        return ActivatorUtilities.CreateInstance<SAPB1.Api.Services.Ppc.Execution.MachineRecommendationService>(sp, mrp, execution);
+    }
 }
 
 /// <summary>
@@ -253,7 +263,12 @@ public class MrpSyncWorker : BackgroundService
             var since = _clock.GetLocalNow().Date.AddDays(-_coordinator.Options.LookbackDays);
             var result = await _coordinator.RunAsync(company, "Schedule", User, sp.GetRequiredService<IPortalConnectionFactory>(), token => mrp.SyncAsync(company, since, User, token), ct);
             if (result is not null)
+            {
                 _log.LogInformation("MRP sync {Company}: {Seen} orders read, {Created} new, {Amended} amended, {Cancelled} cancelled, {Failed} failed.", company, result.Seen, result.Created, result.Amended, result.Cancelled, result.Failed);
+                // preliminary machine recommendations for the sales orders just planned (advisory; reserves nothing)
+                var made = await MrpServices.Recommendations(sp, sap).RefreshPendingAsync(company, User);
+                if (made > 0) _log.LogInformation("Machine recommendations {Company}: {Count} MRP version(s) evaluated.", company, made);
+            }
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {

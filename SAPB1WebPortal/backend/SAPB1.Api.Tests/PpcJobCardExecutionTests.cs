@@ -26,7 +26,7 @@ public sealed class PpcJobCardExecutionTests : IClassFixture<PpcApi>
         _api.Poster.Reset();
         _api.ExecuteSap(@"IF NOT EXISTS (SELECT 1 FROM OWHS WHERE WhsCode = 'W2') INSERT INTO OWHS (WhsCode) VALUES ('W2');
             UPDATE OITM SET ManBtchNum = 'N', ManSerNum = 'N'; UPDATE OWHS SET BinActivat = 'N';
-            DELETE FROM OBTN; DELETE FROM OBTQ; DELETE FROM OBIN; DELETE FROM OIBQ;");
+            DELETE FROM OBTN; DELETE FROM OBTQ; DELETE FROM OBIN; DELETE FROM OIBQ; DELETE FROM OITL; DELETE FROM ITL1;");
     }
 
     private static string Day(int days) => PpcApi.Today.AddDays(days).ToString("yyyy-MM-dd");
@@ -228,7 +228,18 @@ public sealed class PpcJobCardExecutionTests : IClassFixture<PpcApi>
     {
         var (_, mine, _) = await Shop();
         _api.ExecuteSap(@"UPDATE OITM SET ManBtchNum = 'Y' WHERE ItemCode = 'RM1';
-            INSERT INTO OBTN VALUES ('RM1', 1, 'LOT-A'), ('RM1', 2, 'LOT-B'); INSERT INTO OBTQ VALUES ('RM1', 1, 'W1', 3), ('RM1', 2, 'W1', 7);");
+            INSERT INTO OBTN (ItemCode, SysNumber, DistNumber) VALUES ('RM1', 1, 'LOT-A'), ('RM1', 2, 'LOT-B'); INSERT INTO OBTQ (ItemCode, SysNumber, WhsCode, Quantity) VALUES ('RM1', 1, 'W1', 3), ('RM1', 2, 'W1', 7);");
+        // the picker offers SAP's batches of that warehouse only, without empty ones, earliest expiry first
+        _api.ExecuteSap(@"UPDATE OBTN SET ExpDate = '2027-06-30' WHERE DistNumber = 'LOT-A'; UPDATE OBTN SET ExpDate = '2027-01-31' WHERE DistNumber = 'LOT-B';
+            INSERT INTO OBTN (ItemCode, SysNumber, DistNumber) VALUES ('RM1', 3, 'LOT-C'), ('RM1', 4, 'LOT-EMPTY'); INSERT INTO OBTQ (ItemCode, SysNumber, WhsCode, Quantity) VALUES ('RM1', 3, 'W2', 50), ('RM1', 4, 'W1', 0);");
+        var offered = await Data(Store.GetAsync("/api/ppc/batches?itemCode=RM1&warehouse=W1"));
+        Assert.True(offered.GetProperty("batchManaged").GetBoolean());
+        Assert.Equal(new[] { ("LOT-B", 7m), ("LOT-A", 3m) }, List(offered, "batches").Select(b => (Text(b, "batchNo")!, Num(b, "available"))));
+        var plain = await Data(Store.GetAsync("/api/ppc/batches?itemCode=SUB&warehouse=W1"));
+        Assert.False(plain.GetProperty("batchManaged").GetBoolean());
+        Assert.Empty(List(plain, "batches"));
+        await Data(Store.GetAsync("/api/ppc/batches?itemCode=RM1"), HttpStatusCode.BadRequest, "warehouse");
+
         _api.Poster.Enabled = true;
         await Transfer(Store, mine, null, new[] { Line("RM1", 2) }, HttpStatusCode.BadRequest, "batch managed in SAP: choose the batch");
         await Data(Store.PostAsJsonAsync($"/api/ppc/job-cards/{Id(mine)}/transfers", new { requestKey = Key(), lines = new[] { new { itemCode = "RM1", quantity = 4, batchNo = "LOT-A" } } }), HttpStatusCode.BadRequest, "batch LOT-A has only 3");

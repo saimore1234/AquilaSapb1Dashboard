@@ -141,9 +141,12 @@ builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Masters.RoutingService>();
 builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Bom.BomService>();
 builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.ExecutionService>();
 builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.MachineRecommender>();
+builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.MachineRecommendationService>();
 builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Mrp.IMrpApproverDirectory, SAPB1.Api.Services.Ppc.Mrp.SqlMrpApproverDirectory>();
 builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Mrp.MrpService>();
 builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Mrp.PurchaseRequestService>();
+// The production plan screen (db/033_PpcProductionPlanning.sql): sales orders -> finished goods -> sub-assemblies -> raw materials; approval makes portal drafts only.
+builder.Services.AddScoped<SAPB1.Api.Services.Ppc.ProductionPlanService>();
 builder.Services.AddSingleton<SAPB1.Api.Services.Ppc.Mrp.MrpSyncCoordinator>();
 builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Mrp.IMrpBackgroundSap, SAPB1.Api.Services.Ppc.Mrp.MrpBackgroundSap>();
 builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.FiniteScheduler>();

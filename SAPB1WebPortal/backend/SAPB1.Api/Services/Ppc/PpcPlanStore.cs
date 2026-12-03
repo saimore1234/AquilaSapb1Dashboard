@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text.Json;
 using Dapper;
 using Microsoft.Data.SqlClient;
 using SAPB1.Api.DTOs.Common;
@@ -44,7 +45,13 @@ public class PpcPlan
     public int? MrpVersionNo { get; set; }
     public string? MrpNumber => MrpId is int m ? $"MRP-{m:D6}" : null;
     public int LineCount { get; set; }
+    /// <summary>"Sales Order", or null for manual lines.</summary>
+    public string? GetItemsFrom { get; set; }
+    /// <summary>Set for a plan made on the production plan screen (sub-assemblies and raw materials); null for a simple plan.</summary>
+    public PpcPlanOptions? Options { get; set; }
     public List<PpcPlanLine> Lines { get; set; } = new();
+    /// <summary>Raw materials to purchase or to transfer (production plan screen only).</summary>
+    public List<PpcPlanMaterial> Materials { get; set; } = new();
     public List<PpcPlanHistoryEntry> History { get; set; } = new();
 }
 
@@ -65,6 +72,92 @@ public class PpcPlanLine
     public DateTime PlannedStart { get; set; }
     public DateTime PlannedEnd { get; set; }
     public int LeadTimeDays { get; set; }
+    public string LineType { get; set; } = PpcPlanLineType.Assembly;
+    public int BomLevel { get; set; }
+    public string? ParentItemCode { get; set; }
+    public string? ManufacturingType { get; set; }
+    public string? BomSource { get; set; }
+    public string? BomRef { get; set; }
+    public int? BomVersion { get; set; }
+    public string? Uom { get; set; }
+}
+
+public static class PpcPlanLineType
+{
+    public const string Assembly = "Assembly";
+    public const string SubAssembly = "SubAssembly";
+    public const string InHouse = "In House";
+    public const string Subcontract = "Subcontract";
+}
+
+/// <summary>The production plan's options, as on ERPNext's production plan: sub-assemblies and material request planning.</summary>
+public class PpcPlanOptions
+{
+    /// <summary>One row per sub-assembly item and warehouse instead of one per parent.</summary>
+    public bool ConsolidateSubAssemblies { get; set; }
+    /// <summary>Sub-assemblies already in stock (on hand less committed) are taken from stock: only the rest is made.</summary>
+    public bool SkipAvailableSubAssemblies { get; set; }
+    public string? SubAssemblyWarehouse { get; set; }
+    public bool IncludeNonStockItems { get; set; }
+    /// <summary>The raw materials of subcontracted sub-assemblies (supplied to the subcontractor) are planned too.</summary>
+    public bool IncludeSubcontractedItems { get; set; }
+    public bool ConsiderMinimumOrderQty { get; set; }
+    public bool IncludeSafetyStock { get; set; }
+    /// <summary>Plan the whole BOM quantity, whatever is in stock.</summary>
+    public bool IgnoreAvailableStock { get; set; }
+    public string? RawMaterialsWarehouse { get; set; }
+
+    public static PpcPlanOptions Validate(PpcPlanOptions o)
+    {
+        static string? W(string? w) => string.IsNullOrWhiteSpace(w) ? null : w.Trim().Length > 8 ? throw new ArgumentException("A warehouse code has at most 8 characters.") : w.Trim();
+        return new PpcPlanOptions
+        {
+            ConsolidateSubAssemblies = o.ConsolidateSubAssemblies, SkipAvailableSubAssemblies = o.SkipAvailableSubAssemblies, SubAssemblyWarehouse = W(o.SubAssemblyWarehouse),
+            IncludeNonStockItems = o.IncludeNonStockItems, IncludeSubcontractedItems = o.IncludeSubcontractedItems, ConsiderMinimumOrderQty = o.ConsiderMinimumOrderQty,
+            IncludeSafetyStock = o.IncludeSafetyStock, IgnoreAvailableStock = o.IgnoreAvailableStock, RawMaterialsWarehouse = W(o.RawMaterialsWarehouse)
+        };
+    }
+}
+
+/// <summary>A raw material row of a production plan: to purchase, or to transfer into the warehouse where it is used.</summary>
+public class PpcPlanMaterial
+{
+    public const string Purchase = "Purchase";
+    public const string Transfer = "Transfer";
+    public int Id { get; set; }
+    public int PlanId { get; set; }
+    public string ItemCode { get; set; } = "";
+    public string? ItemName { get; set; }
+    public string? Uom { get; set; }
+    public string Warehouse { get; set; } = "";
+    public string MaterialType { get; set; } = Purchase;
+    public decimal BomQty { get; set; }
+    public decimal? AvailableQty { get; set; }
+    public decimal SafetyStock { get; set; }
+    public decimal? MinOrderQty { get; set; }
+    public decimal PlanQty { get; set; }
+    public DateTime RequiredBy { get; set; }
+    public string? SupplierCode { get; set; }
+    public string? SupplierName { get; set; }
+    public string? Calculation { get; set; }
+    public int? PurchaseRequestId { get; set; }
+    public string? PurchaseRequestNumber => PurchaseRequestId is int r ? $"PRQ-{r:D6}" : null;
+}
+
+public class PpcPlanMaterialInput
+{
+    public string? ItemCode { get; set; }
+    public string? Warehouse { get; set; }
+    public string? MaterialType { get; set; }
+    public decimal BomQty { get; set; }
+    public decimal? AvailableQty { get; set; }
+    public decimal SafetyStock { get; set; }
+    public decimal? MinOrderQty { get; set; }
+    public decimal PlanQty { get; set; }
+    public DateTime? RequiredBy { get; set; }
+    public string? SupplierCode { get; set; }
+    public string? SupplierName { get; set; }
+    public string? Calculation { get; set; }
 }
 
 public class PpcPlanHistoryEntry
@@ -148,6 +241,13 @@ public class SqlPpcPlanStore
         if (plan is null) return null;
         plan.Lines = (await db.QueryAsync<PpcPlanLine>(new CommandDefinition("SELECT * FROM dbo.PpcPlanLines WHERE PlanId = @Id ORDER BY RequiredDate, Id", new { Id = id }, cancellationToken: ct))).ToList();
         plan.History = (await db.QueryAsync<PpcPlanHistoryEntry>(new CommandDefinition("SELECT Action, Detail, ChangedBy, ChangedAt FROM dbo.PpcPlanHistory WHERE PlanId = @Id ORDER BY Id DESC", new { Id = id }, cancellationToken: ct))).ToList();
+        if (await HasProductionPlanningAsync(db, null))
+        {
+            var extra = await db.QuerySingleAsync<(string? OptionsJson, string? GetItemsFrom)>("SELECT OptionsJson, GetItemsFrom FROM dbo.PpcPlans WHERE Id = @Id", new { Id = id });
+            plan.Options = extra.OptionsJson is null ? null : JsonSerializer.Deserialize<PpcPlanOptions>(extra.OptionsJson, Json);
+            plan.GetItemsFrom = extra.GetItemsFrom;
+            plan.Materials = (await db.QueryAsync<PpcPlanMaterial>("SELECT * FROM dbo.PpcPlanMaterials WHERE PlanId = @Id ORDER BY MaterialType, ItemCode, Id", new { Id = id })).ToList();
+        }
         plan.LineCount = plan.Lines.Count;
         return plan;
     });
@@ -155,13 +255,36 @@ public class SqlPpcPlanStore
     private static Task<int> LogAsync(IDbConnection db, IDbTransaction tx, int planId, string action, string? detail, string user) =>
         db.ExecuteAsync("INSERT INTO dbo.PpcPlanHistory (PlanId, Action, Detail, ChangedBy) VALUES (@planId, @action, @detail, @user)", new { planId, action, detail, user }, tx);
 
-    private static async Task InsertLinesAsync(IDbConnection db, IDbTransaction tx, int planId, IEnumerable<PpcPlanLine> lines)
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    /// <summary>db/033 adds the production plan screen's columns and raw materials; before it, plans work as they always did.</summary>
+    internal static Task<bool> HasProductionPlanningAsync(IDbConnection db, IDbTransaction? tx) =>
+        db.ExecuteScalarAsync<bool>("SELECT CASE WHEN OBJECT_ID('dbo.PpcPlanMaterials') IS NOT NULL AND COL_LENGTH('dbo.PpcPlanLines', 'LineType') IS NOT NULL THEN 1 ELSE 0 END", transaction: tx);
+
+    private static async Task InsertLinesAsync(IDbConnection db, IDbTransaction tx, int planId, PpcPlan plan)
     {
-        foreach (var l in lines)
+        var full = await HasProductionPlanningAsync(db, tx);
+        if (!full && (plan.Options is not null || plan.Materials.Count > 0 || plan.Lines.Any(l => l.LineType != PpcPlanLineType.Assembly)))
+            throw new PpcNotSetUpException("Production plans with sub-assemblies and raw materials", "db/033_PpcProductionPlanning.sql");
+        foreach (var l in plan.Lines)
         {
             l.PlanId = planId;
-            await db.ExecuteAsync(@"INSERT INTO dbo.PpcPlanLines (PlanId, SoDocEntry, SoDocNum, SoLineNum, CustomerCode, CustomerName, ItemCode, ItemName, Warehouse, Quantity, RequiredDate, PlannedStart, PlannedEnd, LeadTimeDays)
-                VALUES (@PlanId, @SoDocEntry, @SoDocNum, @SoLineNum, @CustomerCode, @CustomerName, @ItemCode, @ItemName, @Warehouse, @Quantity, @RequiredDate, @PlannedStart, @PlannedEnd, @LeadTimeDays)", l, tx);
+            await db.ExecuteAsync(full
+                ? @"INSERT INTO dbo.PpcPlanLines (PlanId, SoDocEntry, SoDocNum, SoLineNum, CustomerCode, CustomerName, ItemCode, ItemName, Warehouse, Quantity, RequiredDate, PlannedStart, PlannedEnd, LeadTimeDays,
+                        LineType, BomLevel, ParentItemCode, ManufacturingType, BomSource, BomRef, BomVersion, Uom)
+                    VALUES (@PlanId, @SoDocEntry, @SoDocNum, @SoLineNum, @CustomerCode, @CustomerName, @ItemCode, @ItemName, @Warehouse, @Quantity, @RequiredDate, @PlannedStart, @PlannedEnd, @LeadTimeDays,
+                        @LineType, @BomLevel, @ParentItemCode, @ManufacturingType, @BomSource, @BomRef, @BomVersion, @Uom)"
+                : @"INSERT INTO dbo.PpcPlanLines (PlanId, SoDocEntry, SoDocNum, SoLineNum, CustomerCode, CustomerName, ItemCode, ItemName, Warehouse, Quantity, RequiredDate, PlannedStart, PlannedEnd, LeadTimeDays)
+                    VALUES (@PlanId, @SoDocEntry, @SoDocNum, @SoLineNum, @CustomerCode, @CustomerName, @ItemCode, @ItemName, @Warehouse, @Quantity, @RequiredDate, @PlannedStart, @PlannedEnd, @LeadTimeDays)", l, tx);
+        }
+        if (!full) return;
+        await db.ExecuteAsync("UPDATE dbo.PpcPlans SET OptionsJson = @options, GetItemsFrom = @GetItemsFrom WHERE Id = @planId",
+            new { options = plan.Options is null ? null : JsonSerializer.Serialize(plan.Options, Json), plan.GetItemsFrom, planId }, tx);
+        foreach (var m in plan.Materials)
+        {
+            m.PlanId = planId;
+            await db.ExecuteAsync(@"INSERT INTO dbo.PpcPlanMaterials (PlanId, ItemCode, ItemName, Uom, Warehouse, MaterialType, BomQty, AvailableQty, SafetyStock, MinOrderQty, PlanQty, RequiredBy, SupplierCode, SupplierName, Calculation)
+                VALUES (@PlanId, @ItemCode, @ItemName, @Uom, @Warehouse, @MaterialType, @BomQty, @AvailableQty, @SafetyStock, @MinOrderQty, @PlanQty, @RequiredBy, @SupplierCode, @SupplierName, @Calculation)", m, tx);
         }
     }
 
@@ -197,7 +320,7 @@ public class SqlPpcPlanStore
             VALUES (@Company, @Name, @PlanDate, @PeriodFrom, @PeriodTo, @Warehouse, @Priority, @Status, @Remarks, @User, @User);
             SELECT CAST(SCOPE_IDENTITY() AS INT);",
             new { Company = company, plan.Name, plan.PlanDate, plan.PeriodFrom, plan.PeriodTo, plan.Warehouse, plan.Priority, Status = PpcPlanStatus.Draft, plan.Remarks, User = user }, tx, cancellationToken: ct));
-        await InsertLinesAsync(db, tx, id, plan.Lines);
+        await InsertLinesAsync(db, tx, id, plan);
         await LogAsync(db, tx, id, "Created", $"{plan.Lines.Count} line(s)", user);
         return id;
     });
@@ -216,8 +339,8 @@ public class SqlPpcPlanStore
         await TouchEditableAsync(db, tx, company, id, version, user);
         await db.ExecuteAsync(@"UPDATE dbo.PpcPlans SET Name = @Name, PlanDate = @PlanDate, PeriodFrom = @PeriodFrom, PeriodTo = @PeriodTo, Warehouse = @Warehouse, Priority = @Priority, Remarks = @Remarks
             WHERE Id = @Id", new { plan.Name, plan.PlanDate, plan.PeriodFrom, plan.PeriodTo, plan.Warehouse, plan.Priority, plan.Remarks, Id = id }, tx);
-        await db.ExecuteAsync("DELETE FROM dbo.PpcPlanLines WHERE PlanId = @id", new { id }, tx);
-        await InsertLinesAsync(db, tx, id, plan.Lines);
+        await db.ExecuteAsync("IF OBJECT_ID('dbo.PpcPlanMaterials') IS NOT NULL DELETE FROM dbo.PpcPlanMaterials WHERE PlanId = @id; DELETE FROM dbo.PpcPlanLines WHERE PlanId = @id", new { id }, tx);
+        await InsertLinesAsync(db, tx, id, plan);
         await LogAsync(db, tx, id, "Edited", $"{plan.Lines.Count} line(s)", user);
         return true;
     });
@@ -244,7 +367,7 @@ public class SqlPpcPlanStore
     {
         var found = await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.PpcPlans WITH (UPDLOCK) WHERE CompanyCode = @company AND Id = @id AND Version = @version AND Status = 'Draft'", new { company, id, version }, tx);
         if (found != 1) throw new PpcConflictException("Only a draft plan can be deleted, and it must not have changed since you opened it.");
-        await db.ExecuteAsync("DELETE FROM dbo.PpcPlanHistory WHERE PlanId = @id; DELETE FROM dbo.PpcPlanLines WHERE PlanId = @id; DELETE FROM dbo.PpcPlans WHERE Id = @id;", new { id }, tx);
+        await db.ExecuteAsync("DELETE FROM dbo.PpcPlanHistory WHERE PlanId = @id; IF OBJECT_ID('dbo.PpcPlanMaterials') IS NOT NULL DELETE FROM dbo.PpcPlanMaterials WHERE PlanId = @id; DELETE FROM dbo.PpcPlanLines WHERE PlanId = @id; DELETE FROM dbo.PpcPlans WHERE Id = @id;", new { id }, tx);
         return true;
     });
 

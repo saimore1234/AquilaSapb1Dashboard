@@ -54,6 +54,8 @@ public class WorkOrderOperation
     public bool QualityCheck { get; set; }
     public string? Instructions { get; set; }
     public decimal BatchSize { get; set; } = 1;
+    /// <summary>ERPNext "Fixed Time": the operation's time does not grow with the quantity.</summary>
+    public bool FixedTime { get; set; }
     public decimal HourRate { get; set; }
     public int? DependsOnSeq { get; set; }
     /// <summary>Method C: the semi-finished item this operation hands to the next one.</summary>
@@ -361,7 +363,7 @@ public partial class ExecutionService
         var args = new { company, id };
         order.Materials = (await db.QueryAsync<WorkOrderMaterial>("SELECT ItemCode, ItemName, Uom, Warehouse, PerUnit, RequiredQty, ScrapPercent, Rate, OperationSeq FROM dbo.PpcWorkOrderMaterials WHERE WorkOrderId = @id ORDER BY Id", args, tx)).ToList();
         order.Operations = (await db.QueryAsync<WorkOrderOperation>(
-            "SELECT Id, Sequence, OperationId, OperationCode, OperationName, WorkstationId, WorkstationName, SetupMinutes, RunMinutes, Mandatory, QualityCheck, Instructions, BatchSize, HourRate, DependsOnSeq, PlannedStart, PlannedEnd, OutputItemCode FROM dbo.PpcWorkOrderOperations WHERE WorkOrderId = @id ORDER BY Sequence", args, tx)).ToList();
+            "SELECT Id, Sequence, OperationId, OperationCode, OperationName, WorkstationId, WorkstationName, SetupMinutes, RunMinutes, Mandatory, QualityCheck, Instructions, BatchSize, FixedTime, HourRate, DependsOnSeq, PlannedStart, PlannedEnd, OutputItemCode FROM dbo.PpcWorkOrderOperations WHERE WorkOrderId = @id ORDER BY Sequence", args, tx)).ToList();
         order.JobCards = (await db.QueryAsync<JobCard>($"{CardSelect} WHERE c.CompanyCode = @company AND c.WorkOrderId = @id ORDER BY o.Sequence, c.Id", args, tx)).ToList();
         order.Reports = (await db.QueryAsync<ProductionReport>(
             "SELECT Id, OperationRowId, JobCardId, GoodQty, RejectedQty, ProductionDate, Shift, OperatorName, Remarks, ReportedBy, ReportedAt, ReversedAt, ReversedBy, ReversalReason FROM dbo.PpcProductionReports WHERE CompanyCode = @company AND WorkOrderId = @id ORDER BY Id", args, tx)).ToList();
@@ -380,7 +382,7 @@ public partial class ExecutionService
         foreach (var step in order.Operations)
         {
             var rows = counted.Where(r => r.OperationRowId == step.Id).ToList();
-            step.PlannedMinutes = BomService.OperationMinutes(step.SetupMinutes, step.RunMinutes, step.BatchSize, order.Quantity);
+            step.PlannedMinutes = BomService.OperationMinutes(step.SetupMinutes, step.RunMinutes, step.BatchSize, order.Quantity, step.FixedTime);
             step.AvailableQty = handed;
             step.GoodQty = rows.Sum(r => r.GoodQty);
             step.RejectedQty = rows.Sum(r => r.RejectedQty);
@@ -523,9 +525,9 @@ public partial class ExecutionService
             await db.ExecuteAsync("INSERT INTO dbo.PpcWorkOrderMaterials (WorkOrderId, ItemCode, ItemName, Uom, Warehouse, PerUnit, RequiredQty, ScrapPercent, Rate, OperationSeq) VALUES (@id, @ItemCode, @ItemName, @Uom, @Warehouse, @PerUnit, @RequiredQty, @ScrapPercent, @Rate, @OperationSeq)",
                 new { id, m.ItemCode, m.ItemName, m.Uom, m.Warehouse, m.PerUnit, m.RequiredQty, m.ScrapPercent, m.Rate, m.OperationSeq }, tx);
         foreach (var l in steps)
-            await db.ExecuteAsync(@"INSERT INTO dbo.PpcWorkOrderOperations (WorkOrderId, Sequence, OperationId, OperationCode, OperationName, WorkstationId, WorkstationName, SetupMinutes, RunMinutes, Mandatory, QualityCheck, Instructions, BatchSize, HourRate, DependsOnSeq, PlannedStart, PlannedEnd)
-                VALUES (@id, @Sequence, @OperationId, @OperationCode, @OperationName, @WorkstationId, @WorkstationName, @SetupMinutes, @RunMinutes, @Mandatory, @QualityCheck, @Instructions, @BatchSize, @HourRate, @DependsOnSeq, @PlannedStart, @PlannedEnd)",
-                new { id, l.Sequence, l.OperationId, l.OperationCode, l.OperationName, l.WorkstationId, l.WorkstationName, l.SetupMinutes, l.RunMinutes, l.Mandatory, l.QualityCheck, l.Instructions, l.BatchSize, l.HourRate, l.DependsOnSeq, l.PlannedStart, l.PlannedEnd }, tx);
+            await db.ExecuteAsync(@"INSERT INTO dbo.PpcWorkOrderOperations (WorkOrderId, Sequence, OperationId, OperationCode, OperationName, WorkstationId, WorkstationName, SetupMinutes, RunMinutes, Mandatory, QualityCheck, Instructions, BatchSize, FixedTime, HourRate, DependsOnSeq, PlannedStart, PlannedEnd)
+                VALUES (@id, @Sequence, @OperationId, @OperationCode, @OperationName, @WorkstationId, @WorkstationName, @SetupMinutes, @RunMinutes, @Mandatory, @QualityCheck, @Instructions, @BatchSize, @FixedTime, @HourRate, @DependsOnSeq, @PlannedStart, @PlannedEnd)",
+                new { id, l.Sequence, l.OperationId, l.OperationCode, l.OperationName, l.WorkstationId, l.WorkstationName, l.SetupMinutes, l.RunMinutes, l.Mandatory, l.QualityCheck, l.Instructions, l.BatchSize, l.FixedTime, l.HourRate, l.DependsOnSeq, l.PlannedStart, l.PlannedEnd }, tx);
     }
 
     private sealed record Target(string ItemCode, string? ItemName, string Warehouse, DateTime? Due, decimal? PlanQuantity);
@@ -634,7 +636,7 @@ public partial class ExecutionService
     private sealed record OperationPlan(List<WorkOrderOperation> Steps, string From, int? RoutingId, string? RoutingCode, int? RoutingVersion, bool Suggested, string? Note);
 
     /// <summary>The BOM's own operations drive the work order. Only a BOM without operations falls back to a routing (the only valid one is chosen for job card orders).</summary>
-    private async Task<OperationPlan> OperationsAsync(string company, string itemCode, string mode, int? routingId, BomDocument doc, decimal quantity)
+    private async Task<OperationPlan> OperationsAsync(string company, string itemCode, string mode, int? routingId, BomDocument doc, decimal quantity, bool advisory = false)
     {
         if (doc.Operations.Count > 0)
         {
@@ -646,15 +648,15 @@ public partial class ExecutionService
                     if (status != "Active") throw new ArgumentException($"Operation {o.OperationCode} of BOM {doc.Reference} is not active.");
                     var station = await db.QuerySingleOrDefaultAsync<(string Name, string Status)?>("SELECT Name, Status FROM dbo.PpcWorkstations WHERE CompanyCode = @company AND Id = @WorkstationId", new { company, o.WorkstationId });
                     if (station is not { } w) throw new ArgumentException($"Workstation {o.WorkstationName} of BOM {doc.Reference} no longer exists.");
-                    if (CalendarService.NotAssignable(w.Status) is not null) throw new PpcConflictException($"Workstation {w.Name} is {w.Status} and cannot be used.");
+                    if (!advisory && CalendarService.NotAssignable(w.Status) is not null) throw new PpcConflictException($"Workstation {w.Name} is {w.Status} and cannot be used.");
                 }
                 return true;
             });
             var steps = doc.Operations.OrderBy(o => o.Sequence).Select(o => new WorkOrderOperation
             {
                 Sequence = o.Sequence, OperationId = o.OperationId, OperationCode = o.OperationCode, OperationName = o.OperationName, WorkstationId = o.WorkstationId, WorkstationName = o.WorkstationName,
-                SetupMinutes = o.SetupMinutes, RunMinutes = o.RunMinutes, BatchSize = o.BatchSize, HourRate = o.HourRate, Mandatory = o.Mandatory, QualityCheck = o.QualityCheck, DependsOnSeq = o.DependsOnSeq,
-                Instructions = o.Instructions, PlannedMinutes = BomService.OperationMinutes(o.SetupMinutes, o.RunMinutes, o.BatchSize, quantity)
+                SetupMinutes = o.SetupMinutes, RunMinutes = o.RunMinutes, BatchSize = o.BatchSize, FixedTime = o.FixedTime, HourRate = o.HourRate, Mandatory = o.Mandatory, QualityCheck = o.QualityCheck, DependsOnSeq = o.DependsOnSeq,
+                Instructions = o.Instructions, PlannedMinutes = BomService.OperationMinutes(o.SetupMinutes, o.RunMinutes, o.BatchSize, quantity, o.FixedTime)
             }).ToList();
             return new OperationPlan(steps, "BOM", null, null, null, false, routingId is null ? null : "The BOM has its own operations, so the routing you chose was not used.");
         }
@@ -665,7 +667,7 @@ public partial class ExecutionService
     }
 
     /// <summary>What a work order would contain, with current SAP stock. Stores nothing. For an existing draft the saved BOM copy is shown, not the live BOM.</summary>
-    public async Task<WorkOrderPreview> PreviewAsync(string company, WorkOrderInput input, int? existingId = null)
+    public async Task<WorkOrderPreview> PreviewAsync(string company, WorkOrderInput input, int? existingId = null, bool advisory = false)
     {
         var quantity = Quantity(input.Quantity, "Quantity");
         var mode = ModeOf(input.ExecutionMode);
@@ -690,7 +692,8 @@ public partial class ExecutionService
             }
         if (materials.Any(m => m.ShortageQty > 0)) warnings.Add($"{materials.Count(m => m.ShortageQty > 0)} material(s) are short. The work order can still be created.");
 
-        var ops = await OperationsAsync(company, target.ItemCode, mode, input.RoutingId, plan.Doc, quantity);
+        // advisory (machine recommendations): a BOM machine under maintenance is not an error here, the recommender ranks the alternatives
+        var ops = await OperationsAsync(company, target.ItemCode, mode, input.RoutingId, plan.Doc, quantity, advisory);
         var schedule = await ScheduleAsync(company, ops.Steps, start);
         warnings.AddRange(schedule.Warnings);
         if (ops.Note is not null) warnings.Add(ops.Note);

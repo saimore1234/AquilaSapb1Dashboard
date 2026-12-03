@@ -51,6 +51,8 @@ public class BomOperation
     /// <summary>Minutes per batch of <see cref="BatchSize"/> units.</summary>
     public decimal RunMinutes { get; set; }
     public decimal BatchSize { get; set; } = 1;
+    /// <summary>ERPNext "Fixed Time": setup and run minutes are taken once, whatever the quantity.</summary>
+    public bool FixedTime { get; set; }
     public decimal HourRate { get; set; }
     public bool Mandatory { get; set; } = true;
     public bool QualityCheck { get; set; }
@@ -175,7 +177,7 @@ public class BomSnapshotData
 }
 
 public record BomLineInput(int? LineNo, string? ItemCode, decimal Quantity, decimal ScrapPercent, string? Warehouse, decimal? Rate, int? OperationSeq, string? Remarks);
-public record BomOperationInput(int Sequence, int OperationId, int? WorkstationId, decimal SetupMinutes, decimal RunMinutes, decimal? BatchSize, decimal? HourRate, bool Mandatory, bool QualityCheck, int? DependsOnSeq, string? Instructions);
+public record BomOperationInput(int Sequence, int OperationId, int? WorkstationId, decimal SetupMinutes, decimal RunMinutes, decimal? BatchSize, decimal? HourRate, bool Mandatory, bool QualityCheck, int? DependsOnSeq, string? Instructions, bool FixedTime = false);
 public record BomInput(string? ItemCode, decimal Quantity, DateTime? EffectiveFrom, DateTime? EffectiveTo, bool MultiLevel, string? Instructions, string? Remarks, List<BomLineInput>? Lines, List<BomOperationInput>? Operations, int Version);
 public record BomStatusInput(string? To, int Version);
 public record BomDuplicateInput(string? ItemCode, int? VersionNo);
@@ -278,7 +280,7 @@ public class BomService
     private static async Task<BomDocument> LoadPortalAsync(IDbConnection db, IDbTransaction? tx, BomDocument doc)
     {
         doc.Lines = (await db.QueryAsync<BomLine>("SELECT LineNumber AS [LineNo], ItemCode, ItemName, Uom, Quantity, ScrapPercent, Warehouse, Rate, OperationSeq, Remarks FROM dbo.PpcBomItems WHERE BomId = @Id ORDER BY LineNumber", new { doc.Id }, tx)).ToList();
-        doc.Operations = (await db.QueryAsync<BomOperation>("SELECT Sequence, OperationId, OperationCode, OperationName, WorkstationId, WorkstationName, SetupMinutes, RunMinutes, BatchSize, HourRate, Mandatory, QualityCheck, DependsOnSeq, Instructions FROM dbo.PpcBomOperations WHERE BomId = @Id ORDER BY Sequence", new { doc.Id }, tx)).ToList();
+        doc.Operations = (await db.QueryAsync<BomOperation>("SELECT Sequence, OperationId, OperationCode, OperationName, WorkstationId, WorkstationName, SetupMinutes, RunMinutes, BatchSize, FixedTime, HourRate, Mandatory, QualityCheck, DependsOnSeq, Instructions FROM dbo.PpcBomOperations WHERE BomId = @Id ORDER BY Sequence", new { doc.Id }, tx)).ToList();
         return doc;
     }
 
@@ -480,11 +482,27 @@ public class BomService
         return await GetAsync(company, choices.SuggestedSource!, choices.SuggestedCode, choices.SuggestedVersion);
     }
 
-    /// <summary>Minutes of one operation for a quantity: setup once, run per batch of units.</summary>
-    public static decimal OperationMinutes(decimal setup, decimal run, decimal batchSize, decimal quantity)
+    /// <summary>
+    /// Minutes of one operation for a quantity. Setup is taken once; the run time depends on the time basis:
+    ///   per unit  (batch size 1):  setup + quantity x run
+    ///   per batch (batch size n):  setup + ceiling(quantity / n) x run
+    ///   fixed     (ERPNext fixed_time): setup + run, whatever the quantity
+    /// </summary>
+    public static decimal OperationMinutes(decimal setup, decimal run, decimal batchSize, decimal quantity, bool fixedTime = false)
     {
+        if (fixedTime) return setup + run;
         var batches = batchSize <= 1 ? quantity : Math.Ceiling(quantity / batchSize);
         return setup + run * batches;
+    }
+
+    /// <summary>The time basis of an operation and its duration written out with the figures used.</summary>
+    public static (string Basis, string Formula) OperationTimeFormula(decimal setup, decimal run, decimal batchSize, decimal quantity, bool fixedTime = false)
+    {
+        var total = OperationMinutes(setup, run, batchSize, quantity, fixedTime);
+        string N(decimal v) => PpcEngine.N(v);
+        if (fixedTime) return ("Fixed time per operation", $"setup {N(setup)} + run {N(run)} (fixed, any quantity) = {N(total)} min");
+        if (batchSize <= 1) return ("Per unit", $"setup {N(setup)} + {N(quantity)} × {N(run)} min = {N(total)} min");
+        return ("Per batch", $"setup {N(setup)} + ceiling({N(quantity)} ÷ {N(batchSize)}) × {N(run)} min = {N(total)} min");
     }
 
     public async Task<BomCosting> CostAsync(string company, BomDocument doc, decimal? quantity = null)
@@ -502,7 +520,7 @@ public class BomService
         }
         foreach (var o in doc.Operations)
         {
-            var minutes = OperationMinutes(o.SetupMinutes, o.RunMinutes, o.BatchSize, qty);
+            var minutes = OperationMinutes(o.SetupMinutes, o.RunMinutes, o.BatchSize, qty, o.FixedTime);
             costing.Operations.Add(new BomCostOperation { Sequence = o.Sequence, OperationName = o.OperationName, WorkstationName = o.WorkstationName, Minutes = minutes, HourRate = o.HourRate, Cost = decimal.Round(minutes / 60m * o.HourRate, 2) });
         }
         costing.MaterialCost = costing.Materials.Sum(l => decimal.Round(l.Quantity * l.Rate, 2));
@@ -594,7 +612,7 @@ public class BomService
             if (o.DependsOnSeq is int dep && !(dep < o.Sequence && ops.Any(x => x.Sequence == dep))) throw new ArgumentException($"Operation {o.Sequence} depends on {dep}, which must be an earlier operation of this BOM.");
             doc.Operations.Add(new BomOperation
             {
-                Sequence = o.Sequence, OperationId = op.Id, OperationCode = op.Code, OperationName = op.Name, WorkstationId = station.Id, WorkstationName = station.Name, SetupMinutes = o.SetupMinutes, RunMinutes = o.RunMinutes, BatchSize = batch,
+                Sequence = o.Sequence, OperationId = op.Id, OperationCode = op.Code, OperationName = op.Name, WorkstationId = station.Id, WorkstationName = station.Name, SetupMinutes = o.SetupMinutes, RunMinutes = o.RunMinutes, BatchSize = batch, FixedTime = o.FixedTime,
                 HourRate = o.HourRate ?? station.CostRatePerHour ?? 0, Mandatory = o.Mandatory, QualityCheck = o.QualityCheck, DependsOnSeq = o.DependsOnSeq, Instructions = Text(o.Instructions, "Operation instructions", 2000)
             });
         }
@@ -610,9 +628,9 @@ public class BomService
             await db.ExecuteAsync("INSERT INTO dbo.PpcBomItems (BomId, LineNumber, ItemCode, ItemName, Uom, Quantity, ScrapPercent, Warehouse, Rate, OperationSeq, Remarks) VALUES (@id, @LineNo, @ItemCode, @ItemName, @Uom, @Quantity, @ScrapPercent, @Warehouse, @Rate, @OperationSeq, @Remarks)",
                 new { id, l.LineNo, l.ItemCode, l.ItemName, l.Uom, l.Quantity, l.ScrapPercent, l.Warehouse, l.Rate, l.OperationSeq, l.Remarks }, tx);
         foreach (var o in doc.Operations)
-            await db.ExecuteAsync(@"INSERT INTO dbo.PpcBomOperations (BomId, Sequence, OperationId, OperationCode, OperationName, WorkstationId, WorkstationName, SetupMinutes, RunMinutes, BatchSize, HourRate, Mandatory, QualityCheck, DependsOnSeq, Instructions)
-                VALUES (@id, @Sequence, @OperationId, @OperationCode, @OperationName, @WorkstationId, @WorkstationName, @SetupMinutes, @RunMinutes, @BatchSize, @HourRate, @Mandatory, @QualityCheck, @DependsOnSeq, @Instructions)",
-                new { id, o.Sequence, o.OperationId, o.OperationCode, o.OperationName, o.WorkstationId, o.WorkstationName, o.SetupMinutes, o.RunMinutes, o.BatchSize, o.HourRate, o.Mandatory, o.QualityCheck, o.DependsOnSeq, o.Instructions }, tx);
+            await db.ExecuteAsync(@"INSERT INTO dbo.PpcBomOperations (BomId, Sequence, OperationId, OperationCode, OperationName, WorkstationId, WorkstationName, SetupMinutes, RunMinutes, BatchSize, FixedTime, HourRate, Mandatory, QualityCheck, DependsOnSeq, Instructions)
+                VALUES (@id, @Sequence, @OperationId, @OperationCode, @OperationName, @WorkstationId, @WorkstationName, @SetupMinutes, @RunMinutes, @BatchSize, @FixedTime, @HourRate, @Mandatory, @QualityCheck, @DependsOnSeq, @Instructions)",
+                new { id, o.Sequence, o.OperationId, o.OperationCode, o.OperationName, o.WorkstationId, o.WorkstationName, o.SetupMinutes, o.RunMinutes, o.BatchSize, o.FixedTime, o.HourRate, o.Mandatory, o.QualityCheck, o.DependsOnSeq, o.Instructions }, tx);
     }
 
     private static string Summary(BomDocument d) => $"{d.Reference} for {d.ItemCode}: {d.Lines.Count} components, {d.Operations.Count} operations";
@@ -679,7 +697,7 @@ public class BomService
         else from = await FindPortalAsync(db, tx, company, code, input.VersionNo) ?? throw new KeyNotFoundException("BOM not found.");
         var copy = await BuildAsync(db, tx, company, new BomInput(Text(input.ItemCode, "Finished item", 50) ?? from.ItemCode, from.Quantity, from.EffectiveFrom, from.EffectiveTo, from.MultiLevel, from.Instructions, from.Remarks,
             from.Lines.Where(l => l.Kind != "By-product").Select(l => new BomLineInput(null, l.ItemCode, l.Quantity, l.ScrapPercent, l.Warehouse, l.Rate, l.OperationSeq, l.Remarks)).ToList(),
-            from.Operations.Select(o => new BomOperationInput(o.Sequence, o.OperationId, o.WorkstationId, o.SetupMinutes, o.RunMinutes, o.BatchSize, o.HourRate, o.Mandatory, o.QualityCheck, o.DependsOnSeq, o.Instructions)).ToList(), 0));
+            from.Operations.Select(o => new BomOperationInput(o.Sequence, o.OperationId, o.WorkstationId, o.SetupMinutes, o.RunMinutes, o.BatchSize, o.HourRate, o.Mandatory, o.QualityCheck, o.DependsOnSeq, o.Instructions, o.FixedTime)).ToList(), 0));
         var next = await db.ExecuteScalarAsync<int>("SELECT ISNULL(MAX(CAST(SUBSTRING(BomCode, 5, 20) AS INT)), 0) + 1 FROM dbo.PpcBoms WHERE CompanyCode = @company", new { company }, tx);
         copy.Code = $"BOM-{next:D6}";
         var id = await db.ExecuteScalarAsync<int>(@"INSERT INTO dbo.PpcBoms (CompanyCode, BomCode, VersionNo, ItemCode, ItemName, Uom, Quantity, Status, MultiLevel, EffectiveFrom, EffectiveTo, Instructions, Remarks, CreatedBy, UpdatedBy)

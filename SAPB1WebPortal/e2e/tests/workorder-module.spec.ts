@@ -50,7 +50,7 @@ test('a work order is reviewed, changed, released with its job cards and traced 
   await page.getByRole('tab', { name: 'Costing' }).click();
   const costing = page.locator('[data-panel="costing"]');
   await expect(costing.locator('[data-cost="Planned total"]')).toBeVisible();
-  await expect(costing).toContainText('Labour cost is not shown');
+  await expect(costing).toContainText('labour cost is not calculated');   // no labour rate on the workstation: unknown, not zero
   await page.getByRole('tab', { name: 'Documents' }).click();
   await expect(page.locator('[data-panel="documents"]').getByRole('link', { name: saved.jobCards[0].number })).toBeVisible();
   await page.getByRole('tab', { name: 'Audit History' }).click();

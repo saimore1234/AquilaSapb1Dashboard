@@ -52,7 +52,7 @@ public sealed class PpcApi : IDisposable
         public override TimeZoneInfo LocalTimeZone => RealClock ? TimeZoneInfo.Local : TimeZoneInfo.Utc;
     }
 
-    private static readonly Regex SapTables = new(@"(?<![A-Za-z0-9_'.])(ORDR|RDR1|OITM|OCRD|OITW|OITT|ITT1|OWOR|WOR1|OPOR|POR1|OWHS|OITB|OBTN|OBTQ|OSRN|OSRQ|OBIN|OIBQ)\b");
+    private static readonly Regex SapTables = new(@"(?<![A-Za-z0-9_'.])(ORDR|RDR1|OITM|OCRD|OITW|OITT|ITT1|OWOR|WOR1|OPOR|POR1|OWHS|OITB|OBTN|OBTQ|OSRN|OSRQ|OBIN|OIBQ|OITL|ITL1)\b");
     private string Sap(string sql) => SapTables.Replace(sql, m => $"##ppc{_run}_{m.Value}");
     private string Portal(string sql) => sql.Replace("dbo.", PlansMissing ? $"##none{_run}_" : $"##ppc{_run}_");
 
@@ -221,6 +221,18 @@ public sealed class PpcApi : IDisposable
         var schedulingScript = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "029_PpcProductionScheduling.sql"));
         _holder.Execute(Portal(schedulingScript));
         _holder.Execute(Portal(schedulingScript));
+        var calculationScript = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "030_PpcCalculationEngines.sql"));
+        _holder.Execute(Portal(calculationScript));
+        _holder.Execute(Portal(calculationScript));
+        var batchScript = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "031_PpcBatchSelection.sql"));
+        _holder.Execute(Portal(batchScript));
+        _holder.Execute(Portal(batchScript));
+        var recommendationScript = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "032_PpcMachineRecommendations.sql"));
+        _holder.Execute(Portal(recommendationScript));
+        _holder.Execute(Portal(recommendationScript));
+        var productionPlanScript = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "033_PpcProductionPlanning.sql"));
+        _holder.Execute(Portal(productionPlanScript));
+        _holder.Execute(Portal(productionPlanScript));
         _holder.Execute(Portal(@"CREATE TABLE dbo.Users (Username NVARCHAR(100), DisplayName NVARCHAR(200), IsActive BIT);
             INSERT INTO dbo.Users VALUES ('ravi', 'Ravi', 1), ('meena', 'Meena', 1), ('gone', 'Left', 0), ('operator-user', 'Operator', 1);"));
 
@@ -265,8 +277,10 @@ public sealed class PpcApi : IDisposable
         // batch, serial and bin settings and stock, as SAP keeps them (read only)
         _holder.Execute(Sap(@"ALTER TABLE OITM ADD ManBtchNum CHAR(1) NOT NULL DEFAULT 'N', ManSerNum CHAR(1) NOT NULL DEFAULT 'N';
             ALTER TABLE OWHS ADD BinActivat CHAR(1) NOT NULL DEFAULT 'N';
-            CREATE TABLE OBTN (ItemCode NVARCHAR(50), SysNumber INT, DistNumber NVARCHAR(36));
-            CREATE TABLE OBTQ (ItemCode NVARCHAR(50), SysNumber INT, WhsCode NVARCHAR(8), Quantity DECIMAL(19,6));
+            CREATE TABLE OBTN (ItemCode NVARCHAR(50), SysNumber INT, DistNumber NVARCHAR(36), ExpDate DATETIME NULL, InDate DATETIME NULL, MnfDate DATETIME NULL, Status CHAR(1) NOT NULL DEFAULT '0');
+            CREATE TABLE OBTQ (ItemCode NVARCHAR(50), SysNumber INT, WhsCode NVARCHAR(8), Quantity DECIMAL(19,6), CommitQty DECIMAL(19,6) NOT NULL DEFAULT 0);
+            CREATE TABLE OITL (LogEntry INT, ItemCode NVARCHAR(50), DocType INT, DocEntry INT, DocNum INT, DocDate DATETIME, LocCode NVARCHAR(8), StockEff INT);
+            CREATE TABLE ITL1 (LogEntry INT, ItemCode NVARCHAR(50), SysNumber INT, Quantity DECIMAL(19,6));
             CREATE TABLE OSRN (ItemCode NVARCHAR(50), SysNumber INT, DistNumber NVARCHAR(36));
             CREATE TABLE OSRQ (ItemCode NVARCHAR(50), SysNumber INT, WhsCode NVARCHAR(8), Quantity DECIMAL(19,6));
             CREATE TABLE OBIN (AbsEntry INT, WhsCode NVARCHAR(8), BinCode NVARCHAR(228));

@@ -5,6 +5,7 @@ import { useToast } from '../../../context/ToastContext';
 import { errorText } from '../api';
 import { day, qty } from '../shared';
 import { execution, type WorkOrder } from './api';
+import { MrpMachineCheck } from '../mrp/MrpMachineCheck';
 
 /** Ranked machines per operation with the reasons. Showing a recommendation reserves nothing; "Use" changes the machine, with a reason. */
 export function MachinePanel({ order, canEdit, onChanged }: { order: WorkOrder; canEdit: boolean; onChanged: () => void }) {
@@ -43,6 +44,12 @@ export function MachinePanel({ order, canEdit, onChanged }: { order: WorkOrder; 
         <h2 className="font-semibold text-ink-primary flex items-center gap-2"><Cpu className="h-4 w-4" /> Machine recommendation</h2>
         <button className="btn-secondary" onClick={load}>{open ? 'Refresh' : 'Recommend machines'}</button>
       </div>
+      {order.mrpId != null && (
+        <div className="px-4 pb-3 border-b border-border">
+          <MrpMachineCheck workOrderId={order.id} canEdit={canEdit} busy={busy} refreshKey={order.version}
+            onUse={(c) => c.mrpWorkstationId && void use(c.operationRowId, c.mrpWorkstationId, c.mrpWorkstation ?? 'the MRP machine')} />
+        </div>
+      )}
       {open && (error ? <ErrorState message={error} onRetry={load} /> : !data ? <LoadingState /> : (
         <div className="px-4 pb-4 space-y-3">
           <p className="text-xs text-ink-tertiary">{data.note} Machines that fit come from the masters only (the operation's workstation, its default, the same workstation type).</p>

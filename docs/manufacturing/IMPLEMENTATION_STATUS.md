@@ -2,7 +2,63 @@
 
 Branch `feature/production-masters`, HEAD `5f0296e`. **Nothing is committed, pushed or deployed.** The 42 originally staged files are still staged (+5,347 / −50); everything done since is unstaged on top. Protected file `frontend/sap-b1-web/src/native/platform.ts`: untouched.
 
-## MRP Make / Buy / Both and Job Card based material (2026-12-02, latest)
+## Production plan screen (ERPNext-style): sales orders → finished goods → sub-assemblies → raw materials (2026-12-03, latest; uncommitted)
+
+[PRODUCTION_PLAN.md](PRODUCTION_PLAN.md) covers the flow, the rules, the APIs, the hand-off and the limits.
+
+- **Screens:** `/ppc/plans/new` and `/ppc/plans/:id/production`.
+- **Migration:** `033_PpcProductionPlanning.sql`. It only adds things and was applied to Dev after a verified backup.
+- **On approval:** the plan creates draft portal work orders and draft portal purchase requests. Nothing is sent to SAP.
+
+| Check | Result |
+|---|---|
+| Backend tests (isolated LocalDB) | **742 passed, 0 failed, 4 skipped** (+5 `PpcProductionPlanTests`) |
+| Browser tests `production-plan.spec.ts` (demo host) | **2 passed** |
+| Frontend typecheck | **passed** |
+
+## Machine recommendations: sales order → MRP preview → work order → Gantt (2026-12-03; uncommitted)
+
+Rules, scoring formula, APIs, screens and limits: [MACHINE_RECOMMENDATIONS.md](MACHINE_RECOMMENDATIONS.md). Advisory only: nothing reserves capacity, creates a work order or writes to SAP.
+
+| Check | Result |
+|---|---|
+| Backend tests (isolated LocalDB) | **737 passed, 0 failed, 4 skipped** (+11 `PpcMachineRecommendationTests`) |
+| Frontend typecheck and production build | **passed / built** |
+| Browser tests (demo host, made-up data) | **28 passed, 0 failed** (+ `machine-recommendations.spec.ts`: SO → preview → manual choice → incompatible refused → recalculate → approve → work order check → Gantt; layout at 1366/1920/390 px) |
+| Migration `032_PpcMachineRecommendations.sql` on `SapB1Portal_Dev` | applied after a verified copy-only backup (`SapB1Portal_Dev_pre032_20261203_133101.bak`); run twice (re-run safe); existing row counts unchanged. Additive: 3 tables. Rollback script alongside. |
+| Local API | republished and restarted on :5020 |
+
+The work-order preview gained an `advisory` flag, used only by the recommender. With it, a BOM machine under maintenance no longer throws, so the alternatives can be ranked. Work order creation is unchanged.
+
+## Batch selection and batch traceability (2026-12-03; uncommitted)
+
+Rules, screens, APIs and limits: [BATCH_SELECTION.md](BATCH_SELECTION.md). The free-text batch box is replaced everywhere in PPC by one shared batch list, and the server checks every allocation again.
+
+| Check | Result |
+|---|---|
+| Backend tests (isolated LocalDB) | **726 passed, 0 failed, 4 skipped** (+7 `PpcBatchSelectionTests`) |
+| Frontend typecheck and production build | **passed / built** |
+| Browser tests (demo host, made-up data) | **26 passed, 0 failed** (+ `batch-selection.spec.ts`: acceptance flow job card → multi-batch transfer → consumption → return → refresh → traceability) |
+| Migration `031_PpcBatchSelection.sql` on `SapB1Portal_Dev` | applied after a verified copy-only backup (`SapB1Portal_Dev_pre031_20261203_121913.bak`). Additive: 3 columns and 1 filtered index. Rollback script alongside. |
+| Local API | republished and restarted on :5020 |
+
+Purchasing, sales and inventory have no entry screens in the portal (read-only SAP views), so batch selection there needs those modules first.
+
+## MRP and PPC calculation engines (2026-12-03; uncommitted on top of `eedbe0c`)
+
+Formulas, ERPNext sources (v15 commit `377d04a`) and gaps: [PPC_CALCULATION_ENGINES.md](PPC_CALCULATION_ENGINES.md).
+
+| Check | Result |
+|---|---|
+| Backend tests (isolated LocalDB) | **719 passed, 0 failed, 4 skipped** (+11 `PpcCalculationTests` with fixed expected answers, +1 MRP process loss / maximum order / stored trace, +1 fixed-time operation, costing test extended to labour and overhead rates) |
+| Frontend typecheck and production build | **passed / built** |
+| Browser tests (demo host, made-up data) | **25 passed, 0 failed** (+ `calculations.spec.ts`: the MRP, costing and Gantt calculation panels show the server's recorded figures) |
+| Migration `030_PpcCalculationEngines.sql` on `SapB1Portal_Dev` | applied after a verified copy-only backup (`SapB1Portal_Dev_pre030_20261203_104617.bak`). Additive: 8 columns. Rollback script alongside. |
+| Local API | republished and restarted on :5020 |
+
+Behaviour change: open supply due **after** a requirement's date no longer covers it. It is shown as late supply, with a warning.
+
+## MRP Make / Buy / Both and Job Card based material (2026-12-02)
 
 Details, rules, APIs and limitations: [MRP_ITEM_LEVEL_MAKE_BUY_WORKFLOW.md](MRP_ITEM_LEVEL_MAKE_BUY_WORKFLOW.md).
 
