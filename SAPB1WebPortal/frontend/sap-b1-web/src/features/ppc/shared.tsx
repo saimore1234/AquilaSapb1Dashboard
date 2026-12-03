@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { errorText } from './api';
+import { StatusBadge } from './kit/status';
 
 export const qty = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 3 });
 export const day = (iso: string | null | undefined) => (iso ? iso.slice(0, 10).split('-').reverse().join('-') : '—');
@@ -73,7 +74,9 @@ const TONES: Record<string, string> = {
   Proposed: 'badge-info', Rejected: 'badge-danger', Superseded: 'badge-neutral', Handled: 'badge-success',
   Urgent: 'badge-danger', High: 'badge-warning', Normal: 'badge-neutral', Low: 'badge-neutral'
 };
-export const Badge = ({ text }: { text: string }) => <span className={TONES[text] ?? (text === 'Review required' ? 'badge-danger' : 'badge-neutral')}>{text}</span>;
+/** Kept for existing callers; every status now renders through the one StatusBadge. */
+export const Badge = ({ text }: { text: string }) => <StatusBadge status={text} />;
+void TONES;
 
 export function Note({ children, tone = 'info' }: { children: React.ReactNode; tone?: 'info' | 'warning' }) {
   return <div role="note" className={`rounded-lg px-3 py-2 text-sm ${tone === 'warning' ? 'bg-warning-bg text-warning' : 'bg-info-bg text-info'}`}>{children}</div>;

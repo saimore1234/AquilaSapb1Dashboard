@@ -182,11 +182,13 @@ public static class PpcEngine
                         });
 
                     if (net <= 0 || plan.Bom is null) continue;
+                    var exploded = ctx.ExplodeLimit is not null && ctx.ExplodeLimit.TryGetValue((code, warehouse, chunk.Date), out var limit) ? Math.Min(net, Math.Max(0, limit)) : net;
+                    if (exploded <= 0) continue;
                     foreach (var line in Consumed(plan.Bom))
                     {
                         var child = Item(ctx, line.ItemCode);
                         if (!child.Stocked && !child.Phantom) { unplanned.Add(line.ItemCode); continue; }
-                        var quantity = Q(net * line.Quantity / plan.Bom.Quantity);
+                        var quantity = Q(exploded * line.Quantity / plan.Bom.Quantity);
                         if (quantity <= 0) continue;
                         Need(line.ItemCode, ComponentWarehouse(ctx, line, warehouse), new Chunk(orderDate, quantity, 0, chunk.Sources, new[] { code }));
                         level[line.ItemCode] = Math.Max(level[line.ItemCode], level[code] + 1);

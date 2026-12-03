@@ -1,0 +1,155 @@
+import { apiClient } from '../../../api/client';
+import type { Paged } from '../api';
+import type { AuditEntry } from '../masters/api';
+
+export interface Material {
+  itemCode: string; itemName: string | null; uom: string | null; warehouse: string | null; perUnit: number; requiredQty: number; availableQty?: number | null; shortageQty?: number | null; kind?: string | null;
+  scrapPercent: number; scrapQty: number; rate: number; amount: number; onHandQty?: number | null; reservedQty?: number | null; operationSeq?: number | null
+}
+export interface Step {
+  id: number; sequence: number; operationCode: string; operationName: string; workstationId: number; workstationName: string; mandatory: boolean; qualityCheck: boolean;
+  plannedMinutes: number; availableQty: number; goodQty: number; rejectedQty: number; pendingQty: number; instructions: string | null; plannedStart?: string | null; plannedEnd?: string | null; setupMinutes?: number; runMinutes?: number; sequenceNo?: number; batchSize?: number; hourRate?: number; outputItemCode?: string | null; dependsOnSeq?: number | null;
+}
+export interface JobCard {
+  id: number; number: string; workOrderId: number; workOrderNumber: string; operationRowId: number; sequence: number; operationName: string; itemCode: string; quantity: number;
+  workstationId: number; workstationName: string | null; operatorName: string | null; supervisorName: string | null; status: string; workOrderStatus: string;
+  goodQty: number; rejectedQty: number; remainingQty: number; version: number; plannedStart?: string | null; plannedEnd?: string | null; instructions?: string | null; actualMinutes?: number; downtimeMinutes?: number;
+  startedAt?: string | null; completedAt?: string | null;
+}
+export interface Report { id: number; operationRowId: number | null; jobCardId: number | null; goodQty: number; rejectedQty: number; productionDate: string; operatorName: string; remarks: string | null; reportedBy: string; reversedAt: string | null; reversedBy: string | null; reversalReason: string | null }
+export interface WorkOrder {
+  id: number; number: string; planId: number | null; planNumber: string | null; planLineId: number | null; sourceWarehouse: string | null; wipWarehouse: string | null; scrapWarehouse: string | null; plannedStart: string | null; plannedEnd: string | null; itemCode: string; itemName: string | null; warehouse: string; quantity: number;
+  executionMode: 'JobCard' | 'Direct'; routingId: number | null; routingCode: string | null; routingVersion: number | null; bomCode: string; dueDate: string | null; status: string; remarks: string | null;
+  version: number; completedQty: number; rejectedQty: number; reworkedQty: number; remainingQty: number; materials: Material[]; operations: Step[]; jobCards: JobCard[]; reports: Report[];
+  mrpId: number | null; mrpNumber: string | null; mrpVersionNo: number | null; approvedQty: number | null; salesOrderNum: number | null; customerCode: string | null;
+  priority: string | null; planner: string | null; partiallyCompleted: boolean; createdAt: string; createdBy: string; startedAt: string | null; completedAt: string | null;
+  bomSource: 'SAP' | 'Portal' | null; bomRef: string | null; bomVersion: number | null;
+  transferAgainst?: 'WorkOrder' | 'JobCard'; skipTransfer?: boolean; backflush?: 'Manual' | 'BOM' | 'Transferred'; fgPerOperation?: boolean; processLossQty?: number; manufacturingMethod?: 'A' | 'B' | 'C';
+}
+export interface PlanLineForOrder { planId: number; planLineId: number; planName: string; itemCode: string; itemName: string | null; warehouse: string; quantity: number; open: number }
+export interface OrderInput {
+  planId: number | null; planLineId: number | null; quantity: number; executionMode: string; routingId: number | null; remarks: string | null; version: number;
+  itemCode: string; warehouse: string | null; sourceWarehouse: string | null; wipWarehouse: string | null; scrapWarehouse: string | null; plannedStart: string | null; dueDate: string | null;
+  bomSource: string | null; bomRef: string | null; bomVersion: number | null; priority?: string | null; planner?: string | null;
+}
+export interface Preview { itemCode: string; itemName: string | null; warehouse: string | null; materials: Material[]; operations: Step[]; plannedStart: string; plannedEnd: string | null; plannedMinutes: number; warnings: string[]; routingId: number | null; routingCode: string | null; routingSuggested: boolean;
+  bomSource: string | null; bomRef: string | null; bomVersion: number | null; operationsFrom: 'BOM' | 'Routing' | 'None'; materialCost: number; operationCost: number }
+export interface RoutingOption { id: number; code: string; versionNo: number; name: string | null; operations: number }
+export interface RoutingOptions { options: RoutingOption[]; suggestedId: number | null; message: string | null }
+export interface CardInput { workOrderId: number; operationRowId: number; quantity: number; workstationId: number | null; operatorName: string | null; supervisorName: string | null; version: number; plannedStart?: string | null; plannedEnd?: string | null; instructions?: string | null }
+export interface ReportInput { requestKey: string; operationRowId: number | null; goodQty: number; rejectedQty: number; productionDate: string; operatorName: string | null; remarks: string | null }
+
+export interface MaterialProgress {
+  itemCode: string; itemName: string | null; uom: string | null; warehouse: string | null; operationSeq: number | null; rate: number; required: number; scrapAllowance: number;
+  transferred: number; issued: number; consumed: number; returned: number; scrapped: number; cap: number; inWip: number; atOperation: number; remaining: number; pendingTransfer: number; variance: number;
+}
+export interface MaterialMovement {
+  transferId?: number | null; transferNumber?: string | null; uom?: string | null; referenceNo?: string | null; sapDocRef?: string | null;
+  id: number; workOrderId: number; workOrderNumber: string; jobCardId: number | null; operationSeq: number | null; movementType: string; itemCode: string; itemName: string | null; quantity: number;
+  fromWarehouse: string | null; toWarehouse: string | null; batchNo: string | null; reason: string | null; movementDate: string; status: string; sapStatus: string; createdBy: string; reversalReason: string | null;
+}
+export interface MaterialView { materials: MaterialProgress[]; movements: MaterialMovement[]; notStocked?: string[] }
+export interface MovementInput { requestKey: string; movementType: string; itemCode: string; quantity: number; fromWarehouse: string | null; toWarehouse: string | null; jobCardId: number | null; batchNo: string | null; reason: string | null }
+export interface Receipt { id: number; workOrderNumber: string; reportId: number | null; reworkId: number | null; itemCode: string; quantity: number; warehouse: string; batchNo: string | null; qualityStatus: string; unitCost: number; totalCost: number; receiptDate: string; status: string; sapStatus: string; reversalReason: string | null; processLossQty?: number }
+export interface QualityParam { position: number; name: string; paramType: 'Numeric' | 'PassFail'; targetValue: number | null; minValue: number | null; maxValue: number | null; unit: string | null }
+export interface QualityTemplate { id: number; code: string; name: string; inspectionType: 'Incoming' | 'InProcess' | 'Final'; status: string; version: number; parameters: number; params: QualityParam[] }
+export interface Inspection { id: number; number: string; templateName: string; inspectionType: string; workOrderNumber: string; jobCardId: number | null; operationRowId: number | null; itemCode: string; sampleQty: number; status: string; inspectorName: string; inspectedAt: string; results: { paramName: string; actualValue: number | null; passed: boolean; unit: string | null }[] }
+export interface ScrapEntry { id: number; kind: string; itemCode: string; quantity: number; reason: string; warehouse: string | null; amount: number; scrapDate: string; status: string; sapStatus: string; createdBy: string }
+export interface ReworkOrder { id: number; number: string; itemCode: string; quantity: number; reason: string; instructions: string | null; status: string; goodQty: number; scrapQty: number; version: number }
+export interface QualityOverview { pool: { rejected: number; scrapped: number; inRework: number; open: number }; scrap: ScrapEntry[]; rework: ReworkOrder[] }
+export interface MachineCandidate {
+  workstationId: number; code: string; name: string; sources: string[]; hoursPerDay: number; utilization: number; start: string | null; end: string | null; costEstimate: number | null;
+  deliveryRisk: string; slackDays: number | null; score: number | null; rank: number; explanation: string[];
+}
+export interface MachineRecommendation {
+  workOrderId: number; number: string; dueDate: string | null; note: string;
+  operations: { operationRowId: number; sequence: number; operationName: string; currentWorkstationId: number; currentWorkstation: string; minutes: number; recommendedId: number | null; recommended: string | null;
+    candidates: MachineCandidate[]; excluded: { name: string; reason: string }[]; warnings: string[] }[];
+}
+export interface MaterialReadiness {
+  itemCode: string; itemName: string | null; uom: string | null; warehouse: string | null; operationSeq: number | null; perUnit: number; required: number; transferred: number; issued: number; consumed: number;
+  stillToTransfer: number; onHand: number; committed: number; portalHeld: number; available: number; incoming: number; shortage: number; readiness: string; rate: number; estimatedCost: number; stocked: boolean;
+}
+export interface MaterialAmendment { itemCode: string; fromQty: number | null; toQty: number; workOrderStatus: string; reason: string | null; changedBy: string; changedAt: string }
+export interface CostLine { key: string; name: string; plannedQty: number; actualQty: number; rate: number; planned: number; actual: number | null }
+export interface WorkOrderCosting {
+  plannedMaterial: number; actualMaterial: number; plannedScrapAllowance: number; plannedLabour: number | null; actualLabour: number | null; plannedMachine: number; actualMachine: number | null;
+  scrapCost: number; reworkCost: number | null; plannedTotal: number; actualTotal: number; variance: number; plannedPerUnit: number; actualPerUnit: number | null; notes: string[]; materials: CostLine[]; operations: CostLine[];
+}
+export interface TransferLineView {
+  itemCode: string; itemName: string | null; uom: string | null; required: number; scrapAllowance: number; transferred: number; pending: number; excessRoom: number; sourceWarehouse: string;
+  available: number; readiness: string; issued: number; consumed: number; inWip: number; stocked: boolean;
+}
+export interface TransferPlan { workOrderId: number; number: string; itemCode: string; itemName: string | null; quantity: number; status: string; sourceWarehouse: string | null; wipWarehouse: string | null; canTransfer: boolean; blocked: string | null; lines: TransferLineView[]; sapNote: string }
+export interface TransferDocument {
+  id: number; number: string; workOrderId: number; workOrderNumber: string; transferDate: string; toWarehouse: string; referenceNo: string | null; remarks: string | null; excessReason: string | null; status: string;
+  createdBy: string; createdAt: string; reversedAt: string | null; reversedBy: string | null; reversalReason: string | null; postedToSap: boolean;
+  skipped: { itemCode: string; wanted: number; available: number; warehouse: string }[];
+  lines: { movementId: number; itemCode: string; itemName: string | null; uom: string | null; quantity: number; fromWarehouse: string | null; toWarehouse: string | null; batchNo: string | null; status: string; sapStatus: string }[];
+}
+export interface TimeLog { id: number; kind: string; operatorName: string | null; startedAt: string; endedAt: string | null; reason: string | null }
+
+const unwrap = async <T,>(call: Promise<{ data: { data: T } }>): Promise<T> => (await call).data.data;
+const clean = (q: Record<string, unknown>) => Object.fromEntries(Object.entries(q).filter(([, v]) => v !== '' && v !== undefined && v !== null));
+
+/** One key per intended submission: a double click or a retry sends the same key and counts once. */
+export const newKey = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+
+export const execution = {
+  orders: (q: Record<string, unknown>) => unwrap<Paged<WorkOrder>>(apiClient.get('/ppc/work-orders', { params: clean(q) })),
+  order: (id: number) => unwrap<WorkOrder>(apiClient.get(`/ppc/work-orders/${id}`)),
+  orderHistory: (id: number) => unwrap<AuditEntry[]>(apiClient.get(`/ppc/work-orders/${id}/history`)),
+  routingOptions: (itemCode: string) => unwrap<RoutingOptions>(apiClient.get('/ppc/work-orders/routing-options', { params: { itemCode } })),
+  generateCards: (id: number, version: number) => unwrap<WorkOrder>(apiClient.post(`/ppc/work-orders/${id}/job-cards/generate`, { version })),
+  planLines: () => unwrap<PlanLineForOrder[]>(apiClient.get('/ppc/work-orders/plan-lines')),
+  createOrder: (body: OrderInput) => unwrap<WorkOrder>(apiClient.post('/ppc/work-orders', body)),
+  previewDraft: (id: number, body: OrderInput) => unwrap<Preview>(apiClient.post(`/ppc/work-orders/${id}/preview`, body, { timeout: 120_000 })),
+  savedBom: (id: number) => unwrap<import('../bom/api').BomDocument>(apiClient.get(`/ppc/work-orders/${id}/bom`)),
+  preview: (body: OrderInput) => unwrap<Preview>(apiClient.post('/ppc/work-orders/preview', body, { timeout: 120_000 })),
+  updateOrder: (id: number, body: OrderInput) => unwrap<WorkOrder>(apiClient.put(`/ppc/work-orders/${id}`, body)),
+  reverse: (id: number, reportId: number, reason: string) => unwrap<WorkOrder>(apiClient.post(`/ppc/work-orders/${id}/reports/${reportId}/reverse`, { reason })),
+  updateCard: (id: number, body: CardInput) => unwrap<JobCard>(apiClient.put(`/ppc/job-cards/${id}`, body)),
+  moveOrder: (id: number, to: string, version: number, reason: string | null, generateCards = false) => unwrap<WorkOrder>(apiClient.put(`/ppc/work-orders/${id}/status`, { to, version, reason, generateCards })),
+  setWarehouses: (id: number, body: { sourceWarehouse: string | null; wipWarehouse: string | null; scrapWarehouse: string | null; version: number }) => unwrap<WorkOrder>(apiClient.put(`/ppc/work-orders/${id}/warehouses`, body)),
+  duplicateOrder: (id: number) => unwrap<WorkOrder>(apiClient.post(`/ppc/work-orders/${id}/duplicate`, null)),
+  readiness: (id: number) => unwrap<MaterialReadiness[]>(apiClient.get(`/ppc/work-orders/${id}/material-readiness`)),
+  amendments: (id: number) => unwrap<MaterialAmendment[]>(apiClient.get(`/ppc/work-orders/${id}/material-amendments`)),
+  amendMaterial: (id: number, body: { itemCode: string; requiredQty: number; reason: string | null; version: number }) => unwrap<WorkOrder>(apiClient.post(`/ppc/work-orders/${id}/material-amendments`, body)),
+  bulkMove: (id: number, body: { requestKey: string; movementType: 'Issue' | 'Consumption' | 'Return'; lines: { itemCode: string; quantity: number }[]; reason: string | null }) =>
+    unwrap<{ saved: { itemCode: string; quantity: number }[]; failed: { itemCode: string; message: string }[]; view: MaterialView }>(apiClient.post(`/ppc/work-orders/${id}/movements/bulk`, body)),
+  transferPlan: (id: number) => unwrap<TransferPlan>(apiClient.get(`/ppc/work-orders/${id}/transfer-plan`)),
+  transfers: (id: number) => unwrap<TransferDocument[]>(apiClient.get(`/ppc/work-orders/${id}/transfers`)),
+  allTransfers: () => unwrap<TransferDocument[]>(apiClient.get('/ppc/material-transfers')),
+  transfer: (id: number, body: { requestKey: string; toWarehouse: string | null; transferDate: string | null; referenceNo: string | null; remarks: string | null; excessReason: string | null; skipShort: boolean; lines: { itemCode: string; quantity: number; fromWarehouse: string | null; batchNo: string | null }[] }) =>
+    unwrap<TransferDocument>(apiClient.post(`/ppc/work-orders/${id}/transfers`, body)),
+  reverseTransfer: (id: number, transferId: number, reason: string) => unwrap<TransferDocument>(apiClient.post(`/ppc/work-orders/${id}/transfers/${transferId}/reverse`, { reason })),
+  costing: (id: number) => unwrap<WorkOrderCosting>(apiClient.get(`/ppc/work-orders/${id}/costing`)),
+  deleteOrder: (id: number, version: number) => unwrap<boolean>(apiClient.delete(`/ppc/work-orders/${id}`, { params: { version } })),
+  reportOrder: (id: number, body: ReportInput) => unwrap<WorkOrder>(apiClient.post(`/ppc/work-orders/${id}/reports`, body)),
+  cards: (q: Record<string, unknown>) => unwrap<Paged<JobCard>>(apiClient.get('/ppc/job-cards', { params: clean(q) })),
+  createCard: (body: CardInput) => unwrap<JobCard>(apiClient.post('/ppc/job-cards', body)),
+  moveCard: (id: number, to: string, version: number, reason?: string | null) => unwrap<JobCard>(apiClient.put(`/ppc/job-cards/${id}/status`, { to, version, reason: reason ?? null })),
+  reportCard: (id: number, body: ReportInput) => unwrap<JobCard>(apiClient.post(`/ppc/job-cards/${id}/reports`, body)),
+  machines: (id: number) => unwrap<MachineRecommendation>(apiClient.get(`/ppc/work-orders/${id}/machine-recommendations`)),
+  assignMachine: (id: number, operationRowId: number, body: { workstationId: number; reason: string; version: number }) =>
+    unwrap<WorkOrder>(apiClient.put(`/ppc/work-orders/${id}/operations/${operationRowId}/workstation`, body)),
+  card: (id: number) => unwrap<JobCard>(apiClient.get(`/ppc/job-cards/${id}`)),
+  cardHistory: (id: number) => unwrap<AuditEntry[]>(apiClient.get(`/ppc/job-cards/${id}/history`)),
+  timeLogs: (cardId: number) => unwrap<TimeLog[]>(apiClient.get(`/ppc/job-cards/${cardId}/time-logs`)),
+  materials: (id: number) => unwrap<MaterialView>(apiClient.get(`/ppc/work-orders/${id}/materials`)),
+  move: (id: number, body: MovementInput) => unwrap<MaterialView>(apiClient.post(`/ppc/work-orders/${id}/movements`, body)),
+  reverseMove: (id: number, movementId: number, reason: string) => unwrap<MaterialView>(apiClient.post(`/ppc/work-orders/${id}/movements/${movementId}/reverse`, { reason })),
+  receipts: (id: number) => unwrap<Receipt[]>(apiClient.get(`/ppc/work-orders/${id}/receipts`)),
+  receive: (id: number, body: { requestKey: string; reportId: number | null; reworkId: number | null; warehouse: string | null; batchNo: string | null; processLossQty?: number }) => unwrap<Receipt[]>(apiClient.post(`/ppc/work-orders/${id}/receipts`, body)),
+  reverseReceipt: (id: number, receiptId: number, reason: string) => unwrap<Receipt[]>(apiClient.post(`/ppc/work-orders/${id}/receipts/${receiptId}/reverse`, { reason })),
+  quality: (id: number) => unwrap<QualityOverview>(apiClient.get(`/ppc/work-orders/${id}/quality`)),
+  scrap: (id: number, body: { requestKey: string; kind: string; itemCode: string | null; quantity: number; reason: string }) => unwrap<QualityOverview>(apiClient.post(`/ppc/work-orders/${id}/scrap`, body)),
+  reverseScrap: (id: number, scrapId: number, reason: string) => unwrap<QualityOverview>(apiClient.post(`/ppc/work-orders/${id}/scrap/${scrapId}/reverse`, { reason })),
+  rework: (id: number, body: { quantity: number; reason: string; instructions: string | null }) => unwrap<QualityOverview>(apiClient.post(`/ppc/work-orders/${id}/rework`, body)),
+  moveRework: (id: number, reworkId: number, body: { to: string; version: number; goodQty: number; scrapQty: number; reason: string | null }) => unwrap<QualityOverview>(apiClient.put(`/ppc/work-orders/${id}/rework/${reworkId}/status`, body)),
+  templates: (q: Record<string, unknown>) => unwrap<Paged<QualityTemplate>>(apiClient.get('/ppc/quality/templates', { params: clean(q) })),
+  template: (id: number) => unwrap<QualityTemplate>(apiClient.get(`/ppc/quality/templates/${id}`)),
+  inspections: (q: Record<string, unknown>) => unwrap<Paged<Inspection>>(apiClient.get('/ppc/quality/inspections', { params: clean(q) })),
+  inspect: (id: number, body: { requestKey: string; templateId: number; jobCardId: number | null; operationRowId: number | null; itemCode: string | null; sampleQty: number; remarks: string | null; results: { position: number; actualValue: number | null; passed: boolean | null }[] }) =>
+    unwrap<Inspection>(apiClient.post(`/ppc/work-orders/${id}/inspections`, body))
+};

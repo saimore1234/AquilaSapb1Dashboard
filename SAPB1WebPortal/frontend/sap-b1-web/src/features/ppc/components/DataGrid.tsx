@@ -1,39 +1,15 @@
-import Pagination from '../../../components/Pagination';
-import { EmptyState, ErrorState } from '../../../components/StateViews';
 import type { Paged } from '../api';
-import { TableSkeletonRows } from '../ui';
+import { DocTable, type Column, type ColumnKind } from '../kit/table';
 
-export interface GridColumn<T> { header: string; right?: boolean; cell: (row: T) => React.ReactNode }
+export interface GridColumn<T> { header: string; right?: boolean; cell: (row: T) => React.ReactNode; kind?: ColumnKind; sort?: (row: T) => string | number | null | undefined; optional?: boolean }
 
-/** A server-paged table with loading, error and empty states. */
-export default function DataGrid<T>({ data, error, loading, retry, columns, rowKey, onPage, empty }: {
-  data: Paged<T> | null; error: string | null; loading: boolean; retry: () => void; columns: GridColumn<T>[]; rowKey: (row: T) => string; onPage: (page: number) => void; empty: string;
+/** A server-paged table; now the standard DocTable, so every list of the module looks and behaves the same. */
+export default function DataGrid<T>({ data, error, loading, retry, columns, rowKey, onPage, empty, search }: {
+  data: Paged<T> | null; error: string | null; loading: boolean; retry: () => void; columns: GridColumn<T>[]; rowKey: (row: T) => string; onPage: (page: number) => void; empty: string; search?: (row: T) => string;
 }) {
-  if (error) return <div className="card"><ErrorState message={error} onRetry={retry} /></div>;
+  const cols: Column<T>[] = columns.map((c, i) => ({ key: `${i}-${c.header}`, header: c.header, cell: c.cell, kind: c.kind ?? (c.right ? 'qty' : i === 0 ? 'id' : 'text'), sort: c.sort, optional: c.optional }));
   return (
-    <div className="card p-0 overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className="sheet">
-          <thead><tr className="text-xs uppercase text-ink-tertiary border-b border-border">
-            {columns.map((c) => <th key={c.header} className={`px-3 py-2 whitespace-nowrap ${c.right ? 'text-right' : 'text-left'}`}>{c.header}</th>)}
-          </tr></thead>
-          <tbody>
-            {loading || !data ? <TableSkeletonRows columns={columns.length} /> : data.items.length === 0 ? (
-              <tr><td colSpan={columns.length}><EmptyState message={empty} /></td></tr>
-            ) : data.items.map((row) => (
-              <tr key={rowKey(row)} className="border-b border-border hover:bg-surface-tertiary/60">
-                {columns.map((c) => <td key={c.header} className={`px-3 py-1.5 ${c.right ? 'text-right tabular-nums' : ''}`}>{c.cell(row)}</td>)}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {data && (
-        <>
-          <p className="px-3 py-1.5 text-xs text-ink-tertiary border-t border-border">{data.totalCount.toLocaleString('en-IN')} record(s)</p>
-          <Pagination page={data.page} totalPages={data.totalPages} onPageChange={onPage} />
-        </>
-      )}
-    </div>
+    <DocTable rows={data?.items} columns={cols} rowKey={rowKey} loading={loading} error={error} retry={retry} empty={empty} search={search}
+      page={data?.page ?? 1} totalPages={data?.totalPages ?? 1} totalCount={data?.totalCount} onPage={onPage} />
   );
 }

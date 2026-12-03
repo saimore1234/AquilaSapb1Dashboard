@@ -102,6 +102,8 @@ export const shellModules: ShellModule[] = [
         links: [
           { label: 'Purchase Dashboard', to: '/purchase' },
           { label: 'Purchase Requests', to: '/purchase/requests' },
+          { label: 'MRP Purchase Requests', to: '/purchase/mrp-requests' },
+          { label: 'MRP Purchase Orders (draft)', to: '/purchase/mrp-orders' },
           { label: 'Purchase Quotations', to: '/purchase/quotations' },
           { label: 'Purchase Orders', to: '/purchase/orders' },
           { label: 'GRPO', to: '/purchase/grpo' },
@@ -154,26 +156,90 @@ export const shellModules: ShellModule[] = [
   },
   {
     key: 'ppc',
-    label: 'Planning',
+    label: 'Manufacturing',
     icon: CalendarRange,
     to: '/ppc',
     match: ['/ppc'],
     requiredPermission: 'PPC.View',
     sections: [
       {
-        title: 'Production Planning',
+        title: 'Manufacturing',
         links: [
-          { label: 'PPC Dashboard', to: '/ppc' },
+          { label: 'Manufacturing Dashboard', to: '/ppc' },
+          { label: 'Production Dashboard', to: '/ppc/production' }
+        ]
+      },
+      {
+        title: 'Masters',
+        links: [
+          { label: 'Item Master', to: '/ppc/items' },
+          { label: 'Bill of Materials', to: '/ppc/bom' },
+          { label: 'BOM Explorer', to: '/ppc/boms' },
+          { label: 'Operation Master', to: '/ppc/operations' },
+          { label: 'Workstation Master', to: '/ppc/workstations' },
+          { label: 'Routing Master', to: '/ppc/routings' },
+          { label: 'Department Master', to: '/ppc/departments' },
+          { label: 'Shift Master', to: '/ppc/shifts' },
+          { label: 'Production Calendar', to: '/ppc/calendar' },
+          { label: 'Operator Assignment', to: '/ppc/operators' }
+        ]
+      },
+      {
+        title: 'MRP',
+        links: [
+          { label: 'MRP Dashboard', to: '/ppc/mrp-workspace' },
+          { label: 'MRP Runs & Approvals', to: '/ppc/mrp-runs' },
+          { label: 'Item Planning (Make / Buy)', to: '/ppc/item-planning' },
+          { label: 'MRP (Material Planning)', to: '/ppc/mrp' },
+          { label: 'MRP Proposals', to: '/ppc/proposals' }
+        ]
+      },
+      {
+        title: 'Planning',
+        links: [
           { label: 'Sales Order Planning', to: '/ppc/demand' },
           { label: 'Production Plans', to: '/ppc/plans' },
-          { label: 'MRP', to: '/ppc/mrp' },
-          { label: 'MRP Proposals', to: '/ppc/proposals' },
-          { label: 'Item Master', to: '/ppc/items' },
-          { label: 'BOM Explorer', to: '/ppc/boms' },
-          { label: 'Inventory by Warehouse', to: '/ppc/inventory' },
+          { label: 'Capacity Planning', to: '/ppc/capacity' },
+          { label: 'Gantt Planning', to: '/ppc/gantt' },
           { label: 'Open Supply', to: '/ppc/supply' },
-          { label: 'Work Orders', to: '/ppc/orders' },
-          { label: 'Gantt Planning', to: '/ppc/gantt' }
+          { label: 'Inventory by Warehouse', to: '/ppc/inventory' },
+          { label: 'Material Availability', to: '/ppc/materials/availability' }
+        ]
+      },
+      {
+        title: 'Production Execution',
+        links: [
+          { label: 'Work Orders', to: '/ppc/work-orders' },
+          { label: 'Job Cards', to: '/ppc/job-cards' },
+          { label: 'My Job Cards', to: '/ppc/my-job-cards' },
+          { label: 'Shop Floor', to: '/ppc/shop-floor' },
+          { label: 'Material Requests', to: '/ppc/material-requests' },
+          { label: 'Material Transfer', to: '/ppc/materials/transfer' },
+          { label: 'Transfer Documents', to: '/ppc/material-transfers' },
+          { label: 'Material Issue', to: '/ppc/materials/issue' },
+          { label: 'Material Consumption', to: '/ppc/materials/consumption' },
+          { label: 'Material Return', to: '/ppc/materials/return' },
+          { label: 'Production Entry', to: '/ppc/production-entry' },
+          { label: 'Finished Goods Receipt', to: '/ppc/finished-goods' },
+          { label: 'Stock Movement', to: '/ppc/materials/movements' },
+          { label: 'Production Gantt', to: '/ppc/gantt-production' },
+          { label: 'SAP Production Orders', to: '/ppc/orders' }
+        ]
+      },
+      {
+        title: 'Quality',
+        links: [
+          { label: 'Quality Templates', to: '/ppc/quality/templates' },
+          { label: 'Quality Inspection', to: '/ppc/quality/inspections' },
+          { label: 'Scrap Entry', to: '/ppc/quality/scrap' },
+          { label: 'Rework Orders', to: '/ppc/quality/rework' }
+        ]
+      },
+      {
+        title: 'Reports',
+        links: [
+          { label: 'Manufacturing Reports', to: '/ppc/reports' },
+          { label: 'System Status', to: '/ppc/system-status' }
         ]
       }
     ]

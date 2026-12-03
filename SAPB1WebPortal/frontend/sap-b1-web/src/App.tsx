@@ -37,6 +37,10 @@ const ApCreditMemoDetail = lazy(() => import('./pages/purchase/ApCreditMemoDetai
 const OutgoingPayments = lazy(() => import('./pages/purchase/OutgoingPayments'));
 const OutgoingPaymentDetail = lazy(() => import('./pages/purchase/OutgoingPaymentDetail'));
 const PurchaseAnalytics = lazy(() => import('./pages/purchase/PurchaseAnalytics'));
+const MrpPurchaseRequests = lazy(() => import('./pages/purchase/MrpPurchaseDocs').then((m) => ({ default: m.MrpPurchaseRequests })));
+const MrpPurchaseRequestDetail = lazy(() => import('./pages/purchase/MrpPurchaseDocs').then((m) => ({ default: m.MrpPurchaseRequestDetail })));
+const MrpPurchaseOrders = lazy(() => import('./pages/purchase/MrpPurchaseDocs').then((m) => ({ default: m.MrpPurchaseOrders })));
+const MrpPurchaseOrderDetail = lazy(() => import('./pages/purchase/MrpPurchaseDocs').then((m) => ({ default: m.MrpPurchaseOrderDetail })));
 
 // Sales module — real, API-backed (see backend/SAPB1.Api/Controllers/SalesController.cs)
 const SalesDashboard = lazy(() => import('./pages/sales/SalesDashboard'));
@@ -73,6 +77,48 @@ const PpcItems = lazy(() => import('./features/ppc/pages/PpcItems'));
 const PpcBoms = lazy(() => import('./features/ppc/pages/PpcBoms'));
 const PpcInventory = lazy(() => import('./features/ppc/pages/PpcInventory'));
 const PpcSupply = lazy(() => import('./features/ppc/pages/PpcSupply'));
+const PpcRoutings = lazy(() => import('./features/ppc/pages/PpcRoutings'));
+const PpcRoutingDetail = lazy(() => import('./features/ppc/pages/PpcRoutingDetail'));
+const masterPage = (name: 'PpcOperations' | 'PpcWorkstations' | 'PpcDepartments' | 'PpcShifts' | 'PpcOperators' | 'PpcCalendar') =>
+  lazy(() => import('./features/ppc/pages/PpcMasters').then((m) => ({ default: m[name] })));
+const PpcOperations = masterPage('PpcOperations');
+const PpcWorkstations = masterPage('PpcWorkstations');
+const PpcDepartments = masterPage('PpcDepartments');
+const PpcShifts = masterPage('PpcShifts');
+const PpcOperators = masterPage('PpcOperators');
+const PpcCalendar = masterPage('PpcCalendar');
+const PpcMfgDashboard = lazy(() => import('./features/ppc/pages/PpcMfgDashboard'));
+const PpcReports = lazy(() => import('./features/ppc/pages/PpcReports'));
+const PpcProductionGantt = lazy(() => import('./features/ppc/pages/PpcProductionGantt'));
+const PpcProductionEntry = lazy(() => import('./features/ppc/pages/PpcProductionEntry'));
+const PpcMaterialRegister = lazy(() => import('./features/ppc/pages/PpcMaterials').then((m) => ({ default: m.PpcMaterialRegister })));
+const PpcMaterialAvailability = lazy(() => import('./features/ppc/pages/PpcMaterials').then((m) => ({ default: m.PpcMaterialAvailability })));
+const PpcFinishedGoods = lazy(() => import('./features/ppc/pages/PpcMaterials').then((m) => ({ default: m.PpcFinishedGoods })));
+const PpcQualityTemplates = lazy(() => import('./features/ppc/pages/PpcQualityPages').then((m) => ({ default: m.PpcQualityTemplates })));
+const PpcInspections = lazy(() => import('./features/ppc/pages/PpcQualityPages').then((m) => ({ default: m.PpcInspections })));
+const PpcScrapRegister = lazy(() => import('./features/ppc/pages/PpcQualityPages').then((m) => ({ default: m.PpcScrapRegister })));
+const PpcReworkRegister = lazy(() => import('./features/ppc/pages/PpcQualityPages').then((m) => ({ default: m.PpcReworkRegister })));
+const PpcMyJobCards = lazy(() => import('./features/ppc/pages/PpcJobCards').then((m) => ({ default: m.PpcMyJobCards })));
+const PpcJobCardDetail = lazy(() => import('./features/ppc/pages/PpcJobCardDetail'));
+const PpcMrpWorkspace = lazy(() => import('./features/ppc/pages/PpcMrpWorkspace'));
+const PpcMrpRuns = lazy(() => import('./features/ppc/pages/PpcMrpWorkspace').then((m) => ({ default: m.PpcMrpRuns })));
+const PpcMrpPreview = lazy(() => import('./features/ppc/pages/PpcMrpPreview'));
+const PpcItemPlanning = lazy(() => import('./features/ppc/pages/PpcItemPlanning'));
+const PpcCapacity = lazy(() => import('./features/ppc/pages/PpcCapacity'));
+const PpcSystemStatus = lazy(() => import('./features/ppc/pages/PpcSystemStatus'));
+const PpcMaterialTransferDoc = lazy(() => import('./features/ppc/pages/PpcMaterialTransferDoc'));
+const PpcMaterialRequests = lazy(() => import('./features/ppc/pages/PpcMaterialRequests'));
+const PpcTransferDocuments = lazy(() => import('./features/ppc/pages/PpcMaterialTransferDoc').then((m) => ({ default: m.PpcTransferDocuments })));
+const PpcBomList = lazy(() => import('./features/ppc/pages/PpcBomList'));
+const PpcBomEditor = lazy(() => import('./features/ppc/pages/PpcBomEditor'));
+const PpcWorkOrders = lazy(() => import('./features/ppc/pages/PpcWorkOrders'));
+const PpcWorkOrderWizard = lazy(() => import('./features/ppc/pages/PpcWorkOrderWizard'));
+const PpcWorkOrderDetail = lazy(() => import('./features/ppc/pages/PpcWorkOrderDetail'));
+const PpcJobCards = lazy(() => import('./features/ppc/pages/PpcJobCards').then((m) => ({ default: m.PpcJobCards })));
+const PpcShopFloor = lazy(() => import('./features/ppc/pages/PpcJobCards').then((m) => ({ default: m.PpcShopFloor })));
+const PpcDocumentPage = lazy(() => import('./features/ppc/pages/PpcDocumentPage'));
+const PpcSalesOrderRef = lazy(() => import('./features/ppc/pages/PpcDocumentPage').then((m) => ({ default: m.PpcSalesOrderRef })));
+const PpcBomByCode = lazy(() => import('./features/ppc/pages/PpcDocumentPage').then((m) => ({ default: m.PpcBomByCode })));
 const ProductionDashboard = lazy(() => import('./pages/production/ProductionDashboard'));
 const Boms = lazy(() => import('./pages/production/Boms'));
 const BomDetail = lazy(() => import('./pages/production/BomDetail'));
@@ -178,6 +224,11 @@ export default function App() {
           <Route path="purchase/grpo/:docEntry" element={<GrpoDetail />} />
           <Route path="purchase/invoices" element={<ApInvoices />} />
           <Route path="purchase/invoices/:docEntry" element={<ApInvoiceDetail />} />
+          {/* portal documents from approved MRP buy quantities; never SAP documents */}
+          <Route path="purchase/mrp-requests" element={<MrpPurchaseRequests />} />
+          <Route path="purchase/mrp-requests/:id" element={<MrpPurchaseRequestDetail />} />
+          <Route path="purchase/mrp-orders" element={<MrpPurchaseOrders />} />
+          <Route path="purchase/mrp-orders/:id" element={<MrpPurchaseOrderDetail />} />
           <Route path="purchase/credit-memos" element={<ApCreditMemos />} />
           <Route path="purchase/credit-memos/:docEntry" element={<ApCreditMemoDetail />} />
           <Route path="purchase/payments" element={<OutgoingPayments />} />
@@ -211,13 +262,62 @@ export default function App() {
           <Route path="ppc/plans" element={<PpcPlans />} />
           <Route path="ppc/plans/:id" element={<PpcPlanDetail />} />
           <Route path="ppc/mrp" element={<PpcMrp />} />
+          <Route path="ppc/mrp-workspace" element={<PpcMrpWorkspace />} />
+          <Route path="ppc/mrp-runs" element={<PpcMrpRuns />} />
+          <Route path="ppc/mrp-runs/:id" element={<PpcMrpPreview />} />
+          <Route path="ppc/item-planning" element={<PpcItemPlanning />} />
+          <Route path="ppc/capacity" element={<PpcCapacity />} />
+          <Route path="ppc/system-status" element={<PpcSystemStatus />} />
           <Route path="ppc/orders" element={<PpcOrders />} />
           <Route path="ppc/gantt" element={<PpcGantt />} />
           <Route path="ppc/proposals" element={<PpcProposals />} />
           <Route path="ppc/items" element={<PpcItems />} />
           <Route path="ppc/boms" element={<PpcBoms />} />
+          <Route path="ppc/bom" element={<PpcBomList />} />
+          <Route path="ppc/bom/new" element={<PpcBomEditor />} />
+          <Route path="ppc/bom/portal/:id" element={<PpcBomEditor />} />
+          <Route path="ppc/bom/sap/:code" element={<PpcBomEditor />} />
           <Route path="ppc/inventory" element={<PpcInventory />} />
           <Route path="ppc/supply" element={<PpcSupply />} />
+          <Route path="ppc/operations" element={<PpcOperations />} />
+          <Route path="ppc/workstations" element={<PpcWorkstations />} />
+          <Route path="ppc/routings" element={<PpcRoutings />} />
+          <Route path="ppc/routings/:id" element={<PpcRoutingDetail />} />
+          <Route path="ppc/departments" element={<PpcDepartments />} />
+          <Route path="ppc/shifts" element={<PpcShifts />} />
+          <Route path="ppc/calendar" element={<PpcCalendar />} />
+          <Route path="ppc/operators" element={<PpcOperators />} />
+          <Route path="ppc/work-orders" element={<PpcWorkOrders />} />
+          <Route path="ppc/work-orders/:id" element={<PpcWorkOrderDetail />} />
+          <Route path="ppc/work-orders/new" element={<PpcWorkOrderWizard />} />
+          <Route path="ppc/work-orders/:id/edit" element={<PpcWorkOrderWizard />} />
+          <Route path="ppc/work-orders/:id/transfer" element={<PpcMaterialTransferDoc />} />
+          <Route path="ppc/material-transfers" element={<PpcTransferDocuments />} />
+          <Route path="ppc/material-requests" element={<PpcMaterialRequests />} />
+          <Route path="ppc/job-cards" element={<PpcJobCards />} />
+          <Route path="ppc/job-cards/:id" element={<PpcJobCardDetail />} />
+          <Route path="ppc/my-job-cards" element={<PpcMyJobCards />} />
+          <Route path="ppc/production" element={<PpcMfgDashboard />} />
+          <Route path="ppc/reports" element={<PpcReports />} />
+          <Route path="ppc/gantt-production" element={<PpcProductionGantt />} />
+          <Route path="ppc/production-entry" element={<PpcProductionEntry />} />
+          <Route path="ppc/materials/availability" element={<PpcMaterialAvailability />} />
+          <Route path="ppc/materials/:kind" element={<PpcMaterialRegister />} />
+          <Route path="ppc/finished-goods" element={<PpcFinishedGoods />} />
+          <Route path="ppc/quality/templates" element={<PpcQualityTemplates />} />
+          <Route path="ppc/quality/inspections" element={<PpcInspections />} />
+          <Route path="ppc/quality/scrap" element={<PpcScrapRegister />} />
+          <Route path="ppc/quality/rework" element={<PpcReworkRegister />} />
+          <Route path="ppc/shop-floor" element={<PpcShopFloor />} />
+          <Route path="ppc/material-requests/:id" element={<PpcDocumentPage key="material-request" kind="material-request" />} />
+          <Route path="ppc/material-transfers/:id" element={<PpcDocumentPage key="material-transfer" kind="material-transfer" />} />
+          <Route path="ppc/quality/inspections/:id" element={<PpcDocumentPage key="inspection" kind="inspection" />} />
+          <Route path="ppc/quality/rework/:id" element={<PpcDocumentPage key="rework" kind="rework" />} />
+          <Route path="ppc/quality/scrap/:id" element={<PpcDocumentPage key="scrap" kind="scrap" />} />
+          <Route path="ppc/production-entries/:id" element={<PpcDocumentPage key="production-entry" kind="production-entry" />} />
+          <Route path="ppc/finished-goods/:id" element={<PpcDocumentPage key="receipt" kind="receipt" />} />
+          <Route path="ppc/sales-order/:docNum" element={<PpcSalesOrderRef />} />
+          <Route path="ppc/bom/code/:code" element={<PpcBomByCode />} />
 
           {/* Production — real SAP B1 data via GET /api/production/* */}
           <Route path="production" element={<ProductionDashboard />} />

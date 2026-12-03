@@ -5,6 +5,7 @@ import { navItems as allNavItems } from './navigation';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useAuth } from '../context/AuthContext';
 import { filterNavigation } from '../permissions/navigation';
+import NavTree from './NavTree';
 
 interface SidebarProps {
   open: boolean;
@@ -76,25 +77,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapsed }:
                       <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
                     )}
                   </button>
-                  {isExpanded && (
-                    <div className="ml-[34px] mt-0.5 space-y-0.5 border-l border-white/10 pl-3">
-                      {item.children.map((child) => (
-                        <NavLink
-                          key={child.to}
-                          to={child.to}
-                          end={child.end}
-                          onClick={onClose}
-                          className={({ isActive }) =>
-                            `block px-3 py-2 text-sm rounded-lg transition-colors ${
-                              isActive ? 'bg-white/10 text-white font-medium' : 'text-white/65 hover:bg-white/5 hover:text-white'
-                            }`
-                          }
-                        >
-                          {child.label}
-                        </NavLink>
-                      ))}
-                    </div>
-                  )}
+                  {isExpanded && <NavTree item={item} onNavigate={onClose} />}
                 </div>
               );
             }

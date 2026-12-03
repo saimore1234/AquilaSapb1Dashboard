@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { LayoutDashboard, Users, Package, Menu as MenuIcon, LogOut, Moon, Sun } from 'lucide-react';
@@ -61,9 +62,10 @@ export default function MobileBottomNav() {
           {moreItems.map((item) => {
             const Icon = item.icon;
             if (item.children) {
-              return item.children.map((child) => (
+              return item.children.map((child, index) => (
+                <Fragment key={child.to}>
+                {child.group && child.group !== item.children![index - 1]?.group && <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-ink-tertiary">{child.group}</p>}
                 <button
-                  key={child.to}
                   onClick={() => {
                     navigate(child.to);
                     setMoreOpen(false);
@@ -73,6 +75,7 @@ export default function MobileBottomNav() {
                   <Icon className="h-[18px] w-[18px] text-ink-tertiary" />
                   {child.label}
                 </button>
+                </Fragment>
               ));
             }
             return (

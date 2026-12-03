@@ -37,6 +37,8 @@ export interface NavChild {
   permissionModule?: string;
   /** Actions this page/module supports. Defaults to the six standard actions. */
   actions?: string[];
+  /** Heading this page sits under in the menu tree. Display only. */
+  group?: string;
 }
 
 export interface NavItem {
@@ -46,6 +48,8 @@ export interface NavItem {
   to?: string;
   end?: boolean;
   children?: NavChild[];
+  /** Screens that are not built yet, shown greyed out under their group. */
+  planned?: { group: string; label: string }[];
   /** true = a real, working module backed by the current API.
    *  false = shown in the UI (per the requested navigation structure) but
    *  routes to a "Coming soon" page because the backend doesn't expose this
@@ -99,6 +103,8 @@ export const navItems: NavItem[] = [
     children: [
       { to: '/purchase', label: 'Dashboard', end: true, key: 'dashboard' },
       { to: '/purchase/requests', label: 'Requests' },
+      { to: '/purchase/mrp-requests', label: 'MRP Requests' },
+      { to: '/purchase/mrp-orders', label: 'MRP Orders (draft)' },
       { to: '/purchase/quotations', label: 'Quotations' },
       { to: '/purchase/orders', label: 'Orders' },
       { to: '/purchase/grpo', label: 'GRPO' },
@@ -125,22 +131,62 @@ export const navItems: NavItem[] = [
   },
   {
     key: 'ppc',
-    label: 'Production Planning',
+    label: 'Manufacturing',
     icon: CalendarRange,
     available: true,
     permissionModule: 'PPC',
     children: [
       { to: '/ppc', label: 'Dashboard', end: true, key: 'dashboard' },
-      { to: '/ppc/demand', label: 'Sales Order Planning' },
-      { to: '/ppc/plans', label: 'Production Plans' },
-      { to: '/ppc/mrp', label: 'MRP' },
-      { to: '/ppc/proposals', label: 'MRP Proposals' },
-      { to: '/ppc/items', label: 'Item Master' },
-      { to: '/ppc/boms', label: 'BOM Explorer' },
-      { to: '/ppc/inventory', label: 'Inventory by Warehouse' },
-      { to: '/ppc/supply', label: 'Open Supply' },
-      { to: '/ppc/orders', label: 'Work Orders' },
-      { to: '/ppc/gantt', label: 'Gantt Planning' }
+      { to: '/ppc/production', label: 'Production Dashboard', group: 'Manufacturing' },
+      { to: '/ppc/items', label: 'Item Master', group: 'Masters' },
+      { to: '/ppc/bom', label: 'Bill of Materials', group: 'Masters' },
+      { to: '/ppc/boms', label: 'BOM Explorer', group: 'Masters' },
+      { to: '/ppc/operations', label: 'Operation Master', group: 'Masters' },
+      { to: '/ppc/workstations', label: 'Workstation Master', group: 'Masters' },
+      { to: '/ppc/routings', label: 'Routing Master', group: 'Masters' },
+      { to: '/ppc/departments', label: 'Department Master', group: 'Masters' },
+      { to: '/ppc/shifts', label: 'Shift Master', group: 'Masters' },
+      { to: '/ppc/calendar', label: 'Production Calendar', group: 'Masters' },
+      { to: '/ppc/operators', label: 'Operator Assignment', group: 'Masters' },
+      { to: '/ppc/mrp-workspace', label: 'MRP Dashboard', group: 'MRP' },
+      { to: '/ppc/mrp-runs', label: 'MRP Runs & Approvals', group: 'MRP' },
+      { to: '/ppc/item-planning', label: 'Item Planning (Make / Buy)', group: 'MRP' },
+      { to: '/ppc/mrp', label: 'MRP (Material Planning)', group: 'MRP' },
+      { to: '/ppc/proposals', label: 'MRP Proposals', group: 'MRP' },
+      { to: '/ppc/demand', label: 'Sales Order Planning', group: 'Planning' },
+      { to: '/ppc/plans', label: 'Production Plans', group: 'Planning' },
+      { to: '/ppc/capacity', label: 'Capacity Planning', group: 'Planning' },
+      { to: '/ppc/gantt', label: 'Gantt Planning', group: 'Planning' },
+      { to: '/ppc/supply', label: 'Open Supply', group: 'Planning' },
+      { to: '/ppc/inventory', label: 'Inventory by Warehouse', group: 'Planning' },
+      { to: '/ppc/materials/availability', label: 'Material Availability', group: 'Planning' },
+      { to: '/ppc/work-orders', label: 'Work Orders', group: 'Production Execution' },
+      { to: '/ppc/job-cards', label: 'Job Cards', group: 'Production Execution' },
+      { to: '/ppc/my-job-cards', label: 'My Job Cards', group: 'Production Execution' },
+      { to: '/ppc/shop-floor', label: 'Shop Floor', group: 'Production Execution' },
+      { to: '/ppc/material-requests', label: 'Material Requests', group: 'Production Execution' },
+      { to: '/ppc/materials/transfer', label: 'Material Transfer', group: 'Production Execution' },
+      { to: '/ppc/material-transfers', label: 'Transfer Documents', group: 'Production Execution' },
+      { to: '/ppc/materials/issue', label: 'Material Issue', group: 'Production Execution' },
+      { to: '/ppc/materials/consumption', label: 'Material Consumption', group: 'Production Execution' },
+      { to: '/ppc/materials/return', label: 'Material Return', group: 'Production Execution' },
+      { to: '/ppc/production-entry', label: 'Production Entry', group: 'Production Execution' },
+      { to: '/ppc/finished-goods', label: 'Finished Goods Receipt', group: 'Production Execution' },
+      { to: '/ppc/materials/movements', label: 'Stock Movement', group: 'Production Execution' },
+      { to: '/ppc/gantt-production', label: 'Production Gantt', group: 'Production Execution' },
+      { to: '/ppc/orders', label: 'SAP Production Orders', group: 'Production Execution' },
+      { to: '/ppc/quality/templates', label: 'Quality Templates', group: 'Quality' },
+      { to: '/ppc/quality/inspections', label: 'Quality Inspection', group: 'Quality' },
+      { to: '/ppc/quality/scrap', label: 'Scrap Entry', group: 'Quality' },
+      { to: '/ppc/quality/rework', label: 'Rework Orders', group: 'Quality' },
+      { to: '/ppc/reports', label: 'Manufacturing Reports', group: 'Reports' },
+      { to: '/ppc/system-status', label: 'System Status', group: 'Reports' }
+    ],
+    // listed so people can see what is coming; they are not links and not permissions
+    planned: [
+      { group: 'Masters', label: 'Workstation Group' },
+      { group: 'Masters', label: 'Manufacturing Settings' },
+      { group: 'Subcontracting', label: 'Subcontracting Orders' }
     ]
   },
   {

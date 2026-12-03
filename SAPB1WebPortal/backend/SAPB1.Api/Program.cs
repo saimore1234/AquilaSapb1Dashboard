@@ -132,6 +132,36 @@ builder.Services.AddScoped<SAPB1.Api.Services.Ppc.IPpcSapData, SAPB1.Api.Service
 builder.Services.AddScoped<SAPB1.Api.Services.Ppc.SqlPpcPlanStore>();
 builder.Services.AddScoped<SAPB1.Api.Services.Ppc.SqlPpcProposalStore>();
 builder.Services.AddScoped<SAPB1.Api.Services.Ppc.PpcService>();
+// Production masters (db/017_PpcMasters.sql): portal records; SAP is only read for items and BOMs.
+builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Masters.MasterDb>();
+builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Masters.MasterStore>();
+builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Masters.CalendarService>();
+builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Masters.RoutingService>();
+// Portal work orders, job cards and production reports (db/018_PpcExecution.sql). No SAP documents.
+builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Bom.BomService>();
+builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.ExecutionService>();
+builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.MachineRecommender>();
+builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Mrp.IMrpApproverDirectory, SAPB1.Api.Services.Ppc.Mrp.SqlMrpApproverDirectory>();
+builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Mrp.MrpService>();
+builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Mrp.PurchaseRequestService>();
+builder.Services.AddSingleton<SAPB1.Api.Services.Ppc.Mrp.MrpSyncCoordinator>();
+builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Mrp.IMrpBackgroundSap, SAPB1.Api.Services.Ppc.Mrp.MrpBackgroundSap>();
+builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.FiniteScheduler>();
+// the automatic MRP trigger: off unless Mrp:Sync:Enabled is true (see MrpSyncOptions)
+builder.Services.AddHostedService<SAPB1.Api.Services.Ppc.Mrp.MrpSyncWorker>();
+// SAP stock transactions go through one adapter. The default books nothing in SAP; a real one must use DI API or Service Layer and is only ever switched on here, deliberately.
+builder.Services.AddSingleton<SAPB1.Api.Services.Ppc.Execution.IStockPostingAdapter, SAPB1.Api.Services.Ppc.Execution.PortalLedgerOnlyAdapter>();
+builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.MaterialService>();
+// SAP Inventory Transfers for material transfer documents: through the Service Layer only, and OFF unless Ppc:SapPosting:InventoryTransfers names the company and who authorised it
+builder.Services.AddSingleton<SAPB1.Api.Services.Ppc.Execution.IInventoryTransferPoster, SAPB1.Api.Services.Ppc.Execution.ServiceLayerInventoryTransferPoster>();
+builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.JobCardExecution>();
+builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.QualityService>();
+builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.ScrapReworkService>();
+builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.ScheduleService>();
+builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.ReportService>();
+builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.DocumentService>();
+builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.DashboardService>();
+builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.ManufacturingMethods>();
 builder.Services.AddScoped<IFinanceService, SqlFinanceService>();
 builder.Services.AddScoped<IReportsService, SqlReportsService>();
 builder.Services.AddScoped<ISapB1PrintService, SapB1PrintService>();

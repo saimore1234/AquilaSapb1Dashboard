@@ -31,12 +31,20 @@ var sapSql = Environment.GetEnvironmentVariable("SAP_SQL");
 Environment.SetEnvironmentVariable("SAP_SQL", null);
 
 PpcApi? made = null;
+var demoEntry = 1000;
 SapPreviewWorld? real = null;
 string? connectionError = null;
 if (demo)
 {
     Console.WriteLine("DEMO MODE - MADE-UP DATA - NO SAP CONNECTION");
     PpcApi.Today = DateTime.Today;
+    PpcApi.RealClock = true;
+    // the real automatic MRP synchronisation service runs in the preview, every 10 seconds, against the made-up SAP tables
+    PpcApi.EnableMrpWorker = true;
+    Environment.SetEnvironmentVariable("App__Mode", "Preview");
+    Environment.SetEnvironmentVariable("Mrp__Sync__Enabled", "true");
+    Environment.SetEnvironmentVariable("Mrp__Sync__IntervalSeconds", "10");
+    Environment.SetEnvironmentVariable("Mrp__Sync__Companies", "AOPL");
     made = new PpcApi();
     Seed(made);
     made.AddExplorerColumns();
@@ -60,6 +68,9 @@ else
 
 // real company data: a browser gets in only with the key printed here (or opened by the start script)
 var key = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
+// demo only: a session per planning role, to see what each role may do (the API checks every action itself)
+string[] roles = { "Administrator", "MrpApprover", "Planner", "PurchaseManager", "Supervisor", "MrpViewer", "StoreManager", "ProductionManager", "Operator" };
+var tokenRoles = new System.Collections.Concurrent.ConcurrentDictionary<string, string>();
 HttpClient Api() => demo ? made!.Factory.CreateClient() : real!.Factory.CreateClient();
 
 var listener = new HttpListener();
@@ -71,6 +82,7 @@ Console.WriteLine("Ctrl+C to stop; stopping removes the preview's plans.");
 
 var stop = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); listener.Stop(); };
+// the automatic MRP trigger is the API's own background service (MrpSyncWorker), switched on above for the preview
 using var keepDemo = made;
 using var keepReal = real;
 while (!stop.IsCancellationRequested)
@@ -106,7 +118,8 @@ async Task Serve(HttpListenerContext context)
             {
                 response.Headers.Add("Set-Cookie", $"ppc_preview={key}; HttpOnly; SameSite=Strict; Path=/");
                 response.Headers["Referrer-Policy"] = "no-referrer";
-                await Send(response, 200, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(connectionError is null ? SignIn() : ErrorPage(connectionError)));
+                var asRole = demo && request.QueryString["role"] is { } r && roles.Contains(r) ? r : "Administrator";
+                await Send(response, 200, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(connectionError is null ? SignIn(asRole) : ErrorPage(connectionError)));
             }
             else if (signedIn) await Send(response, 200, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(connectionError is null ? SignIn() : ErrorPage(connectionError)));
             else await Send(response, given is null ? 200 : 403, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(KeyPage(given is not null)));
@@ -117,8 +130,9 @@ async Task Serve(HttpListenerContext context)
         {
             mode = demo ? "demo" : "sap", database = real?.Database, login = real?.Login, readOnly = !demo && connectionError is null, lastRead = real?.LastRead, error = connectionError
         });
-        else if (path == "/api/auth/me") await Json(response, 200, new { success = true, data = new { isSuperUser = true, permissions = Array.Empty<string>(), pageRules = new { }, mustChangePassword = false } });
-        else if (path.StartsWith("/api/ppc/", StringComparison.Ordinal)) await Forward(request, response);
+        else if (demo && signedIn && request.HttpMethod == "POST" && path.StartsWith("/demo/sales-orders", StringComparison.Ordinal)) await DemoSalesOrder(request, response, path);
+        else if (path == "/api/auth/me") await Json(response, 200, new { success = true, data = Me(request) });
+        else if (path.StartsWith("/api/ppc/", StringComparison.Ordinal) || path.StartsWith("/api/purchase/portal/", StringComparison.Ordinal)) await Forward(request, response);   // portal purchase documents from approved MRP buy quantities
         else if (path.StartsWith("/api/", StringComparison.Ordinal)) await Json(response, 404, new { success = false, message = "Not part of the planning preview." });
         else await StaticFile(path, response);
     }
@@ -146,10 +160,21 @@ static string KeyPage(bool wrong) => Page("<h2>Planning preview</h2><p>Enter the
 static string ErrorPage(string error) => Page("<h2 style=\"color:#b91c1c\">SAP connection failed</h2><p>" + WebUtility.HtmlEncode(error) +
     "</p><p>No data is shown. The preview never replaces SAP data with made-up data.</p>");
 
-string SignIn()
+// what the signed-in role may do, so the screens hide what the API would refuse
+object Me(HttpListenerRequest request)
 {
-    var token = (demo ? made!.Client() : real!.Client()).DefaultRequestHeaders.Authorization!.Parameter;
-    var user = JsonSerializer.Serialize(new { username = "preview-user", role = "Administrator", company = "AOPL", companyName = demo ? "DEMO - made-up data" : $"{real!.Database} (read only)" });
+    var bearer = request.Headers["Authorization"]?.Replace("Bearer ", "", StringComparison.Ordinal);
+    if (!demo || bearer is null || !tokenRoles.TryGetValue(bearer, out var role) || role == "Administrator")
+        return new { isSuperUser = true, permissions = Array.Empty<string>(), pageRules = new Dictionary<string, bool>(), mustChangePassword = false };
+    var access = PpcApi.Role(role);
+    return new { isSuperUser = access.IsFullAccess, permissions = access.ModuleKeys.ToArray(), pageRules = access.PageRules, mustChangePassword = false };
+}
+
+string SignIn(string role = "Administrator")
+{
+    var token = (demo ? made!.Client(role) : real!.Client()).DefaultRequestHeaders.Authorization!.Parameter!;
+    tokenRoles[token] = role;
+    var user = JsonSerializer.Serialize(new { username = role == "Administrator" ? "preview-user" : role.ToLowerInvariant() + "-user", role, company = "AOPL", companyName = demo ? "DEMO - made-up data" : $"{real!.Database} (read only)" });
     return $"<!doctype html><meta charset=\"utf-8\"><title>Planning preview</title><script>localStorage.setItem('sapb1_token',{JsonSerializer.Serialize(token)});" +
            $"localStorage.setItem('sapb1_user',{JsonSerializer.Serialize(user)});location.replace('/ppc');</script>";
 }
@@ -208,13 +233,72 @@ static async Task Send(HttpListenerResponse response, int status, string type, b
     await response.OutputStream.WriteAsync(bytes);
 }
 
+// DEMO ONLY: plays "a sales order was submitted / amended / cancelled in SAP" on the made-up SAP tables, so the automatic MRP can be seen working.
+//   POST /demo/sales-orders                {customerCode, customerName, lines: [{itemCode, quantity, days, warehouse}]}
+//   POST /demo/sales-orders/{entry}/amend  {lineNum, quantity}
+//   POST /demo/sales-orders/{entry}/cancel
+async Task DemoSalesOrder(HttpListenerRequest request, HttpListenerResponse response, string path)
+{
+    static string Code(string? v) => v is not null && System.Text.RegularExpressions.Regex.IsMatch(v, "^[A-Za-z0-9._-]{1,50}$") ? v : throw new ArgumentException("Bad code.");
+    static string Day(int days) => DateTime.Today.AddDays(days).ToString("yyyy-MM-dd");
+    var body = request.HasEntityBody ? await JsonDocument.ParseAsync(request.InputStream) : JsonDocument.Parse("{}");
+    var root = body.RootElement;
+    var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+    try
+    {
+        if (parts.Length == 2)
+        {
+            var entry = Interlocked.Increment(ref demoEntry);
+            var lines = root.GetProperty("lines").EnumerateArray().ToList();
+            if (lines.Count is 0 or > 20) throw new ArgumentException("1 to 20 lines.");
+            var customer = Code(root.TryGetProperty("customerCode", out var cc) ? cc.GetString() : "C2");
+            var name = (root.TryGetProperty("customerName", out var cn) ? cn.GetString() : null) ?? "Demo customer";
+            name = new string(name.Where(ch => char.IsLetterOrDigit(ch) || ch == ' ').Take(60).ToArray());
+            var due = lines.Max(l => l.TryGetProperty("days", out var d) ? d.GetInt32() : 30);
+            var sql = new StringBuilder($"INSERT INTO ORDR (DocEntry, DocNum, DocDate, DocDueDate, CardCode, CardName, CANCELED, DocStatus) VALUES ({entry},{entry + 4000},'{Day(0)}','{Day(due)}','{customer}','{name}','N','O');");
+            for (var i = 0; i < lines.Count; i++)
+            {
+                var item = Code(lines[i].GetProperty("itemCode").GetString());
+                var qty = lines[i].GetProperty("quantity").GetDecimal();
+                if (qty <= 0 || qty > 1_000_000) throw new ArgumentException("Bad quantity.");
+                var days = lines[i].TryGetProperty("days", out var d) ? Math.Clamp(d.GetInt32(), 0, 365) : 30;
+                var wh = Code(lines[i].TryGetProperty("warehouse", out var w) ? w.GetString() : "W1");
+                var q = qty.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                sql.Append($"INSERT INTO RDR1 (DocEntry, LineNum, ShipDate, ItemCode, WhsCode, Quantity, OpenInvQty, LineStatus) VALUES ({entry},{i},'{Day(days)}','{item}','{wh}',{q},{q},'O');");
+                // SAP commits the ordered quantity
+                sql.Append($"IF EXISTS (SELECT 1 FROM OITW WHERE ItemCode = '{item}' AND WhsCode = '{wh}') UPDATE OITW SET IsCommited = IsCommited + {q} WHERE ItemCode = '{item}' AND WhsCode = '{wh}' ELSE INSERT INTO OITW (ItemCode, WhsCode, OnHand, IsCommited, MinStock) VALUES ('{item}','{wh}',0,{q},0);");
+            }
+            made!.ExecuteSap(sql.ToString());
+            await Json(response, 200, new { success = true, data = new { docEntry = entry, docNum = entry + 4000 } });
+        }
+        else if (parts.Length == 4 && int.TryParse(parts[2], out var entry))
+        {
+            if (parts[3] == "cancel") made!.ExecuteSap($"UPDATE ORDR SET CANCELED = 'Y' WHERE DocEntry = {entry};");
+            else if (parts[3] == "amend")
+            {
+                var line = root.GetProperty("lineNum").GetInt32();
+                var q = root.GetProperty("quantity").GetDecimal().ToString(System.Globalization.CultureInfo.InvariantCulture);
+                made!.ExecuteSap($"UPDATE RDR1 SET Quantity = {q}, OpenInvQty = {q} WHERE DocEntry = {entry} AND LineNum = {line};");
+            }
+            else throw new ArgumentException("amend or cancel");
+            await Json(response, 200, new { success = true, data = true });
+        }
+        else await Json(response, 404, new { success = false, message = "Unknown." });
+    }
+    catch (Exception ex) when (ex is ArgumentException or KeyNotFoundException or InvalidOperationException or FormatException or Microsoft.Data.SqlClient.SqlException)
+    {
+        await Json(response, 400, new { success = false, message = ex.Message });
+    }
+}
+
 // a few more made-up products, orders and production orders around today, on top of the test world's FG / SUB / RM items
 static void Seed(PpcApi world)
 {
     static string D(int days) => $"'{DateTime.Today.AddDays(days):yyyy-MM-dd}'";
     world.ExecuteSap($@"
         INSERT INTO OCRD VALUES ('C2','Demo Perfumes'), ('C3','Demo Aromatics'), ('V2','Demo Chemicals Supply');
-        INSERT INTO OITM VALUES ('DEMO-ROSE','Demo rose compound','Kg','M','N','Y','N',6,NULL), ('DEMO-MUSK','Demo musk compound','Kg','M','N','Y','N',8,NULL),
+        INSERT INTO OWHS (WhsCode) VALUES ('W2');
+        INSERT INTO OITM (ItemCode, ItemName, InvntryUom, PrcrmntMtd, PrchseItem, InvntItem, Phantom, LeadTime, CardCode) VALUES ('DEMO-ROSE','Demo rose compound','Kg','M','N','Y','N',6,NULL), ('DEMO-MUSK','Demo musk compound','Kg','M','N','Y','N',8,NULL),
             ('DEMO-BASE','Demo base blend','Kg','M','N','Y','N',3,NULL), ('DEMO-ETHANOL','Demo solvent','Kg','B','Y','Y','N',7,'V2'),
             ('DEMO-OIL','Demo essential oil','Kg','B','Y','Y','N',25,'V2'), ('DEMO-DRUM','Demo drum 25 kg','Nos','B','Y','Y','N',10,'V2');
         INSERT INTO OITT VALUES ('DEMO-ROSE','P',100,'W1'), ('DEMO-MUSK','P',100,'W1'), ('DEMO-BASE','P',100,'W1');

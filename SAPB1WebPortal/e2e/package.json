@@ -1,0 +1,14 @@
+{
+  "name": "aquila-e2e",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Browser tests for the manufacturing screens. They run against the made-up demo world only (no SAP connection).",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  }
+}

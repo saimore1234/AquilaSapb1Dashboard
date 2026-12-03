@@ -335,7 +335,8 @@ powershell -ExecutionPolicy Bypass -File .\Start-PpcDemo.ps1    # planning previ
 - **Last completed (1 December 2026):** release 2 core — over-planning protection, saved MRP runs and proposals with approval, plan reject / cancel / close, BOM export and comparison. Tested; release package built and rehearsed; **not yet installed**.
 - **Live now:** base planning module, Sales by Item change, business partner export. A production plan has been created on live.
 - **Branch:** `feature/ppc-mrp-module`; see `git log -1`.
-- **Last tests:** section 15.
+- **Last tests:** **607 passed, 0 failed, 4 skipped** (611), 1 December 2026, branch `feature/production-masters`; type check and web build passed; browser walkthrough 25 checks passed. Section 15 describes the earlier branch run.
+- **Production masters:** built on `feature/production-masters` (from `feature/ppc-mrp-module`); not pushed, not installed; needs `017_PpcMasters.sql`. See `SAPB1WebPortal/docs/ppc/README.md`.
 - **Immediate next step:** confirm whether the owner installed the release and ran script 016 (compare live files before saying so).
 
 ## 19. Instructions for a new Claude session

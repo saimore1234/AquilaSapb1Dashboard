@@ -33,6 +33,11 @@ public sealed class PpcContext
     public required IReadOnlyDictionary<(string Item, string Warehouse), PpcStock> Stock { get; init; }
     /// <summary>When set, the chosen warehouses are planned as one: every requirement goes to this name, and Stock is already summed under it.</summary>
     public string? Pool { get; init; }
+    /// <summary>
+    /// Optional: the most of a requirement (item, warehouse, required date) whose components are exploded. Used by an MRP whose planner splits a
+    /// requirement between making and buying: only the make quantity needs components. Requirements not listed explode their whole net quantity.
+    /// </summary>
+    public IReadOnlyDictionary<(string Item, string Warehouse, DateTime Date), decimal>? ExplodeLimit { get; init; }
 }
 
 // ------------------------------------------------------------------ results

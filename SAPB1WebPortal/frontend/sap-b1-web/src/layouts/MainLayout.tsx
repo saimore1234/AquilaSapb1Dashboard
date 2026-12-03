@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { EnvironmentBanner } from '../features/ppc/EnvironmentBanner';
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import Sidebar from './Sidebar';
@@ -100,6 +101,7 @@ function Shell() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.16, ease: 'easeOut' }}
             >
+              <EnvironmentBanner />
               {!denied && <SalesScopeBanner />}
               {denied ? <AccessDenied /> : <Outlet />}
             </motion.div>

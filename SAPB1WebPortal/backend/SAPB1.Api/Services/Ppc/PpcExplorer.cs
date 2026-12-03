@@ -199,7 +199,7 @@ public partial class SqlPpcSapData
         using var db = _sap.CreateConnection();
         var total = await db.ExecuteScalarAsync<int>(new CommandDefinition($"SELECT COUNT(*) {from}", p, cancellationToken: ct));
         var rows = await db.QueryAsync<PpcBomHeader>(new CommandDefinition($@"
-            SELECT t.Code AS ItemCode, i.ItemName, t.Qauntity AS Quantity, t.ToWH AS Warehouse, (SELECT COUNT(*) FROM ITT1 c WHERE c.Father = t.Code) AS Components, t.UpdateDate AS UpdatedOn
+            SELECT t.Code AS ItemCode, i.ItemName, t.Qauntity AS Quantity, t.ToWH AS Warehouse, (SELECT COUNT(*) FROM ITT1 c WHERE c.Father = t.Code AND c.Type = 4) AS Components, t.UpdateDate AS UpdatedOn
             {from} ORDER BY t.Code OFFSET @Skip ROWS FETCH NEXT @Take ROWS ONLY", p, cancellationToken: ct));
         return new PagedResult<PpcBomHeader> { Items = rows.ToList(), Page = current, PageSize = size, TotalCount = total };
     }

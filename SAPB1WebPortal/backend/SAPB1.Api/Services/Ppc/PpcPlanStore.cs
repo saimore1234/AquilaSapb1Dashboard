@@ -39,6 +39,10 @@ public class PpcPlan
     public DateTime UpdatedAt { get; set; }
     /// <summary>Changes on every save; a save must name the version it was made from.</summary>
     public int Version { get; set; }
+    /// <summary>Set when the plan was made from an approved MRP version: it is changed only through an MRP revision.</summary>
+    public int? MrpId { get; set; }
+    public int? MrpVersionNo { get; set; }
+    public string? MrpNumber => MrpId is int m ? $"MRP-{m:D6}" : null;
     public int LineCount { get; set; }
     public List<PpcPlanLine> Lines { get; set; } = new();
     public List<PpcPlanHistoryEntry> History { get; set; } = new();
@@ -120,7 +124,7 @@ public class SqlPpcPlanStore
         return result;
     });
 
-    private const string PlanColumns = "p.Id, p.Name, p.PlanDate, p.PeriodFrom, p.PeriodTo, p.Warehouse, p.Priority, p.Status, p.Remarks, p.CreatedBy, p.CreatedAt, p.UpdatedBy, p.UpdatedAt, p.Version";
+    private const string PlanColumns = "p.Id, p.Name, p.PlanDate, p.PeriodFrom, p.PeriodTo, p.Warehouse, p.Priority, p.Status, p.Remarks, p.CreatedBy, p.CreatedAt, p.UpdatedBy, p.UpdatedAt, p.Version, p.MrpId, p.MrpVersionNo";
 
     public Task<PagedResult<PpcPlan>> ListAsync(string company, string? searchLike, string? status, int page, int size, CancellationToken ct = default) => Run(async db =>
     {
@@ -220,6 +224,15 @@ public class SqlPpcPlanStore
 
     public Task<bool> SetStatusAsync(string company, int id, int version, string from, string to, string user, string? note = null, CancellationToken ct = default) => InTransaction(async (db, tx) =>
     {
+        if (from == PpcPlanStatus.Approved && to != PpcPlanStatus.Closed)
+        {
+            await PpcLock.TakeAsync(db, tx, company);
+            // the table exists only once db/018 has been run
+            var orders = await db.ExecuteScalarAsync<int>(
+                "IF OBJECT_ID('dbo.PpcWorkOrders', 'U') IS NULL SELECT 0 ELSE SELECT COUNT(*) FROM dbo.PpcWorkOrders WHERE CompanyCode = @company AND PlanId = @id AND Status <> 'Cancelled'",
+                new { company, id }, tx);
+            if (orders > 0) throw new PpcConflictException("Work orders were made from this plan. Cancel them before reopening it.");
+        }
         var changed = await db.ExecuteAsync(@"UPDATE dbo.PpcPlans SET Status = @to, Version = Version + 1, UpdatedBy = @user, UpdatedAt = SYSUTCDATETIME()
             WHERE CompanyCode = @company AND Id = @id AND Version = @version AND Status = @from", new { company, id, version, from, to, user }, tx);
         if (changed != 1) throw new PpcConflictException("This plan was changed by someone else. Reload it and try again.");

@@ -38,14 +38,21 @@ public sealed class PpcApi : IDisposable
     public ConcurrentQueue<string> SapStatements { get; } = new();
     public bool PlansMissing { get; set; }
     public WebApplicationFactory<Program> Factory { get; }
+    /// <summary>Stands in for SAP stock transactions: nothing real is ever posted.</summary>
+    public SimulatedStockAdapter Stock { get; private set; } = new();
+    /// <summary>Stands in for the SAP Service Layer Inventory Transfer: off unless a test switches it on.</summary>
+    public FakeTransferPoster Poster { get; } = new();
+
+    /// <summary>The demo host (browser tests) runs on the real clock, so times entered in the browser are never "in the future" for the server.</summary>
+    public static bool RealClock { get; set; }
 
     private sealed class FixedClock : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => new(DateTime.SpecifyKind(Today.AddHours(12), DateTimeKind.Unspecified), TimeSpan.Zero);
-        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+        public override DateTimeOffset GetUtcNow() => RealClock ? DateTimeOffset.UtcNow : new(DateTime.SpecifyKind(Today.AddHours(12), DateTimeKind.Unspecified), TimeSpan.Zero);
+        public override TimeZoneInfo LocalTimeZone => RealClock ? TimeZoneInfo.Local : TimeZoneInfo.Utc;
     }
 
-    private static readonly Regex SapTables = new(@"(?<![A-Za-z0-9_'.])(ORDR|RDR1|OITM|OCRD|OITW|OITT|ITT1|OWOR|WOR1|OPOR|POR1|OWHS|OITB)\b");
+    private static readonly Regex SapTables = new(@"(?<![A-Za-z0-9_'.])(ORDR|RDR1|OITM|OCRD|OITW|OITT|ITT1|OWOR|WOR1|OPOR|POR1|OWHS|OITB|OBTN|OBTQ|OSRN|OSRQ|OBIN|OIBQ)\b");
     private string Sap(string sql) => SapTables.Replace(sql, m => $"##ppc{_run}_{m.Value}");
     private string Portal(string sql) => sql.Replace("dbo.", PlansMissing ? $"##none{_run}_" : $"##ppc{_run}_");
 
@@ -68,11 +75,22 @@ public sealed class PpcApi : IDisposable
             ["RateLimiting__Enabled"] = "false"
         }) Environment.SetEnvironmentVariable(k, v);
         TestAccounts.TrustRoles();
+        Stock = new SimulatedStockAdapter();
 
         Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b.ConfigureTestServices(s =>
         {
             s.RemoveAll<IHostedService>();
+            // the local preview runs the real automatic MRP synchronisation against the made-up SAP tables
+            if (EnableMrpWorker) s.AddHostedService<SAPB1.Api.Services.Ppc.Mrp.MrpSyncWorker>();
+            s.RemoveAll<SAPB1.Api.Services.Ppc.Mrp.IMrpBackgroundSap>();
+            s.AddScoped<SAPB1.Api.Services.Ppc.Mrp.IMrpBackgroundSap>(_ => new BackgroundSap(this));
+            s.RemoveAll<SAPB1.Api.Services.Ppc.Execution.IStockPostingAdapter>();
+            s.AddSingleton<SAPB1.Api.Services.Ppc.Execution.IStockPostingAdapter>(_ => Stock);
+            s.RemoveAll<SAPB1.Api.Services.Ppc.Execution.IInventoryTransferPoster>();
+            s.AddSingleton<SAPB1.Api.Services.Ppc.Execution.IInventoryTransferPoster>(Poster);
             s.AddSingleton<TimeProvider>(new FixedClock());
+            s.RemoveAll<SAPB1.Api.Services.Ppc.Mrp.IMrpApproverDirectory>();
+            s.AddSingleton<SAPB1.Api.Services.Ppc.Mrp.IMrpApproverDirectory>(new Directory());
             s.AddScoped<ICompanyConnectionFactory>(_ => new TempSap(this));
             s.AddScoped<IPortalConnectionFactory>(_ => new TempPortal(this));
             s.AddScoped(sp => Fake.Of<ISalesScope>((_, _) => sp.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>().HttpContext?.User.IsInRole("Sales") == true
@@ -87,13 +105,60 @@ public sealed class PpcApi : IDisposable
         }));
     }
 
-    private static RoleAccess Role(string name) => name switch
+    /// <summary>Set before the first PpcApi is made: the automatic MRP synchronisation worker then runs (the local preview).</summary>
+    public static bool EnableMrpWorker { get; set; }
+
+    private static KeyValuePair<string, bool> Deny(string page, string action) => new($"PPC.{page}.{action}", false);
+
+    /// <summary>The made-up company's roles, as the Roles screen would store them: module grants plus page rules.</summary>
+    public static RoleAccess Role(string name) => name switch
     {
+        // reviews purchase requirements and works the proposals; may not run or change production, MRP or plans
+        "PurchaseManager" => new RoleAccess(false, new[] { "PPC.View", "PPC.Create", "PPC.Edit" }, new[]
+        {
+            Deny("work-orders", "Create"), Deny("work-orders", "Edit"), Deny("job-cards", "Create"), Deny("job-cards", "Edit"), Deny("mrp-runs", "Create"), Deny("mrp-runs", "Edit"),
+            Deny("plans", "Create"), Deny("plans", "Edit"), Deny("item-planning", "Edit"), Deny("capacity", "Edit")
+        }),
+        // runs approved production; may not touch MRP, item planning, plans or purchase proposals
+        "Supervisor" => new RoleAccess(false, new[] { "PPC.View", "PPC.Create", "PPC.Edit", "PPC.Operate" }, new[]
+        {
+            Deny("material-transfers", "Create"), Deny("mrp-runs", "Create"), Deny("mrp-runs", "Edit"), Deny("item-planning", "Edit"), Deny("plans", "Create"), Deny("plans", "Edit"), Deny("proposals", "Edit")
+        }),
+        "MrpViewer" => new RoleAccess(false, new[] { "PPC.View" }),
+        // approves portal purchase requests and converts them to purchase orders; may not approve MRP
+        "PurchaseApprover" => new RoleAccess(false, new[] { "PPC.View", "PPC.Create", "PPC.Edit", "PPC.Approve" }, new[] { Deny("mrp-runs", "Approve"), Deny("mrp-runs", "Edit") }),
+        // stores: approves job card material requests and transfers material; may not plan, run MRP, or change work orders
+        "StoreManager" => new RoleAccess(false, new[] { "PPC.View", "PPC.Create", "PPC.Approve" }, new[]
+        {
+            Deny("work-orders", "Create"), Deny("work-orders", "Edit"), Deny("work-orders", "Approve"), Deny("mrp-runs", "Create"), Deny("mrp-runs", "Edit"), Deny("mrp-runs", "Approve"),
+            Deny("plans", "Create"), Deny("plans", "Edit"), Deny("item-planning", "Edit"), Deny("capacity", "Edit")
+        }),
+        // owns production: everything on work orders and job cards, including approving material requests
+        "ProductionManager" => new RoleAccess(false, new[] { "PPC.View", "PPC.Create", "PPC.Edit", "PPC.Delete", "PPC.Approve", "PPC.Operate" }, new[] { Deny("mrp-runs", "Approve") }),
         "Administrator" => new RoleAccess(true),
         "Planner" => new RoleAccess(false, new[] { "PPC.View", "PPC.Create", "PPC.Edit", "PPC.Delete" }),
+        "Operator" => new RoleAccess(false, new[] { "PPC.View", "PPC.Operate" }),
+        // may decide MRP (Approve on the MRP page comes with the module's Approve)
+        "MrpApprover" => new RoleAccess(false, new[] { "PPC.View", "PPC.Create", "PPC.Edit", "PPC.Approve" }),
         "Viewer" or "Sales" => new RoleAccess(false, new[] { "PPC.View" }),
         _ => new RoleAccess(false)
     };
+
+    /// <summary>The made-up company's users and roles: who gets MRP notifications follows from the role's permissions, as in the real directory.</summary>
+    private sealed class Directory : SAPB1.Api.Services.Ppc.Mrp.IMrpApproverDirectory
+    {
+        public Task<List<(string Username, string Role)>> ActiveUsersAsync() => Task.FromResult(new List<(string, string)>
+        {
+            ("administrator-user", "Administrator"), ("mrpapprover-user", "MrpApprover"), ("planner-user", "Planner"), ("operator-user", "Operator"), ("viewer-user", "Viewer"),
+            ("purchasemanager-user", "PurchaseManager"), ("supervisor-user", "Supervisor"), ("mrpviewer-user", "MrpViewer")
+        });
+    }
+
+    /// <summary>The background synchronisation reads the same made-up SAP tables.</summary>
+    private sealed class BackgroundSap(PpcApi api) : SAPB1.Api.Services.Ppc.Mrp.IMrpBackgroundSap
+    {
+        public ICompanyConnectionFactory For(string company) => new TempSap(api);
+    }
 
     private sealed class TempSap(PpcApi api) : ICompanyConnectionFactory
     {
@@ -117,6 +182,44 @@ public sealed class PpcApi : IDisposable
         var proposals = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "016_PpcMrpProposals.sql"));
         _holder.Execute(Portal(proposals));
         _holder.Execute(Portal(proposals));
+        var masters = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "017_PpcMasters.sql"));
+        _holder.Execute(Portal(masters));
+        _holder.Execute(Portal(masters));
+        var execution = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "018_PpcExecution.sql"));
+        _holder.Execute(Portal(execution));
+        _holder.Execute(Portal(execution));
+        var planning = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "019_PpcWorkOrderPlanning.sql"));
+        _holder.Execute(Portal(planning));
+        _holder.Execute(Portal(planning));
+        var materialsScript = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "021_PpcMaterialsQuality.sql"));
+        var portalBom = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "020_PpcPortalBom.sql"));
+        _holder.Execute(Portal(portalBom));
+        _holder.Execute(Portal(portalBom));
+        _holder.Execute(Portal(materialsScript));
+        _holder.Execute(Portal(materialsScript));
+        var mrpScript = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "022_PpcMrpWorkflow.sql"));
+        _holder.Execute(Portal(mrpScript));
+        _holder.Execute(Portal(mrpScript));
+        var capacityScript = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "023_PpcCapacityScheduling.sql"));
+        _holder.Execute(Portal(capacityScript));
+        _holder.Execute(Portal(capacityScript));
+        var lifecycleScript = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "024_PpcWorkOrderLifecycle.sql"));
+        _holder.Execute(Portal(lifecycleScript));
+        _holder.Execute(Portal(lifecycleScript));
+        var transferScript = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "025_PpcMaterialTransferDocuments.sql"));
+        _holder.Execute(Portal(transferScript));
+        _holder.Execute(Portal(transferScript));
+        var jobCardScript = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "026_PpcJobCardExecution.sql"));
+        _holder.Execute(Portal(jobCardScript));
+        _holder.Execute(Portal(jobCardScript));
+        var methodsScript = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "027_PpcManufacturingMethods.sql"));
+        _holder.Execute(Portal(methodsScript));
+        _holder.Execute(Portal(methodsScript));
+        var decisionsScript = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "028_PpcMrpItemDecisions.sql"));
+        _holder.Execute(Portal(decisionsScript));
+        _holder.Execute(Portal(decisionsScript));
+        _holder.Execute(Portal(@"CREATE TABLE dbo.Users (Username NVARCHAR(100), DisplayName NVARCHAR(200), IsActive BIT);
+            INSERT INTO dbo.Users VALUES ('ravi', 'Ravi', 1), ('meena', 'Meena', 1), ('gone', 'Left', 0), ('operator-user', 'Operator', 1);"));
 
         string D(int days) => $"'{Today.AddDays(days):yyyy-MM-dd}'";
         _holder.Execute(Sap($@"
@@ -153,6 +256,18 @@ public sealed class PpcApi : IDisposable
             INSERT INTO WOR1 VALUES (12,'RM1','W1',40,8,4);
             INSERT INTO OPOR VALUES (21,'N','O',{D(3)}), (22,'Y','O',{D(3)});
             INSERT INTO POR1 VALUES (21,'RM1','W1',{D(3)},4,'O'), (22,'RM1','W1',{D(3)},1000,'O');"));
+        // real SAP keeps an average price on the item; separate batches, because a column added in a batch cannot be used in it
+        _holder.Execute(Sap("ALTER TABLE OITM ADD AvgPrice DECIMAL(19,6);"));
+        _holder.Execute(Sap("UPDATE OITM SET AvgPrice = CASE ItemCode WHEN 'RM1' THEN 2 WHEN 'RM2' THEN 1 WHEN 'SUB' THEN 5 ELSE 0 END;"));
+        // batch, serial and bin settings and stock, as SAP keeps them (read only)
+        _holder.Execute(Sap(@"ALTER TABLE OITM ADD ManBtchNum CHAR(1) NOT NULL DEFAULT 'N', ManSerNum CHAR(1) NOT NULL DEFAULT 'N';
+            ALTER TABLE OWHS ADD BinActivat CHAR(1) NOT NULL DEFAULT 'N';
+            CREATE TABLE OBTN (ItemCode NVARCHAR(50), SysNumber INT, DistNumber NVARCHAR(36));
+            CREATE TABLE OBTQ (ItemCode NVARCHAR(50), SysNumber INT, WhsCode NVARCHAR(8), Quantity DECIMAL(19,6));
+            CREATE TABLE OSRN (ItemCode NVARCHAR(50), SysNumber INT, DistNumber NVARCHAR(36));
+            CREATE TABLE OSRQ (ItemCode NVARCHAR(50), SysNumber INT, WhsCode NVARCHAR(8), Quantity DECIMAL(19,6));
+            CREATE TABLE OBIN (AbsEntry INT, WhsCode NVARCHAR(8), BinCode NVARCHAR(228));
+            CREATE TABLE OIBQ (ItemCode NVARCHAR(50), BinAbs INT, WhsCode NVARCHAR(8), OnHandQty DECIMAL(19,6));"));
     }
 
     /// <summary>Empties the portal tables, so one test's plans do not use up the sales order quantity of the next.</summary>
@@ -186,8 +301,24 @@ public sealed class PpcApi : IDisposable
             UPDATE OPOR SET DocNum = 800 + DocEntry, DocDate = '2026-11-01', CardCode = 'V1', CardName = 'Vendor One';"));
     }
 
+    /// <summary>Empties work orders, job cards and reports.</summary>
+    public void ClearExecution() => _holder.Execute(Portal("DELETE FROM dbo.PpcSemiFinishedMoves; DELETE FROM dbo.PpcWorkOrderAmendments; DELETE FROM dbo.PpcOperationAllocations; DELETE FROM dbo.PpcJobCardMaterialRequestLines; DELETE FROM dbo.PpcJobCardMaterialRequests; DELETE FROM dbo.PpcMaterialTransfers; DELETE FROM dbo.PpcScheduleRevisions; DELETE FROM dbo.PpcReworkOrders; DELETE FROM dbo.PpcScrapEntries; DELETE FROM dbo.PpcQualityResults; DELETE FROM dbo.PpcQualityInspections; DELETE FROM dbo.PpcQualityTemplateParams; DELETE FROM dbo.PpcQualityTemplates; DELETE FROM dbo.PpcJobCardTimeLogs; DELETE FROM dbo.PpcFinishedGoodsReceipts; DELETE FROM dbo.PpcMaterialMovements; DELETE FROM dbo.PpcProductionReports; DELETE FROM dbo.PpcJobCards; DELETE FROM dbo.PpcWorkOrderOperations; DELETE FROM dbo.PpcWorkOrderMaterials; DELETE FROM dbo.PpcWorkOrders; DELETE FROM dbo.PpcBomOperations; DELETE FROM dbo.PpcBomItems; DELETE FROM dbo.PpcBoms;"));
+
+    /// <summary>Empties the sales-order MRP tables (and the plans, proposals and work orders handed over from them).</summary>
+    public void ClearMrp() => _holder.Execute(Portal("DELETE FROM dbo.PpcPurchaseHistory; DELETE FROM dbo.PpcPurchaseOrderLines; DELETE FROM dbo.PpcPurchaseOrders; DELETE FROM dbo.PpcPurchaseRequestLines; DELETE FROM dbo.PpcPurchaseRequests; DELETE FROM dbo.PpcPurchaseSettings; DELETE FROM dbo.PpcItemSuppliers; DELETE FROM dbo.PpcMrpDecisionAudit; DELETE FROM dbo.PpcMrpItemDecisions; DELETE FROM dbo.PpcMrpSyncRuns; DELETE FROM dbo.PpcOperationAllocations; DELETE FROM dbo.PpcScheduleRevisions; DELETE FROM dbo.PpcMrpNotifications; DELETE FROM dbo.PpcMrpRevisionRequests; DELETE FROM dbo.PpcMrpSalesEvents; DELETE FROM dbo.PpcMrpExceptions; DELETE FROM dbo.PpcMrpRequirements; DELETE FROM dbo.PpcMrpVersions; DELETE FROM dbo.PpcMrpDocs; DELETE FROM dbo.PpcItemPlanning;"));
+
+    /// <summary>Empties the production master tables.</summary>
+    public void ClearMasters() => _holder.Execute(Portal("DELETE FROM dbo.PpcWorkstationShifts; DELETE FROM dbo.PpcWorkstationCapabilities; DELETE FROM dbo.PpcRoutingOperations; DELETE FROM dbo.PpcRoutings; DELETE FROM dbo.PpcCalendarExceptions; DELETE FROM dbo.PpcWorkingWeek; DELETE FROM dbo.PpcOperators; DELETE FROM dbo.PpcOperations; DELETE FROM dbo.PpcWorkstations; DELETE FROM dbo.PpcShifts; DELETE FROM dbo.PpcDepartments; DELETE FROM dbo.PpcMasterAudit;"));
+
     /// <summary>More made-up rows in the stand-in SAP tables (the local preview).</summary>
     public void ExecuteSap(string sql) => _holder.Execute(Sap(sql));
+
+    /// <summary>A statement on the temporary portal tables (tests that need a state no endpoint can make).</summary>
+    public void ExecutePortal(string sql) => _holder.Execute(Portal(sql));
+
+    /// <summary>One value read from the temporary portal or stand-in SAP tables.</summary>
+    public T ScalarPortal<T>(string sql) => _holder.ExecuteScalar<T>(Portal(sql))!;
+    public T ScalarSap<T>(string sql) => _holder.ExecuteScalar<T>(Sap(sql))!;
 
     public HttpClient Client(string? role = "Administrator", string company = "AOPL")
     {

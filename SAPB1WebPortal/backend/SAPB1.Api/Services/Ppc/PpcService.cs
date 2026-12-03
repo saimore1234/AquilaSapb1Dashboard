@@ -287,6 +287,7 @@ public class PpcService
     public async Task<PpcPlan> UpdateAsync(int id, PpcPlanInput input, string user, CancellationToken ct)
     {
         var current = await PlanAsync(id, ct);
+        if (current.MrpId is not null) throw new PpcConflictException($"This plan comes from approved {current.MrpNumber}. Its quantities change only through an MRP revision request.");
         if (!PpcPlanStatus.Editable(current.Status)) throw new PpcConflictException($"A plan in {current.Status} cannot be edited.");
         var (plan, open) = await BuildAsync(input, ct);
         await _plans.UpdateAsync(Company, id, plan, input.Version, user, ct, open);
@@ -316,6 +317,7 @@ public class PpcService
     {
         var note = Trimmed(reason, 400, "Reason");
         var plan = await PlanAsync(id, ct);
+        if (plan.MrpId is not null && to != PpcPlanStatus.Closed) throw new PpcConflictException($"This plan comes from approved {plan.MrpNumber}. It is not reopened in PPC; raise an MRP revision request instead.");
         if (!Moves.TryGetValue((plan.Status, to), out var approval)) throw new PpcConflictException($"A plan cannot move from {plan.Status} to {to}.");
         if (approval && !mayApprove) throw new UnauthorizedAccessException("Approving a plan, or reopening an approved one, needs the approve permission.");
         if (to is PpcPlanStatus.Review or PpcPlanStatus.Approved && plan.Lines.Count == 0) throw new ArgumentException("Add at least one line before sending the plan for review.");

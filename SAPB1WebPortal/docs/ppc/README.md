@@ -131,3 +131,50 @@ A search over all items takes a second or two. 500 lines per plan or MRP run, 5,
 | Gantt written in-house; no invented capacity | React, within the portal's design system |
 
 Not carried over: automatic runs on document submit, draft document creation, MRP approval dialog, supply allocation between orders, machine recommendation, workstation changes, job cards, workload.
+
+## Production masters
+
+Screens under **Planning > Production Masters** (`/ppc/operations`, `workstations`, `routings`, `departments`, `shifts`, `calendar`, `operators`). Portal records only; SAP is read for the item name and the production BOM (`OITM`, `OITT`).
+
+**API** (`api/ppc/...`; `PPC.View`, plus Create / Edit / Delete; refused for salesperson-limited logins; company from the token):
+`{entity}` = departments, shifts, workstations, operations, operators, calendar: `GET`, `GET {id}`, `GET {id}/history`, `POST`, `PUT {id}`, `PUT {id}/status`, `DELETE {id}?version=` ·
+`GET operators/users` · `GET|PUT calendar/week` · `GET workstations/{id}/availability`, `.../summary` ·
+`routings`: the same verbs plus `POST {id}/copy` (no code = new version).
+
+**Rules**
+- Codes are unique per company and cannot change. Saves carry `version`; a stale one gets 409.
+- A newly chosen reference must be Active. Records already pointing at a now inactive one keep it.
+- A record in use cannot be deleted. Operator assignments are never deleted.
+- Active shifts of one department (or of no department) cannot overlap.
+- Routing activation needs at least one step, a workstation on every step, active operations and workstations, an effective date and no past expiry. An activated version is frozen; one version per code is active.
+- Availability: workstation hours (else shift hours) on working days, less holidays, shutdowns and that workstation's maintenance. A workstation that is not Active has none, with no override.
+
+**Depends on work not built:** job cards (assignment, blocking and utilization), a link between SAP production orders and workstations. Later execution features must check `CalendarService.NotAssignable`.
+
+**Install:** run `db/017_PpcMasters.sql` on the portal database after a backup; rollback `017_PpcMasters_rollback.sql` deletes the data. Until then the screens name the script.
+
+## Work orders, job cards and production reporting
+
+Portal records only: **no SAP production order, material issue or receipt is created.** Install `db/017` then `db/018_PpcExecution.sql` (rollback `018_PpcExecution_rollback.sql`).
+
+**API** (`api/ppc/...`): `work-orders` (list, get, history, `plan-lines`, create, update draft, `{id}/status`, delete draft, `{id}/reports` for direct execution) and `job-cards` (list, get, history, create, update, `{id}/status`, `{id}/reports`). `PPC.View/Create/Edit/Delete`; closing short and cancelling reported work also need `PPC.Approve`.
+
+**Rules**
+- A work order is made for an SAP item directly, or from a line of an **approved** plan (then it cannot exceed the line, and that plan cannot be reopened).
+- The item needs a SAP production BOM with materials. BOM components and routing steps are copied; later changes do not touch the order.
+- Mode is `JobCard` (routing required) or `Direct` (routing optional), changeable only while Draft. The server refuses the other kind of report.
+- A step may process (good + rejected) only the good output of the mandatory step before it. Rejected units never move on. No rework, no over-production, no override.
+- Order completed = good units of the last mandatory step. Remaining = planned − completed − rejected.
+- Job card quantities per step cannot exceed the order. A card completed short releases the rest.
+- Reports carry a request key: the same one counts once. Changes are serialised per company.
+- No reporting when the order is Draft, On hold, Completed or Cancelled, or when the workstation is not Active.
+- Status: Draft → Released → In progress → Completed; On hold and Cancelled as shown in the screens. Job card: Draft → Released → In progress ⇄ Paused → Completed or Cancelled (only with nothing reported).
+- A wrong report is **reversed** (needs `PPC.Approve` and a reason), never edited. It stays in the history and stops counting. Later steps must be reversed first; completed and cancelled orders cannot be reversed. A finished job card reopens as Paused if its quantity is still free.
+
+**Not built** (greyed out in the menu): production tracking, material issue / return / movement, quality inspection, rejection and quality reports, production reports.
+
+## Work order wizard and corrections (`db/019_PpcWorkOrderPlanning.sql`)
+
+Install after 018. Screens `/ppc/work-orders/new` and `/{id}/edit` (draft without job cards). `POST work-orders/preview` returns materials with SAP stock (on hand less committed; nothing is reserved), operations with estimated dates, and warnings; it stores nothing. BOM lines that are not stock items are shown as "Not stocked", negative quantities as "By-product". Warehouses are checked against SAP; WIP and scrap warehouses are recorded only, as no stock moves. Estimated dates follow calendar hours and ignore other work on the workstation. `POST work-orders/{id}/reports/{reportId}/reverse`.
+
+Comparison with ERPNext: `ERPNEXT-GAP-ANALYSIS.md`.

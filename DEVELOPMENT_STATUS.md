@@ -23,6 +23,20 @@ For: the project owner and developers. Last verified: 1 December 2026. This repo
 
 **Intermittent:** in one earlier full run, `SalesOrderDetectionTests.Both_kinds_catch_up_within_a_day_and_not_beyond(25, false)` (notification engine, code unchanged) failed. It passed three times alone and in the next full run. Cause not investigated.
 
+## Production masters (branch `feature/production-masters`)
+
+Built on top of `feature/ppc-mrp-module`; **not pushed, not installed**. Needs `017_PpcMasters.sql`. Details: `SAPB1WebPortal/docs/ppc/README.md`. Browser walkthrough on a developer PC against a copy of the portal database: 25 checks passed; the script is not in the repository. Full backend suite: 607 passed, 0 failed, 4 skipped.
+
+## Work orders and job cards (same branch)
+
+Built and tested locally on 1 December 2026; **not committed, not pushed, not installed**. Needs `017` then `018`. Menu entry renamed to Manufacturing, shown as a tree.
+Full backend suite, two consecutive runs: 617 passed, 0 failed, 4 skipped. An earlier run had one failure in the concurrent job-card reporting test; it was not reproduced alone (15 runs), and the likely cause (reading the result after the lock was released) was changed.
+Browser walkthrough against a copy of the portal database: 64 passed (script not in the repository). Web type check and build passed. No frontend tests exist.
+
+## Work order wizard, edits and reversal (same branch)
+
+Staged, **not committed**. Needs `019` after `018`. Full backend suite 622 passed, 0 failed, 4 skipped; type check and web build passed; browser walkthrough 33 passed against a copy of the portal database. No frontend tests exist.
+
 ## Not verified
 
 The new screens on the live portal; planning through the live portal's own SAP connection beyond what users have tried; any SAP write (none exists).
