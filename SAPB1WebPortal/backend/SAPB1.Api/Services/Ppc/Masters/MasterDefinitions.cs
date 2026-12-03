@@ -47,7 +47,10 @@ public static class Masters
             new MasterField("WorkingHours", FieldKind.Number, MaxValue: 24), new MasterField("SetupMinutes", FieldKind.Number, MaxValue: 100_000),
             new MasterField("CostRatePerHour", FieldKind.Number),
             new MasterField("MaintenanceStatus", FieldKind.Choice, Choices: new[] { "OK", "Due", "Under maintenance" }),
-            new MasterField("Remarks", FieldKind.Text, Max: 500)
+            new MasterField("Remarks", FieldKind.Text, Max: 500),
+            new MasterField("WorkCenter", FieldKind.Text, Max: 50), new MasterField("MachineCategory", FieldKind.Text, Max: 50),
+            new MasterField("Capabilities", FieldKind.Text, Max: 500), new MasterField("EfficiencyPercent", FieldKind.Number, MaxValue: 500),
+            new MasterField("MinBatchQty", FieldKind.Number), new MasterField("MaxBatchQty", FieldKind.Number), new MasterField("ShiftCount", FieldKind.Int, MaxValue: 4)
         },
         new[] { "Active", "Inactive", "Maintenance", "Blocked" }, new[] { "Code", "Name", "MachineCode", "MachineName", "Location" },
         new[] { ("PpcOperations", "DefaultWorkstationId", "operations"), ("PpcRoutingOperations", "WorkstationId", "routings"), ("PpcOperators", "WorkstationId", "operator assignments"), ("PpcCalendarExceptions", "WorkstationId", "calendar entries") });

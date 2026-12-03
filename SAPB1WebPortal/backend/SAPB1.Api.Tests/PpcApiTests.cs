@@ -218,6 +218,9 @@ public sealed class PpcApi : IDisposable
         var decisionsScript = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "028_PpcMrpItemDecisions.sql"));
         _holder.Execute(Portal(decisionsScript));
         _holder.Execute(Portal(decisionsScript));
+        var schedulingScript = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "029_PpcProductionScheduling.sql"));
+        _holder.Execute(Portal(schedulingScript));
+        _holder.Execute(Portal(schedulingScript));
         _holder.Execute(Portal(@"CREATE TABLE dbo.Users (Username NVARCHAR(100), DisplayName NVARCHAR(200), IsActive BIT);
             INSERT INTO dbo.Users VALUES ('ravi', 'Ravi', 1), ('meena', 'Meena', 1), ('gone', 'Left', 0), ('operator-user', 'Operator', 1);"));
 
@@ -308,7 +311,7 @@ public sealed class PpcApi : IDisposable
     public void ClearMrp() => _holder.Execute(Portal("DELETE FROM dbo.PpcPurchaseHistory; DELETE FROM dbo.PpcPurchaseOrderLines; DELETE FROM dbo.PpcPurchaseOrders; DELETE FROM dbo.PpcPurchaseRequestLines; DELETE FROM dbo.PpcPurchaseRequests; DELETE FROM dbo.PpcPurchaseSettings; DELETE FROM dbo.PpcItemSuppliers; DELETE FROM dbo.PpcMrpDecisionAudit; DELETE FROM dbo.PpcMrpItemDecisions; DELETE FROM dbo.PpcMrpSyncRuns; DELETE FROM dbo.PpcOperationAllocations; DELETE FROM dbo.PpcScheduleRevisions; DELETE FROM dbo.PpcMrpNotifications; DELETE FROM dbo.PpcMrpRevisionRequests; DELETE FROM dbo.PpcMrpSalesEvents; DELETE FROM dbo.PpcMrpExceptions; DELETE FROM dbo.PpcMrpRequirements; DELETE FROM dbo.PpcMrpVersions; DELETE FROM dbo.PpcMrpDocs; DELETE FROM dbo.PpcItemPlanning;"));
 
     /// <summary>Empties the production master tables.</summary>
-    public void ClearMasters() => _holder.Execute(Portal("DELETE FROM dbo.PpcWorkstationShifts; DELETE FROM dbo.PpcWorkstationCapabilities; DELETE FROM dbo.PpcRoutingOperations; DELETE FROM dbo.PpcRoutings; DELETE FROM dbo.PpcCalendarExceptions; DELETE FROM dbo.PpcWorkingWeek; DELETE FROM dbo.PpcOperators; DELETE FROM dbo.PpcOperations; DELETE FROM dbo.PpcWorkstations; DELETE FROM dbo.PpcShifts; DELETE FROM dbo.PpcDepartments; DELETE FROM dbo.PpcMasterAudit;"));
+    public void ClearMasters() => _holder.Execute(Portal("DELETE FROM dbo.PpcMaintenanceHistory; DELETE FROM dbo.PpcMaintenanceWindows; DELETE FROM dbo.PpcWorkstationShifts; DELETE FROM dbo.PpcWorkstationCapabilities; DELETE FROM dbo.PpcRoutingOperations; DELETE FROM dbo.PpcRoutings; DELETE FROM dbo.PpcCalendarExceptions; DELETE FROM dbo.PpcWorkingWeek; DELETE FROM dbo.PpcOperators; DELETE FROM dbo.PpcOperations; DELETE FROM dbo.PpcWorkstations; DELETE FROM dbo.PpcShifts; DELETE FROM dbo.PpcDepartments; DELETE FROM dbo.PpcMasterAudit;"));
 
     /// <summary>More made-up rows in the stand-in SAP tables (the local preview).</summary>
     public void ExecuteSap(string sql) => _holder.Execute(Sap(sql));

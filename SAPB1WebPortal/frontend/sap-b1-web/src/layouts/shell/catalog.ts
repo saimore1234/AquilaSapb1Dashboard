@@ -223,6 +223,8 @@ export const shellModules: ShellModule[] = [
           { label: 'Finished Goods Receipt', to: '/ppc/finished-goods' },
           { label: 'Stock Movement', to: '/ppc/materials/movements' },
           { label: 'Production Gantt', to: '/ppc/gantt-production' },
+          { label: 'PPC Control Tower', to: '/ppc/control-tower' },
+          { label: 'Workstation Calendar', to: '/ppc/workstation-calendar' },
           { label: 'SAP Production Orders', to: '/ppc/orders' }
         ]
       },

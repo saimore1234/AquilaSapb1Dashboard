@@ -17,6 +17,10 @@ public sealed class StationCalendar
     public int Parallel { get; init; } = 1;
     public int[] Capacity { get; init; } = Array.Empty<int>();
     public int[] Used { get; init; } = Array.Empty<int>();
+    /// <summary>Slots inside an active maintenance or downtime window (their capacity is 0).</summary>
+    public bool[] Down { get; init; } = Array.Empty<bool>();
+    /// <summary>The maintenance window behind each down slot, for messages.</summary>
+    public Dictionary<int, string> DownReason { get; } = new();
     public Dictionary<DateTime, string> DayNotes { get; } = new();
     public DateTime At(int slot) => From.AddMinutes(slot * SlotMinutes);
     public int SlotOf(DateTime t) => (int)Math.Floor((t - From).TotalMinutes / SlotMinutes);
@@ -137,6 +141,9 @@ public class FiniteScheduler
         var exceptions = (await db.QueryAsync<(string Name, string ExceptionType, DateTime DateFrom, DateTime DateTo, int? WorkstationId)>(
             "SELECT Name, ExceptionType, DateFrom, DateTo, WorkstationId FROM dbo.PpcCalendarExceptions WHERE CompanyCode = @company AND Status = 'Active' AND DateTo >= @from AND DateFrom <= @to",
             new { company, from, to }, tx)).ToList();
+        var windows = (await db.QueryAsync<(int WorkstationId, DateTime StartAt, DateTime EndAt, string Kind, string Reason)>(@"IF OBJECT_ID('dbo.PpcMaintenanceWindows', 'U') IS NOT NULL
+                SELECT WorkstationId, StartAt, EndAt, Kind, Reason FROM dbo.PpcMaintenanceWindows WHERE CompanyCode = @company AND Status = 'Active' AND WorkstationId IN @ids AND EndAt > @from AND StartAt < @to
+            ELSE SELECT TOP 0 0 AS WorkstationId, SYSDATETIME() AS StartAt, SYSDATETIME() AS EndAt, N'' AS Kind, N'' AS Reason", new { company, ids, from, to }, tx)).ToList();
         var allocations = (await db.QueryAsync<AllocationRow>("SELECT WorkOrderId, OperationRowId, WorkstationId, StartAt, EndAt FROM dbo.PpcOperationAllocations WHERE CompanyCode = @company AND WorkstationId IN @ids AND EndAt > @from AND StartAt < @to",
             new { company, ids, from, to }, tx)).Where(a => excludeOperations is null || !excludeOperations.Contains(a.OperationRowId)).ToList();
 
@@ -145,7 +152,7 @@ public class FiniteScheduler
         foreach (var s in stations)
         {
             var parallel = Math.Max(1, s.ParallelCapacity ?? 1);
-            var cal = new StationCalendar { StationId = s.Id, Name = s.Name, From = from, Parallel = parallel, Capacity = new int[slots], Used = new int[slots] };
+            var cal = new StationCalendar { StationId = s.Id, Name = s.Name, From = from, Parallel = parallel, Capacity = new int[slots], Used = new int[slots], Down = new bool[slots] };
             var mine = shifts.Where(x => x.WorkstationId == s.Id).Select(x => (Start: Time(x.StartTime), End: Time(x.EndTime), x.BreakMinutes)).ToList();
             if (mine.Count == 0 && (s.WorkingHours ?? 0) > 0) mine.Add((DefaultShiftStart, DefaultShiftStart + TimeSpan.FromHours((double)s.WorkingHours!.Value), 0));
             for (var day = from; day < to; day = day.AddDays(1))
@@ -163,6 +170,13 @@ public class FiniteScheduler
                     for (var i = Math.Max(0, cal.SlotOf(a)); i < Math.Min(slots, cal.SlotCeil(b)); i++) cal.Capacity[i] = parallel;
                 }
             }
+            foreach (var w in windows.Where(w => w.WorkstationId == s.Id))
+                for (var i = Math.Max(0, cal.SlotOf(w.StartAt)); i < Math.Min(slots, cal.SlotCeil(w.EndAt)); i++)
+                {
+                    cal.Capacity[i] = 0;
+                    cal.Down[i] = true;
+                    cal.DownReason[i] = $"{w.Kind} maintenance {w.StartAt:dd-MM-yyyy HH:mm} to {w.EndAt:dd-MM-yyyy HH:mm}: {w.Reason}";
+                }
             foreach (var a in allocations.Where(a => a.WorkstationId == s.Id))
                 for (var i = Math.Max(0, cal.SlotOf(a.StartAt)); i < Math.Min(slots, cal.SlotCeil(a.EndAt)); i++) cal.Used[i]++;
             result[s.Id] = cal;
@@ -214,8 +228,8 @@ public class FiniteScheduler
         if (start < now) start = now;
         var unstarted = order.Operations.Where(o => !Started(order, o)).Select(o => o.Id).ToHashSet();
         var calendars = await LoadAsync(db, tx, company, order.Operations.Select(o => o.WorkstationId).ToList(), now, HorizonDays, unstarted);
-        var known = (await db.QueryAsync<(int Id, DateTime? OriginalStart, DateTime? OriginalEnd, DateTime? ScheduledStart, DateTime? ScheduledEnd)>(
-            "SELECT Id, OriginalStart, OriginalEnd, ScheduledStart, ScheduledEnd FROM dbo.PpcWorkOrderOperations WHERE WorkOrderId = @Id", new { order.Id }, tx)).ToDictionary(r => r.Id);
+        var known = (await db.QueryAsync<(int Id, DateTime? OriginalStart, DateTime? OriginalEnd, DateTime? ScheduledStart, DateTime? ScheduledEnd, decimal? ScheduledMinutes)>(
+            "SELECT Id, OriginalStart, OriginalEnd, ScheduledStart, ScheduledEnd, ScheduledMinutes FROM dbo.PpcWorkOrderOperations WHERE WorkOrderId = @Id", new { order.Id }, tx)).ToDictionary(r => r.Id);
         var actual = (await db.QueryAsync<(int OperationRowId, DateTime? First, DateTime? Last)>(@"SELECT c.OperationRowId, MIN(t.StartedAt), MAX(t.EndedAt) FROM dbo.PpcJobCardTimeLogs t
             JOIN dbo.PpcJobCards c ON c.Id = t.JobCardId WHERE c.WorkOrderId = @Id GROUP BY c.OperationRowId", new { order.Id }, tx)).ToDictionary(r => r.OperationRowId);
         var reserved = (await db.QueryAsync<int>("SELECT DISTINCT OperationRowId FROM dbo.PpcOperationAllocations WHERE WorkOrderId = @Id", new { order.Id }, tx)).ToHashSet();
@@ -230,7 +244,7 @@ public class FiniteScheduler
             var a = actual.GetValueOrDefault(op.Id);
             var row = new ScheduledOperation
             {
-                OperationRowId = op.Id, Sequence = op.Sequence, OperationName = op.OperationName, WorkstationId = op.WorkstationId, WorkstationName = op.WorkstationName, Minutes = op.PlannedMinutes,
+                OperationRowId = op.Id, Sequence = op.Sequence, OperationName = op.OperationName, WorkstationId = op.WorkstationId, WorkstationName = op.WorkstationName, Minutes = k.ScheduledMinutes ?? op.PlannedMinutes,
                 OriginalStart = k.OriginalStart ?? op.PlannedStart, OriginalEnd = k.OriginalEnd ?? op.PlannedEnd, CurrentStart = k.ScheduledStart ?? op.PlannedStart, CurrentEnd = k.ScheduledEnd ?? op.PlannedEnd,
                 ActualStart = a.First, ActualEnd = a.Last, Reserved = reserved.Contains(op.Id)
             };
@@ -251,7 +265,7 @@ public class FiniteScheduler
                 row.State = "Unplaced";
                 plan.Warnings.Add($"Step {op.Sequence}: workstation {op.WorkstationName} was not found.");
             }
-            else if (Place(cal, earliest, op.PlannedMinutes) is Placement p)
+            else if (Place(cal, earliest, row.Minutes) is Placement p)
             {
                 Reserve(cal, p);
                 (row.Start, row.End, row.Segments) = (p.Start, p.End, p.Segments);
@@ -260,7 +274,7 @@ public class FiniteScheduler
             else
             {
                 row.State = "Unplaced";
-                plan.Warnings.Add($"Step {op.Sequence} {op.OperationName}: {op.WorkstationName} has no free capacity for {op.PlannedMinutes:0.##} minutes within {HorizonDays} days.");
+                plan.Warnings.Add($"Step {op.Sequence} {op.OperationName}: {op.WorkstationName} has no free capacity for {row.Minutes:0.##} minutes within {HorizonDays} days.");
             }
             plan.Operations.Add(row);
         }

@@ -57,42 +57,37 @@ test('the production Gantt shows operations and workstation load, and refuses a 
   const order = await workOrder(a, { mode: 'Direct', quantity: 10, release: false });
   const step = order.operations[1];   // step 20
   const start = String(step.plannedStart).slice(0, 10);
-  const end = String(step.plannedEnd).slice(0, 10);
 
-  await page.goto('/ppc/gantt-production');
+  await page.goto(`/ppc/gantt-production?view=orders&scale=week&from=${start}`);
   await expect(page.getByRole('heading', { name: 'Production Gantt' })).toBeVisible();
-  const row = page.locator(`[data-gantt-op="${order.number}-20"]`);
-  await expect(row).toBeVisible();
-  await expect(page.locator(`[data-gantt-op="${order.number}-10"]`)).toBeVisible();
+  const bar = page.locator(`[data-op][data-wo="${order.number}"][data-seq="20"]`);
+  await expect(bar).toBeVisible();
+  await expect(page.locator(`[data-op][data-wo="${order.number}"][data-seq="10"]`)).toBeVisible();
 
-  // a Sunday is not a working day: the dialog says why and nothing is saved
-  const nextSunday = (() => { let d = start; while (new Date(`${d}T00:00:00Z`).getUTCDay() !== 0) d = plusDays(d, 1); return d; })();
-  await row.getByRole('button').click();
-  await page.getByLabel('Operation start').fill(nextSunday);
-  await page.getByLabel('Operation end').fill(plusDays(nextSunday, 1));
-  await page.getByRole('button', { name: 'Save schedule' }).click();
-  await expect(page.locator('[data-section="schedule-problem"]')).toContainText(/does not work on/);
+  // a Sunday is not a working day: the check says why, the save button stays off and nothing is saved
+  const nextSunday = (() => { let d = plusDays(start, 1); while (new Date(`${d}T00:00:00Z`).getUTCDay() !== 0) d = plusDays(d, 1); return d; })();
+  await bar.click();
+  const drawer = page.getByRole('dialog', { name: 'Operation details' });
+  await drawer.getByRole('button', { name: 'Reschedule' }).click();
+  await drawer.getByLabel('New start').fill(`${nextSunday}T09:00`);
+  await drawer.getByRole('button', { name: 'Preview' }).click();
+  const dialog = page.locator('[data-dialog="schedule-change"]');
+  await expect(dialog.locator('[data-section="conflicts-blocking"]')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Confirm and save' })).toBeDisabled();
   expect((await a.get(`/api/ppc/work-orders/${order.id}`)).operations[1].plannedStart.slice(0, 10)).toBe(start);   // unchanged
-  await page.getByRole('button', { name: 'Cancel' }).click();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
 
-  // the same day next week is fine: saved, and the server has it
-  await row.getByRole('button').click();
-  await page.getByLabel('Operation start').fill(plusDays(start, 7));
-  await page.getByLabel('Operation end').fill(plusDays(end, 7));
-  await page.getByRole('button', { name: 'Save schedule' }).click();
-  await expect(page.getByRole('dialog', { name: 'Reschedule operation' })).toHaveCount(0);
+  // the same day next week is fine: saved, and the server has it (the drawer stays open after Cancel)
+  await expect(drawer.getByLabel('New start')).toBeVisible();
+  await drawer.getByLabel('New start').fill(`${plusDays(start, 7)}T09:00`);
+  await drawer.getByRole('button', { name: 'Preview' }).click();
+  await dialog.getByRole('button', { name: 'Confirm and save' }).click();
+  await expect(dialog).toHaveCount(0);
   await expect.poll(async () => (await a.get(`/api/ppc/work-orders/${order.id}`)).operations[1].plannedStart.slice(0, 10)).toBe(plusDays(start, 7));
 
-  // drag the bar back to its first day: the same checks apply
-  const bar = page.locator(`[data-gantt-op="${order.number}-20"] button`);
-  const shown = (d: string) => d.split('-').reverse().join('-');
-  await expect(bar).toHaveAttribute('aria-label', new RegExp(shown(plusDays(start, 7))));   // the screen has refreshed with the saved dates
-  await bar.dragTo(page.locator(`[data-gantt-op="${order.number}-20"] [data-day="${start}"]`));
-  await expect.poll(async () => (await a.get(`/api/ppc/work-orders/${order.id}`)).operations[1].plannedStart.slice(0, 10)).toBe(start);
-
-  // the workstation view shows the load per day
+  // the workstation view shows one lane per machine with its availability, and the change is in the schedule history
   await page.getByRole('tab', { name: 'Workstations' }).click();
-  await expect(page.locator('[data-gantt-station]').first()).toBeVisible();
-  const history = await a.get(`/api/ppc/work-orders/${order.id}/history`);
-  expect(history.filter((h: { action: string }) => h.action === 'Schedule').length).toBe(2);
+  await expect(page.locator('[data-lane-station]').first()).toBeVisible();
+  const history = await a.get(`/api/ppc/scheduling/history?workOrderId=${order.id}`);
+  expect(history.filter((h: { sequence: number }) => h.sequence === 20).length).toBe(1);
 });

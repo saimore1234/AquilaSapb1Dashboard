@@ -90,6 +90,8 @@ const PpcCalendar = masterPage('PpcCalendar');
 const PpcMfgDashboard = lazy(() => import('./features/ppc/pages/PpcMfgDashboard'));
 const PpcReports = lazy(() => import('./features/ppc/pages/PpcReports'));
 const PpcProductionGantt = lazy(() => import('./features/ppc/pages/PpcProductionGantt'));
+const PpcControlTower = lazy(() => import('./features/ppc/pages/PpcControlTower'));
+const PpcWorkstationCalendar = lazy(() => import('./features/ppc/pages/PpcWorkstationCalendar'));
 const PpcProductionEntry = lazy(() => import('./features/ppc/pages/PpcProductionEntry'));
 const PpcMaterialRegister = lazy(() => import('./features/ppc/pages/PpcMaterials').then((m) => ({ default: m.PpcMaterialRegister })));
 const PpcMaterialAvailability = lazy(() => import('./features/ppc/pages/PpcMaterials').then((m) => ({ default: m.PpcMaterialAvailability })));
@@ -300,6 +302,8 @@ export default function App() {
           <Route path="ppc/production" element={<PpcMfgDashboard />} />
           <Route path="ppc/reports" element={<PpcReports />} />
           <Route path="ppc/gantt-production" element={<PpcProductionGantt />} />
+          <Route path="ppc/control-tower" element={<PpcControlTower />} />
+          <Route path="ppc/workstation-calendar" element={<PpcWorkstationCalendar />} />
           <Route path="ppc/production-entry" element={<PpcProductionEntry />} />
           <Route path="ppc/materials/availability" element={<PpcMaterialAvailability />} />
           <Route path="ppc/materials/:kind" element={<PpcMaterialRegister />} />

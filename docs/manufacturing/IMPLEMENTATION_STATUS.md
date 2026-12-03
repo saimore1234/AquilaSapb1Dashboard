@@ -112,6 +112,10 @@ Pitfall found: in **Git Bash**, `VITE_API_BASE_URL=/api` is rewritten to `C:/Pro
 4. **Dashboard and reports** (`insight.spec.ts`): every dashboard tile on screen equals the figure the server counted; every one of the 15 reports opens from the report list; filters; CSV export downloads; a row links to its work order.
 5. **Production Gantt** (`insight.spec.ts`): operations and workstation load are drawn; rescheduling to a Sunday is **refused with the reason and nothing is saved**; a valid new date is saved; **drag-and-drop** moves the bar and is saved; the workstation view shows load per day; each change is in the work order's history.
 
+## Production Gantt, drag-and-drop machine allocation and capacity scheduling (2026-12-03)
+
+Workstation and Work Order Gantt with real drag-and-drop (machine change, time move, resize, place unscheduled), server-validated previews and confirmation, machine availability and recommendation, Auto Schedule (7 strategies), maintenance windows with impact confirmation, workstation calendar, PPC Control Tower (13 KPIs, 8 charts) and a full schedule history. Migration `029_PpcProductionScheduling.sql`. Details: [PPC_GANTT_SCHEDULING.md](PPC_GANTT_SCHEDULING.md).
+
 ## Job card production execution (2026-12-02)
 
 Everything happens on the job card (`/ppc/job-cards/:id`, tabs Overview, Material Requirements, Material Requests, Material Transfers, Material History, Time Logs, Operation Details, Production History, Audit Trail).

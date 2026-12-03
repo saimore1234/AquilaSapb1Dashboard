@@ -174,6 +174,8 @@ export const navItems: NavItem[] = [
       { to: '/ppc/finished-goods', label: 'Finished Goods Receipt', group: 'Production Execution' },
       { to: '/ppc/materials/movements', label: 'Stock Movement', group: 'Production Execution' },
       { to: '/ppc/gantt-production', label: 'Production Gantt', group: 'Production Execution' },
+      { to: '/ppc/control-tower', label: 'PPC Control Tower', group: 'Production Execution' },
+      { to: '/ppc/workstation-calendar', label: 'Workstation Calendar', group: 'Production Execution' },
       { to: '/ppc/orders', label: 'SAP Production Orders', group: 'Production Execution' },
       { to: '/ppc/quality/templates', label: 'Quality Templates', group: 'Quality' },
       { to: '/ppc/quality/inspections', label: 'Quality Inspection', group: 'Quality' },

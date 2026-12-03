@@ -147,6 +147,7 @@ builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Mrp.PurchaseRequestService>();
 builder.Services.AddSingleton<SAPB1.Api.Services.Ppc.Mrp.MrpSyncCoordinator>();
 builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Mrp.IMrpBackgroundSap, SAPB1.Api.Services.Ppc.Mrp.MrpBackgroundSap>();
 builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.FiniteScheduler>();
+builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.ProductionScheduler>();
 // the automatic MRP trigger: off unless Mrp:Sync:Enabled is true (see MrpSyncOptions)
 builder.Services.AddHostedService<SAPB1.Api.Services.Ppc.Mrp.MrpSyncWorker>();
 // SAP stock transactions go through one adapter. The default books nothing in SAP; a real one must use DI API or Service Layer and is only ever switched on here, deliberately.
