@@ -79,6 +79,7 @@ public class PpcEnvironmentController : PpcMasterControllerBase
         var banner = mode switch
         {
             "LocalDevelopment" => "LOCAL DEVELOPMENT — REAL SAP DATA — NO SAP POSTING",
+            "Staging" => "STAGING / TESTING — SAP DATA READ ONLY — NO SAP POSTING",
             "Preview" => "PREVIEW — MADE-UP DATA — NOT FROM SAP",
             "Production" => "PRODUCTION",
             _ => "ENVIRONMENT NOT SET (App:Mode)"
