@@ -8,6 +8,7 @@ import { usePermissions } from '../../../permissions/usePermissions';
 import { errorText, ppc, type Plan, type PlanLine } from '../api';
 import { Badge, day, Field, isoDay, Note, PageHeader, qty, useLoad } from '../shared';
 import { SalesOrderMachines } from '../mrp/RecommendationSummary';
+import { CategoryBadge, CategoryHeadingRow, groupByCategory } from '../kit/itemGroups';
 
 const STEPS = ['Draft', 'Planning', 'Review', 'Approved'];
 const MOVES: Record<string, { to: string; label: string; primary?: boolean; approval?: boolean; reason?: boolean }[]> = {
@@ -112,10 +113,12 @@ export default function PpcPlanDetail() {
             {['Source', 'Item', 'Whs', 'Quantity', 'Required', 'Planned start', 'Planned end', ''].map((h) => <th key={h} className="px-3 py-2">{h}</th>)}
           </tr></thead>
           <tbody>
-            {plan.lines.map((l, i) => (
-              <tr key={l.id ?? `new-${i}`} className="border-b border-border">
+            {groupByCategory(plan.lines.map((l, i) => ({ l, i })), ({ l }) => lineCategory(l)).map((g) => [
+              <CategoryHeadingRow key={g.category} category={g.category} count={g.rows.length} colSpan={8} />,
+              ...g.rows.map(({ l, i }) => (
+              <tr key={l.id ?? `new-${i}`} className="border-b border-border" data-plan-line={l.itemCode}>
                 <td className="px-3 py-1.5">{l.soDocEntry ? <>SO {l.soDocNum}<div className="text-xs text-ink-tertiary">{l.customerName}</div><SalesOrderMachines salesOrderNum={l.soDocNum} /></> : 'Manual'}</td>
-                <td className="px-3"><div className="font-medium">{l.itemCode}</div><div className="text-xs text-ink-tertiary">{l.itemName}</div></td>
+                <td className="px-3"><div className="flex items-center gap-1.5 font-medium"><CategoryBadge category={lineCategory(l)} /> {l.itemCode}</div><div className="text-xs text-ink-tertiary">{l.itemName}{(l as LevelledLine).parentItemCode ? ` · for ${(l as LevelledLine).parentItemCode}` : ''}</div></td>
                 <td className="px-3">{l.warehouse}</td>
                 <td className="px-3">{editable ? <input type="number" min={0} step="any" aria-label={`Quantity for ${l.itemCode}`} className="ctl w-28 text-right" value={l.quantity} onChange={(e) => changeLine(i, { quantity: Number(e.target.value) })} /> : qty.format(l.quantity)}</td>
                 <td className="px-3">{dateInput(i, 'requiredDate', 'Required date')}</td>
@@ -123,7 +126,7 @@ export default function PpcPlanDetail() {
                 <td className="px-3">{dateInput(i, 'plannedEnd', 'Planned end')}</td>
                 <td className="px-3">{editable && <button className="text-danger text-xs hover:underline" onClick={() => change({ lines: plan.lines.filter((_, x) => x !== i) })}>Remove</button>}</td>
               </tr>
-            ))}
+            ))])}
             {plan.lines.length === 0 && <tr><td colSpan={8} className="px-3 py-6 text-center text-ink-tertiary">No lines.</td></tr>}
           </tbody>
         </table>
@@ -180,3 +183,10 @@ function ManualLine({ onAdd }: { onAdd: (line: PlanLine) => void }) {
     </form>
   );
 }
+
+/** Plan lines of a production plan carry their BOM position; a plain plan line is a finished good. */
+type LevelledLine = { lineType?: string; bomLevel?: number; parentItemCode?: string | null };
+const lineCategory = (l: object) => {
+  const x = l as LevelledLine;
+  return x.lineType === 'SubAssembly' || (x.bomLevel ?? 0) > 0 ? 'SFG' : 'FG';
+};

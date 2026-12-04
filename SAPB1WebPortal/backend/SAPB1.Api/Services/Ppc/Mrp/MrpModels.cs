@@ -161,6 +161,25 @@ public class MrpRequirement
     public string? EditedBy { get; set; }
     public DateTime? EditedAt { get; set; }
     public decimal Available => Math.Max(0, OnHand - OtherCommitted - SafetyStock);
+    /// <summary>FG, SFG or RM from the BOM explosion (see <see cref="ItemCategory"/>).</summary>
+    public string Category => ItemCategory.Of(Level, Action, ItemType);
+}
+
+/// <summary>
+/// Finished good, sub-assembly or raw material, from the item's place in the BOM explosion: never from its code or description.
+/// FG: demanded directly by the sales order (level 0). SFG: below level 0 and made (in house or subcontracted) through its own BOM. RM: everything
+/// else consumed by a finished good or a sub-assembly (bought, or taken from stock).
+/// </summary>
+public static class ItemCategory
+{
+    public const string FinishedGood = "FG";
+    public const string SubAssembly = "SFG";
+    public const string RawMaterial = "RM";
+
+    public static string Of(int level, string? action, string? itemType) =>
+        level == 0 ? FinishedGood
+        : action is MrpAction.Manufacture or MrpAction.Subcontract || itemType == "Manufactured" ? SubAssembly
+        : RawMaterial;
 }
 
 public class MrpException
@@ -245,6 +264,8 @@ public class MrpPreview
     public bool Editable { get; set; }
     /// <summary>Blocking exceptions not resolved by excluding their item.</summary>
     public List<string> ApprovalBlockers { get; set; } = new();
+    /// <summary>Sales order lines of this MRP already on a production plan made outside it (each stops the approval).</summary>
+    public List<string> PlanOverlaps { get; set; } = new();
     /// <summary>The planner's Make / Buy / Both decision per requirement line of this version.</summary>
     public List<MrpItemDecision> Decisions { get; set; } = new();
     public MrpDecisionTotals DecisionTotals { get; set; } = new();
@@ -311,6 +332,10 @@ public class MrpItemDecision
     public string? BomRef { get; set; }
     public int? BomVersion { get; set; }
     public string Action { get; set; } = "";
+    /// <summary>FG, SFG or RM (see <see cref="ItemCategory"/>).</summary>
+    public string Category { get; set; } = ItemCategory.RawMaterial;
+    /// <summary>Where the supplier came from: Item Planning, Item supplier, SAP preferred vendor or Chosen by planner; null when it is missing.</summary>
+    public string? SupplierSource { get; set; }
     public bool Excluded { get; set; }
     public decimal? EstBuyCost { get; set; }
     /// <summary>The components were exploded for a different make quantity: recalculate before approval.</summary>

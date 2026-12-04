@@ -19,11 +19,12 @@ import { ExecStatus, JobCardTable, ReportDialog, useUsers, word } from '../execu
 import { MachinePanel } from '../execution/MachinePanel';
 import { SchedulePanel } from '../execution/SchedulePanel';
 import { mrp } from '../mrp/api';
-import { BomComponents, CostingPlannedActual, RelatedDocuments } from '../execution/WorkOrderTabs';
+import { BomComponents, Connections, CostingPlannedActual } from '../execution/WorkOrderTabs';
 import { WorkOrderOverview } from '../execution/WorkOrderOverview';
 import { JobCardMaterialSummary, JobCardModeGuard, MaterialModeBadge, jobCardMode } from '../execution/JobCardMaterialMode';
+import { CardConsumptionDialog, FinishDialog } from '../execution/WorkOrderFinish';
 
-const TABS = ['Overview', 'BOM Components', 'Operations & Routing', 'Job Cards', 'Material Transfer', 'Material Consumption', 'Production Entries', 'Quality Inspection', 'Scrap & Rework', 'Costing', 'Documents', 'Audit History'] as const;
+const TABS = ['Overview', 'BOM Components', 'Operations & Routing', 'Job Cards', 'Material Transfer', 'Material Consumption', 'Production Entries', 'Quality Inspection', 'Scrap & Rework', 'Costing', 'Connections', 'Audit History'] as const;
 type Tab = (typeof TABS)[number];
 
 const ACTIONS: Record<string, [string, string][]> = {
@@ -120,14 +121,22 @@ export default function PpcWorkOrderDetail() {
   const { hasPermission } = useAuth();
   const mrpRoute = resolveRoute('/ppc/mrp-runs');
   const mayRequestRevision = !!mrpRoute && hasPermission(mrpRoute.module.key, mrpRoute.page?.key, 'Create');
+  // stores return unused job card material under their own page (the server checks the same page)
+  const storesRoute = resolveRoute('/ppc/material-transfers');
+  const mayReturn = !!storesRoute && hasPermission(storesRoute.module.key, storesRoute.page?.key, 'Create');
   const loaded = useLoad(() => execution.order(id), `wo:${id}`);
   const [order, setOrder] = useState<WorkOrder | null>(null);
   const [busy, setBusy] = useState(false);
   const [reporting, setReporting] = useState<{ step: Step | null } | null>(null);
   const [params, setParams] = useSearchParams();
-  const asked = params.get('tab') === 'Material Issue & Consumption' ? 'Material Consumption' : params.get('tab') ?? '';   // older links
+  const raw = params.get('tab') ?? '';
+  const asked = raw === 'Material Issue & Consumption' ? 'Material Consumption' : raw === 'Documents' ? 'Connections' : raw;   // older links
   const tab: Tab = (TABS as readonly string[]).includes(asked) ? (asked as Tab) : 'Overview';
   const setTab = (t: Tab) => setParams((p) => { p.set('tab', t); return p; }, { replace: true });
+  // job card transfer mode: Material Consumption (also opened by ?consume=1 links from the Finish check) and Finish, on the work order itself
+  const consuming = params.get('consume') === '1';
+  const setConsuming = (on: boolean) => setParams((p) => { if (on) p.set('consume', '1'); else p.delete('consume'); return p; }, { replace: true });
+  const [finishing, setFinishing] = useState(false);
   const current = order?.id === id && loaded.data && order.version >= loaded.data.version ? order : loaded.data;
   const history = useLoad(() => execution.orderHistory(id), `wo-history:${id}:${current?.version ?? 0}:${current?.reports.length ?? 0}:${current?.jobCards.length ?? 0}`);
 
@@ -147,12 +156,14 @@ export default function PpcWorkOrderDetail() {
     }
   }
 
+  /** Release makes one job card per operation, in sequence, in the same transaction (the server checks the BOM, warehouses and demand first). */
   async function releaseWithCards() {
-    if (!current || !window.confirm(`Release ${current.number} and make a job card for every operation?`)) return;
+    if (!current || !window.confirm(`Release ${current.number}? One job card is made for each of its ${current.operations.length} operations, in sequence.`)) return;
     setBusy(true);
     try {
-      setOrder(await execution.moveOrder(id, 'Released', current.version, null, true));
-      toast.show({ variant: 'success', title: 'Released; job cards made' });
+      const released = await execution.moveOrder(id, 'Released', current.version, null, true);
+      setOrder(released);
+      toast.show({ variant: 'success', title: `Released; ${released.jobCards.filter((c) => c.status !== 'Cancelled').length} job cards made` });
       setTab('Job Cards');
     } catch (err) {
       toast.show({ variant: 'error', title: 'Not released', description: errorText(err) });
@@ -160,6 +171,15 @@ export default function PpcWorkOrderDetail() {
     } finally {
       setBusy(false);
     }
+  }
+
+  /** For a planner who splits operations into several job cards by hand. */
+  async function releaseWithoutCards() {
+    if (!current || !window.confirm(`Release ${current.number} without job cards? Make them on the Job Cards tab afterwards.`)) return;
+    setBusy(true);
+    try { setOrder(await execution.moveOrder(id, 'Released', current.version, null, false)); setTab('Job Cards'); }
+    catch (err) { toast.show({ variant: 'error', title: 'Not released', description: errorText(err) }); await refresh(); }
+    finally { setBusy(false); }
   }
 
   async function move(label: string, to: string) {
@@ -234,6 +254,7 @@ export default function PpcWorkOrderDetail() {
   if (loaded.error || !current) return <div className="card"><ErrorState message={loaded.error ?? 'Work order not found.'} onRetry={loaded.reload} /></div>;
 
   const direct = current.executionMode === 'Direct';
+  const cardRelease = current.status === 'Draft' && !direct && current.operations.length > 0 && current.jobCards.length === 0;
   const executable = current.status === 'Released' || current.status === 'InProgress';
   const progress = current.quantity ? Math.round((current.completedQty / current.quantity) * 100) : 0;
   const tile = (label: string, value: React.ReactNode, key?: string) => <div className="panel p-3"><div className="ctl-label">{label}</div><div className="text-lg font-semibold tabular-nums" data-total={key}>{value}</div></div>;
@@ -245,12 +266,19 @@ export default function PpcWorkOrderDetail() {
         <MaterialModeBadge order={current} />
         <Link className="btn-secondary" to="/ppc/work-orders">Back</Link>
         {canEdit && current.status === 'Draft' && current.jobCards.length === 0 && <Link className="btn-secondary" to={`/ppc/work-orders/${current.id}/edit`}>Edit</Link>}
-        {canEdit && (ACTIONS[current.status] ?? []).map(([label, to]) => <button key={to} className="btn-secondary" disabled={busy} onClick={() => move(label, to)}>{label}</button>)}
-        {canEdit && current.status === 'Draft' && !direct && current.operations.length > 0 && current.jobCards.length === 0 && <button className="btn-primary" disabled={busy} onClick={releaseWithCards}>Release and make job cards</button>}
+        {canEdit && cardRelease && <button className="btn-primary" data-action="release" disabled={busy} title={`Makes one job card for each of the ${current.operations.length} operations`} onClick={releaseWithCards}>Release</button>}
+        {canEdit && cardRelease && <button className="btn-secondary" disabled={busy} onClick={releaseWithoutCards}>Release without job cards</button>}
+        {jobCardMode(current) && ((executable && (canCreate || mayReturn)) || (mayReturn && (current.status === 'OnHold' || current.status === 'Completed'))) &&
+          <button className="btn-primary" data-action="material-consumption" onClick={() => setConsuming(true)}>Material Consumption</button>}
+        {jobCardMode(current) && executable && canEdit && <button className="btn-primary" data-action="finish" disabled={busy} onClick={() => setFinishing(true)}>Finish</button>}
+        {canEdit && (ACTIONS[current.status] ?? []).filter(([, to]) => !(cardRelease && to === 'Released') && !(jobCardMode(current) && to === 'Completed')).map(([label, to]) => <button key={to} className="btn-secondary" disabled={busy} onClick={() => move(label, to)}>{label}</button>)}
         {canCreate && !jobCardMode(current) && (current.status === 'Released' || current.status === 'InProgress') && current.materials.length > 0 && <Link className="btn-primary" to={`/ppc/work-orders/${current.id}/transfer`}>Material Transfer</Link>}
         {canCreate && !current.mrpId && !current.planId && <button className="btn-secondary" onClick={duplicate}>Duplicate</button>}
         {canDelete && current.status === 'Draft' && current.jobCards.length === 0 && <button className="btn-secondary text-danger" onClick={remove}>Delete</button>}
       </PageHeader>
+
+      {consuming && jobCardMode(current) && <CardConsumptionDialog order={current} canConsume={canCreate && executable} canReturn={mayReturn} onClose={() => setConsuming(false)} onChanged={() => void refresh()} />}
+      {finishing && <FinishDialog order={current} canApprove={canApprove} onClose={() => setFinishing(false)} onFinished={(o) => { setOrder(o); setFinishing(false); }} />}
 
       <Note>{direct ? 'Direct execution: production is reported against this work order. It has no job cards.' : 'Job card execution: production is reported only on job cards.'} Nothing is written to SAP.</Note>
 
@@ -389,7 +417,7 @@ export default function PpcWorkOrderDetail() {
       {tab === 'Quality Inspection' && <WorkOrderPanels order={current} only="Quality" perms={{ canCreate, canEdit, canApprove }} onChanged={() => void refresh()} />}
       {tab === 'Scrap & Rework' && <WorkOrderPanels order={current} only="Scrap & rework" perms={{ canCreate, canEdit, canApprove }} onChanged={() => void refresh()} />}
       {tab === 'Costing' && <div className="card"><CostingPlannedActual order={current} /></div>}
-      {tab === 'Documents' && <div className="card"><RelatedDocuments order={current} /></div>}
+      {tab === 'Connections' && <div className="card"><Connections order={current} /></div>}
       {tab === 'Audit History' && <div className="card"><h2 className="ctl-label">History ({word(current.executionMode)})</h2>{history.error ? <p className="text-danger text-sm">{history.error}</p> : <History entries={history.data ?? []} />}</div>}
 
       {reporting && (

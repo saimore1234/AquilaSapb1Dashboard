@@ -72,7 +72,7 @@ public sealed class PpcJobCardMaterialTests : IClassFixture<PpcApi>
         await Data(Planner.PutAsJsonAsync($"/api/ppc/routings/{Id(routing)}/status", new { to = "Active", version = Version(routing) }));
         var order = await Post("work-orders", new { itemCode = "FG", quantity = 10, executionMode = "JobCard", warehouse = "W1", sourceWarehouse = "W1", wipWarehouse = "W2", version = 0 });
         order = await Data(Admin.PutAsJsonAsync($"/api/ppc/work-orders/{Id(order)}/manufacturing-settings", new { transferAgainst = against, skipTransfer = false, backflush, fgPerOperation = false, outputItems = (object?)null, version = Version(order) }));
-        var released = await Data(Admin.PutAsJsonAsync($"/api/ppc/work-orders/{Id(order)}/status", new { to = "Released", version = Version(order) }));
+        var released = await Data(Admin.PutAsJsonAsync($"/api/ppc/work-orders/{Id(order)}/status", new { to = "Released", generateCards = false, version = Version(order) }));
         var generated = await Data(Planner.PostAsJsonAsync($"/api/ppc/work-orders/{Id(order)}/job-cards/generate", new { version = Version(released) }));
         var cards = List(generated, "jobCards");
         var steps = List(generated, "operations");
@@ -127,7 +127,7 @@ public sealed class PpcJobCardMaterialTests : IClassFixture<PpcApi>
         await Transfer(mine, Line("RM1", 10), Line("SUB", 20));
         Assert.Equal("InProgress", Text(await Status(mine, "InProgress"), "status"));
 
-        // consumption issues first, stores once per key, never above what the card received
+        // consumption draws straight on the card's WIP (the assignment is recorded with it), stores once per key, never above what the card received
         var key = Key();
         await Consume(Operator, mine, new[] { Line("RM1", 4) }, key: key);
         await Consume(Operator, mine, new[] { Line("RM1", 4) }, key: key);   // the same submission again
@@ -160,11 +160,13 @@ public sealed class PpcJobCardMaterialTests : IClassFixture<PpcApi>
         Assert.Equal((10m, 4m, 3m), (Num(wo, "transferred"), Num(wo, "consumed"), Num(wo, "returned")));
         Assert.Empty(_api.Poster.Made);
 
-        // completion: with manual consumption the reported units must be covered (5 of 10 units: 5 RM1 and 10 SUB)
+        // completion does not wait for 100% consumption: the actual consumption is recorded after the job, also on the completed card
+        // (the work order's Finish checks that consumption was recorded)
         await Report(mine, 5);
-        await Status(mine, "Completed", HttpStatusCode.Conflict, "has not been consumed");
-        await Consume(Operator, mine, new[] { Line("RM1", 1), Line("SUB", 10) });
         Assert.Equal("Completed", Text(await Status(mine, "Completed"), "status"));
+        await Consume(Operator, mine, new[] { Line("RM1", 1), Line("SUB", 10) });
+        b = await Balance(mine);
+        Assert.Equal((5m, 10m), (Num(b["RM1"], "consumed"), Num(b["SUB"], "consumed")));
 
         // the audit of both the card and the work order records it
         var audit = (await Data(Planner.GetAsync($"/api/ppc/job-cards/{Id(mine)}/history"))).EnumerateArray().Select(a => a.GetRawText()).ToList();

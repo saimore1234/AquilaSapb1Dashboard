@@ -172,3 +172,33 @@ There is no migration for Part 2: it uses the existing tables (`PpcMaterialMovem
 - The card transfer dialog still allows the components that belong to another operation's card. The balance, readiness and backflush ignore them.
 - A production report on the work order itself (not on a card) in Job Card mode does not backflush, because material is owned by the cards.
 - Purchase orders are portal drafts. Sending them to SAP is intentionally not built.
+
+## Supplier on a Make / Buy line (no free text)
+
+The Make / Buy Decisions table no longer has a free-text supplier code.
+
+**How the supplier is resolved** (`MrpDecisions.ResolveSupplier`). The first candidate that exists in SAP as a supplier (OCRD, `CardType = 'S'` where the column exists) wins:
+
+1. the supplier the planner already chose for the line (carried into a new version)
+2. Item Planning's preferred supplier
+3. the item's supplier relationship: its default supplier, or its only one
+4. SAP's preferred vendor of the item
+
+**What the table shows:**
+- The resolved code and name, read only, with its source: *Item Planning*, *Item supplier*, *SAP preferred vendor* or *Chosen by planner*.
+- **Missing Supplier** when nothing resolves.
+
+**Make and Buy:**
+- A **Make** line never needs a supplier.
+- A line that **buys** without a supplier gets the problem "Missing Supplier". That problem blocks approval.
+- The purchase-request hand-off skips any line with no supplier and records a *MissingSupplier* warning. No request is ever created without a supplier.
+
+**Changing the supplier:**
+- **Choose supplier / Change** opens a searchable picker.
+  - First, the item's own suppliers (`GET /api/ppc/mrp-runs/suppliers?itemCode=`).
+  - Then SAP's supplier master (`GET /api/ppc/mrp-runs/supplier-master?search=`, top 30, read only).
+- The server checks the chosen code against SAP again on save.
+
+The MRP quantity calculation is unchanged.
+
+Each decision and requirement also carries `category`: FG, SFG or RM, from the BOM explosion. The decision table, Production / Purchase / Material Requirements, the BOM explosion and the Overview are grouped FG → SFG → RM.

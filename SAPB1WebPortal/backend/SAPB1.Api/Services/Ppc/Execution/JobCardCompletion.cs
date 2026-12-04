@@ -63,7 +63,6 @@ public partial class ExecutionService
                 }
             }
             else if (card.GoodQty + card.RejectedQty <= 0) throw new PpcConflictException("Nothing has been produced on this job card. Enter the completed or rejected quantity, or cancel the card.");
-            await JobCardExecution.EnsureConsumedAsync(db, tx, _sap, company, order, id);
             if (step.QualityCheck)
             {
                 var latest = await QualityService.LatestForOperationAsync(db, tx, company, order.Id, step.Id);

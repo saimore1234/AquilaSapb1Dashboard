@@ -88,7 +88,7 @@ public sealed class PpcSchedulingTests : IClassFixture<PpcApi>
     {
         var order = await Data(As().PostAsJsonAsync("/api/ppc/work-orders", new { itemCode = "TRADE", quantity = 4, executionMode = mode, warehouse = "W1", version = 0, dueDate = due, priority }));
         if (!release) return order;
-        var released = await Data(As().PutAsJsonAsync($"/api/ppc/work-orders/{Id(order)}/status", new { to = "Released", version = Version(order) }));
+        var released = await Data(As().PutAsJsonAsync($"/api/ppc/work-orders/{Id(order)}/status", new { to = "Released", generateCards = false, version = Version(order) }));
         return mode == "JobCard" ? await Data(As().PostAsJsonAsync($"/api/ppc/work-orders/{Id(order)}/job-cards/generate", new { version = Version(released) })) : released;
     }
 

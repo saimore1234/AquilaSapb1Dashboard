@@ -91,7 +91,7 @@ export async function tradeBom(a: Api, sfx: string) {
 /** A work order for TRADE from that BOM, released unless said otherwise. */
 export async function workOrder(a: Api, o: { mode: 'JobCard' | 'Direct'; quantity: number; release?: boolean }) {
   const order = await a.post('/api/ppc/work-orders', { itemCode: 'TRADE', quantity: o.quantity, executionMode: o.mode, warehouse: 'W1', sourceWarehouse: 'W1', wipWarehouse: 'W2', scrapWarehouse: 'W2', version: 0 });
-  return o.release === false ? order : await a.put(`/api/ppc/work-orders/${order.id}/status`, { to: 'Released', version: order.version });
+  return o.release === false ? order : await a.put(`/api/ppc/work-orders/${order.id}/status`, { to: 'Released', version: order.version, generateCards: false });
 }
 
 /** Reverses every live movement of a work order, newest first, so the stock the test held is free again for the next run. */

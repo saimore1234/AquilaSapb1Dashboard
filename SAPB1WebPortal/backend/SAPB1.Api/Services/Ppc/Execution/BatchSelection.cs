@@ -105,8 +105,8 @@ public partial class MaterialService
     /// <summary>
     /// What a work order (or one of its job cards in job card mode) holds of each batch for a movement:
     ///   Issue: transferred − returned − issued;  Return: job card mode as Issue, otherwise transferred − returned − consumed;
-    ///   Consumption: job card mode and issue-from-stock orders issued − consumed, otherwise transferred − returned − consumed;
-    ///   Usable (what a job card can still consume, issuing first what is not issued yet): transferred − returned − consumed.
+    ///   Consumption: issue-from-stock orders issued − consumed, otherwise (job card mode included: the card consumes straight from its WIP) transferred − returned − consumed;
+    ///   Usable: transferred − returned − consumed;  Issued (job card mode: what is assigned to the card and not yet consumed): issued − consumed.
     /// </summary>
     internal static async Task<List<WipBucket>> WipBucketsAsync(IDbConnection db, IDbTransaction? tx, string company, WorkOrder order, int? cardId, string item, string kind)
     {
@@ -123,7 +123,8 @@ public partial class MaterialService
                 "Issue" => t - r - i,
                 "Return" => card ? t - r - i : t - r - c,
                 "Usable" => t - r - c,
-                _ => card || order.SkipTransfer ? i - c : t - r - c
+                "Issued" => i - c,
+                _ => !card && order.SkipTransfer ? i - c : t - r - c
             };
             var arrived = g.Where(x => x.MovementType is "Transfer" or "Issue").Select(x => x.FirstId).DefaultIfEmpty(int.MaxValue).Min();
             return new WipBucket(g.First().BatchNo, room, arrived);

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ClipboardList, Download, Layers, PackageSearch, RefreshCw, Save, Send, ShieldCheck, Trash2 } from 'lucide-react';
+import { ClipboardList, Layers, RefreshCw, Save, Send, ShieldCheck, Trash2 } from 'lucide-react';
 import { ErrorState, LoadingState } from '../../../components/StateViews';
 import { useToast } from '../../../context/ToastContext';
 import { useAuth } from '../../../context/AuthContext';
@@ -10,10 +10,12 @@ import { day, Field, isoDay, qty, todayIso } from '../shared';
 import { Breadcrumbs, DocumentHeader, Notice, Section } from '../kit/document';
 import { DocLink } from '../kit/links';
 import { StatusBadge } from '../kit/status';
+import { CategoryBadge } from '../kit/itemGroups';
 import {
-  DEFAULT_OPTIONS, productionPlans, type AssemblyRow, type Handoff, type LineInput, type MaterialRow, type PlanOptions, type PlanSave, type PpSalesOrder,
+  DEFAULT_OPTIONS, productionPlans, type AssemblyRow, type Handoff, type LineInput, type MaterialRow, type PlanOptions, type PlanSave,
   type ProductionPlan, type Skipped, type SubAssemblyRow
 } from '../plans/productionPlan';
+import { SalesOrderSelector } from '../plans/SalesOrderSelector';
 
 /**
  * New Production Plan (as on ERPNext): Get Sales Orders → Get Finished Goods for Manufacture → Get Sub Assembly Items → Get Raw Materials for
@@ -48,9 +50,6 @@ export default function PpcProductionPlan() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [header, setHeader] = useState<Header>({ name: '', planDate: todayIso(), priority: 'Normal', remarks: '', getItemsFrom: 'Sales Order' });
   const [options, setOptions] = useState<PlanOptions>(DEFAULT_OPTIONS);
-  const [filters, setFilters] = useState({ from: '', to: '', customer: '', item: '', warehouse: '' });
-  const [orders, setOrders] = useState<PpSalesOrder[] | null>(null);
-  const [picked, setPicked] = useState<number[]>([]);
   const [assemblies, setAssemblies] = useState<AssemblyRow[]>([]);
   const [skipped, setSkipped] = useState<Skipped[]>([]);
   const [subs, setSubs] = useState<SubAssemblyRow[]>([]);
@@ -96,12 +95,7 @@ export default function PpcProductionPlan() {
   }
 
   // ------------------------------------------------------------------ the get buttons (calculate only)
-  const getSalesOrders = () => run('Get Sales Orders', async () => {
-    const found = await productionPlans.salesOrders(filters);
-    setOrders(found);
-    setPicked(found.filter((o) => o.leftToPlan > 0).map((o) => o.docEntry));
-  });
-  const getFinishedGoods = () => run('Get Finished Goods', async () => {
+  const getFinishedGoods = (picked: number[]) => run('Get Finished Goods', async () => {
     const r = await productionPlans.finishedGoods(picked, id);
     // a sales order line already on the plan is replaced by the fresh row; other rows stay
     const fresh = new Set(r.items.map((a) => `${a.soDocEntry}:${a.soLineNum}`));
@@ -215,74 +209,40 @@ export default function PpcProductionPlan() {
       </Section>
 
       {editable && header.getItemsFrom === 'Sales Order' && (
-        <Section title="Sales orders" subtitle="Open sales orders in SAP (read only). Choose the ones to plan, then get their finished goods."
-          actions={<button className="btn-secondary" disabled={!!busy} onClick={() => void getSalesOrders()}><PackageSearch className="h-4 w-4" /> {busyText('Get Sales Orders', 'Get Sales Orders')}</button>}>
-          <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5 mb-3">
-            <Field label="Delivery from"><input type="date" className="ctl w-full" value={filters.from} onChange={(e) => setFilters({ ...filters, from: e.target.value })} /></Field>
-            <Field label="Delivery to"><input type="date" className="ctl w-full" value={filters.to} onChange={(e) => setFilters({ ...filters, to: e.target.value })} /></Field>
-            <Field label="Customer"><input className="ctl w-full" placeholder="Customer code" value={filters.customer} onChange={(e) => setFilters({ ...filters, customer: e.target.value })} /></Field>
-            <Field label="Item"><input className="ctl w-full" placeholder="Item code" value={filters.item} onChange={(e) => setFilters({ ...filters, item: e.target.value })} /></Field>
-            <Field label="Warehouse"><input className="ctl w-full" maxLength={8} value={filters.warehouse} onChange={(e) => setFilters({ ...filters, warehouse: e.target.value })} /></Field>
-          </div>
-          {orders && (
-            <>
-              <div className="overflow-x-auto max-h-80 overflow-y-auto border border-border rounded">
-                <table className="sheet" data-table="sales-orders">
-                  <thead><tr className="text-left text-xs uppercase text-ink-tertiary border-b border-border">
-                    <th className="px-3 py-2"><input type="checkbox" aria-label="Choose all sales orders" checked={orders.length > 0 && picked.length === orders.length} onChange={(e) => setPicked(e.target.checked ? orders.map((o) => o.docEntry) : [])} /></th>
-                    {['Sales order', 'Date', 'Delivery', 'Customer', 'Lines', 'Open qty', 'Planned', 'Left to plan', 'Items'].map((h) => <th key={h} className="px-3 py-2">{h}</th>)}
-                  </tr></thead>
-                  <tbody>
-                    {orders.map((o) => (
-                      <tr key={o.docEntry} className="border-b border-border" data-so={o.docNum}>
-                        <td className="px-3 py-1.5"><input type="checkbox" aria-label={`Choose sales order ${o.docNum}`} checked={picked.includes(o.docEntry)} onChange={(e) => setPicked((p) => e.target.checked ? [...p, o.docEntry] : p.filter((x) => x !== o.docEntry))} /></td>
-                        <td className="px-3"><DocLink value={`SO ${o.docNum}`} to={`/ppc/sales-order/${o.docNum}`} /></td>
-                        <td className="px-3">{day(o.orderDate)}</td>
-                        <td className="px-3">{day(o.deliveryDate)}</td>
-                        <td className="px-3">{o.customerName ?? o.customerCode}</td>
-                        <td className="px-3 text-right">{o.openLines}</td>
-                        <td className="px-3 text-right tabular-nums">{qty.format(o.openQty)}</td>
-                        <td className="px-3 text-right tabular-nums">{qty.format(o.plannedQty)}</td>
-                        <td className="px-3 text-right tabular-nums font-medium">{qty.format(o.leftToPlan)}</td>
-                        <td className="px-3 text-xs text-ink-tertiary">{o.items.join(', ')}</td>
-                      </tr>
-                    ))}
-                    {orders.length === 0 && <tr><td colSpan={10} className="px-3 py-6 text-center text-ink-tertiary">No open sales order matches the filters.</td></tr>}
-                  </tbody>
-                </table>
-              </div>
-              <div className="mt-3 flex flex-wrap items-center gap-3">
-                <button className="btn-primary" disabled={!!busy || picked.length === 0} onClick={() => void getFinishedGoods()}><Download className="h-4 w-4" /> {busyText('Get Finished Goods', 'Get Finished Goods for Manufacture')}</button>
-                <span className="text-xs text-ink-tertiary">{picked.length} of {orders.length} chosen</span>
-              </div>
-            </>
-          )}
+        <Section title="Sales orders" subtitle="Open sales orders in SAP (read only), with what is already planned by production plans and by MRP. Choose the ones to plan, then get their finished goods.">
+          <SalesOrderSelector busy={busy} onGetFinishedGoods={(picked) => void getFinishedGoods(picked)} />
         </Section>
       )}
 
-      <Section title="Assembly items" subtitle="Select items to manufacture: the finished goods, each with its BOM. A sales order line can never be planned beyond what is still open."
+      <Section title="Finished goods" subtitle={<><CategoryBadge category="FG" /> The items the customer ordered, each with its BOM. A sales order line is never planned beyond what is left after delivery, other plans and MRP.</>}
         actions={editable && <ManualAssembly onAdd={(a) => { setAssemblies((rows) => [...rows, a]); touch(); }} />} flush>
         <div className="overflow-x-auto">
           <table className="sheet" data-table="assembly-items">
             <thead><tr className="text-left text-xs uppercase text-ink-tertiary border-b border-border">
-              {['Item code', 'BOM No', 'Planned qty', 'UOM', 'Finished goods warehouse', 'Planned start date', 'Required', 'Sales order', ''].map((h) => <th key={h} className="px-3 py-2">{h}</th>)}
+              {['Item code', 'BOM No', 'Ordered', 'Delivered', 'Open', 'Already planned', 'Planned qty', 'UOM', 'Make / Buy', 'Finished goods warehouse', 'Planned start date', 'Required', 'Sales order', 'Status', ''].map((h) => <th key={h} className="px-3 py-2 whitespace-nowrap">{h}</th>)}
             </tr></thead>
             <tbody>
               {assemblies.map((a, i) => (
                 <tr key={`${a.soDocEntry ?? 'm'}-${a.soLineNum ?? i}-${a.itemCode}`} className="border-b border-border" data-assembly={a.itemCode}>
-                  <td className="px-3 py-1.5"><div className="font-medium">{a.itemCode}</div><div className="text-xs text-ink-tertiary">{a.itemName}</div></td>
+                  <td className="px-3 py-1.5"><div className="flex items-center gap-1.5 font-medium"><CategoryBadge category="FG" /> {a.itemCode}</div><div className="text-xs text-ink-tertiary">{a.itemName}</div></td>
                   <td className="px-3 text-xs">{a.bomReference ?? <span className="text-ink-tertiary">default BOM</span>}</td>
+                  <td className="px-3 text-right tabular-nums">{a.orderedQty == null ? '—' : qty.format(a.orderedQty)}</td>
+                  <td className="px-3 text-right tabular-nums">{a.deliveredQty == null ? '—' : qty.format(a.deliveredQty)}</td>
+                  <td className="px-3 text-right tabular-nums">{a.openQty == null ? '—' : qty.format(a.openQty)}</td>
+                  <td className="px-3 text-right tabular-nums">{a.alreadyPlanned == null ? '—' : qty.format(a.alreadyPlanned)}</td>
                   <td className="px-3">{editable ? <input type="number" min={0} step="any" aria-label={`Planned qty for ${a.itemCode}`} className="ctl w-28 text-right" value={a.plannedQty} onChange={(e) => { const v = Number(e.target.value); setAssemblies((r) => r.map((x, j) => j === i ? { ...x, plannedQty: v } : x)); touch(); }} /> : qty.format(a.plannedQty)}
-                    {a.openQty != null && <div className="text-[11px] text-ink-tertiary">open {qty.format(a.openQty)}{a.alreadyPlanned ? `, planned ${qty.format(a.alreadyPlanned)}` : ''}</div>}</td>
+                    {a.openQty != null && <div className="text-[11px] text-ink-tertiary">left {qty.format(Math.max(0, a.openQty - (a.alreadyPlanned ?? 0)))}</div>}</td>
                   <td className="px-3">{a.uom ?? '—'}</td>
+                  <td className="px-3">{a.makeBuy ? <StatusBadge status={a.makeBuy} /> : <StatusBadge status="Make" />}</td>
                   <td className="px-3">{a.warehouse}</td>
                   <td className="px-3">{editable ? <input type="date" className="ctl w-36" aria-label={`Planned start for ${a.itemCode}`} value={a.plannedStart} onChange={(e) => { const v = e.target.value; setAssemblies((r) => r.map((x, j) => j === i ? { ...x, plannedStart: v } : x)); touch(); }} /> : day(a.plannedStart)}</td>
                   <td className="px-3">{day(a.requiredDate)}{a.requiredDate && a.requiredDate < todayIso() && <div className="text-[11px] font-medium text-danger" data-overdue>overdue: starts now, finishes late</div>}</td>
                   <td className="px-3">{a.soDocNum ? <><DocLink value={`SO ${a.soDocNum}`} to={`/ppc/sales-order/${a.soDocNum}`} /><div className="text-xs text-ink-tertiary">{a.customerName}</div></> : 'Manual'}</td>
+                  <td className="px-3">{a.status ? <StatusBadge status={a.status} /> : <span className="text-ink-tertiary">—</span>}</td>
                   <td className="px-3">{editable && <button className="text-danger text-xs hover:underline" aria-label={`Remove ${a.itemCode}`} onClick={() => { setAssemblies((r) => r.filter((_, j) => j !== i)); touch(); }}><Trash2 className="h-3.5 w-3.5" /></button>}</td>
                 </tr>
               ))}
-              {assemblies.length === 0 && <tr><td colSpan={9} className="px-3 py-6 text-center text-ink-tertiary">No assembly items yet. Get them from sales orders, or add one by hand.</td></tr>}
+              {assemblies.length === 0 && <tr><td colSpan={15} className="px-3 py-6 text-center text-ink-tertiary">No finished goods yet. Get them from the selected sales orders, or add one by hand.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -294,7 +254,7 @@ export default function PpcProductionPlan() {
         )}
       </Section>
 
-      <Section title="Sub assembly items" subtitle="Semi-finished goods made for the assembly items. In House rows become draft work orders on approval; Subcontract rows become purchase requests."
+      <Section title="Sub-assemblies" subtitle={<><CategoryBadge category="SFG" /> Semi-finished goods made below the finished goods from their own BOM. In House rows become draft work orders on approval; Subcontract rows become purchase requests.</>}
         actions={editable && <button className="btn-secondary" disabled={!!busy || assemblies.length === 0} onClick={() => void getSubAssemblies()}><Layers className="h-4 w-4" /> {busyText('Get Sub Assembly Items', 'Get Sub Assembly Items')}</button>} flush>
         <div className="grid gap-3 p-4 sm:grid-cols-3 border-b border-border">
           {check('consolidateSubAssemblies', 'Consolidate sub assembly items', 'One row per item and warehouse instead of one per parent.')}
@@ -304,15 +264,18 @@ export default function PpcProductionPlan() {
         <div className="overflow-x-auto">
           <table className="sheet" data-table="sub-assemblies">
             <thead><tr className="text-left text-xs uppercase text-ink-tertiary border-b border-border">
-              {['Sub assembly item code', 'For', 'Target warehouse', 'Schedule date', 'Required qty', 'BOM No', 'Manufacturing type', ''].map((h) => <th key={h} className="px-3 py-2">{h}</th>)}
+              {['Sub assembly item code', 'Parent item', 'BOM level', 'Target warehouse', 'Schedule date', 'Gross qty', 'From stock', 'Required qty', 'BOM No', 'Manufacturing type', ''].map((h) => <th key={h} className="px-3 py-2 whitespace-nowrap">{h}</th>)}
             </tr></thead>
             <tbody>
               {subs.map((s, i) => (
                 <tr key={`${s.itemCode}-${s.parentItemCode}-${i}`} className="border-b border-border" data-sub={s.itemCode} title={s.calculation || undefined}>
-                  <td className="px-3 py-1.5"><div className="font-medium">{s.itemCode}</div><div className="text-xs text-ink-tertiary">{s.itemName} · level {s.bomLevel}</div></td>
-                  <td className="px-3 text-xs">{s.parentItemCode ?? 'several'}</td>
+                  <td className="px-3 py-1.5"><div className="flex items-center gap-1.5 font-medium"><CategoryBadge category="SFG" /> {s.itemCode}</div><div className="text-xs text-ink-tertiary">{s.itemName}</div></td>
+                  <td className="px-3 text-xs">{s.parentItemCode ?? 'several (consolidated)'}</td>
+                  <td className="px-3 text-right">{s.bomLevel}</td>
                   <td className="px-3">{s.targetWarehouse}</td>
                   <td className="px-3">{day(s.scheduleDate)}</td>
+                  <td className="px-3 text-right tabular-nums">{s.grossQty == null ? '—' : qty.format(s.grossQty)}</td>
+                  <td className="px-3 text-right tabular-nums">{s.fromStock == null ? '—' : qty.format(s.fromStock)}</td>
                   <td className="px-3">{editable ? <input type="number" min={0} step="any" aria-label={`Required qty for ${s.itemCode}`} className="ctl w-28 text-right" value={s.requiredQty} onChange={(e) => { const v = Number(e.target.value); setSubs((r) => r.map((x, j) => j === i ? { ...x, requiredQty: v } : x)); touch(); }} /> : qty.format(s.requiredQty)}
                     {s.calculation && <div className="text-[11px] text-ink-tertiary max-w-xs">{s.calculation}</div>}</td>
                   <td className="px-3 text-xs">{s.bomReference ?? '—'}</td>
@@ -320,13 +283,13 @@ export default function PpcProductionPlan() {
                   <td className="px-3">{editable && <button className="text-danger text-xs hover:underline" aria-label={`Remove ${s.itemCode}`} onClick={() => { setSubs((r) => r.filter((_, j) => j !== i)); touch(); }}><Trash2 className="h-3.5 w-3.5" /></button>}</td>
                 </tr>
               ))}
-              {subs.length === 0 && <tr><td colSpan={8} className="px-3 py-6 text-center text-ink-tertiary">No sub-assembly rows. Press Get Sub Assembly Items after the assembly items are in.</td></tr>}
+              {subs.length === 0 && <tr><td colSpan={11} className="px-3 py-6 text-center text-ink-tertiary">No sub-assembly rows. Press Get Sub Assembly Items after the assembly items are in.</td></tr>}
             </tbody>
           </table>
         </div>
       </Section>
 
-      <Section title="Material request planning" subtitle="Raw materials of the assembly items and the sub-assemblies. Purchase rows become draft purchase requests on approval; Transfer rows tell the stores what to move."
+      <Section title="Raw materials" subtitle={<><CategoryBadge category="RM" /> Materials consumed by the finished goods and the sub-assemblies (material request planning). Purchase rows become draft purchase requests on approval; Transfer rows tell the stores what to move.</>}
         actions={editable && (
           <div className="flex flex-wrap gap-2">
             <button className="btn-secondary" disabled={!!busy || assemblies.length === 0} onClick={() => void getRawMaterials('Purchase')}><ClipboardList className="h-4 w-4" /> {busyText('Get Raw Materials for Purchase', 'Get Raw Materials for Purchase')}</button>
@@ -349,7 +312,7 @@ export default function PpcProductionPlan() {
             <tbody>
               {materials.map((m, i) => (
                 <tr key={`${m.materialType}-${m.itemCode}-${m.warehouse}-${i}`} className="border-b border-border" data-material={`${m.materialType}:${m.itemCode}`}>
-                  <td className="px-3 py-1.5"><div className="font-medium">{m.itemCode}</div><div className="text-xs text-ink-tertiary">{m.itemName}</div></td>
+                  <td className="px-3 py-1.5"><div className="flex items-center gap-1.5 font-medium"><CategoryBadge category="RM" /> {m.itemCode}</div><div className="text-xs text-ink-tertiary">{m.itemName}</div></td>
                   <td className="px-3">{m.warehouse}</td>
                   <td className="px-3"><StatusBadge status={m.materialType} /></td>
                   <td className="px-3">{editable ? <input type="number" min={0} step="any" aria-label={`Plan to request qty for ${m.itemCode}`} className="ctl w-28 text-right" value={m.planQty} onChange={(e) => { const v = Number(e.target.value); setMaterials((r) => r.map((x, j) => j === i ? { ...x, planQty: v } : x)); touch(); }} /> : qty.format(m.planQty)} <span className="text-xs text-ink-tertiary">{m.uom}</span>
@@ -357,7 +320,7 @@ export default function PpcProductionPlan() {
                   <td className="px-3 text-right tabular-nums">{qty.format(m.bomQty)}</td>
                   <td className="px-3 text-right tabular-nums">{m.availableQty == null ? <span className="text-ink-tertiary" title="Stock ignored or not checked">—</span> : qty.format(m.availableQty)}</td>
                   <td className="px-3">{day(m.requiredBy)}</td>
-                  <td className="px-3 text-xs">{m.supplierCode ? `${m.supplierCode}${m.supplierName ? ` · ${m.supplierName}` : ''}` : <span className="text-ink-tertiary">choose in purchase</span>}</td>
+                  <td className="px-3 text-xs">{m.supplierCode ? `${m.supplierCode}${m.supplierName ? ` · ${m.supplierName}` : ''}` : <StatusBadge status="Missing Supplier" title="No preferred supplier in Item Planning or SAP: choose one on the purchase request before it is approved." />}</td>
                   <td className="px-3">{m.purchaseRequestNumber ? <DocLink value={m.purchaseRequestNumber} /> : '—'}</td>
                   <td className="px-3">{editable && <button className="text-danger text-xs hover:underline" aria-label={`Remove ${m.itemCode}`} onClick={() => { setMaterials((r) => r.filter((_, j) => j !== i)); touch(); }}><Trash2 className="h-3.5 w-3.5" /></button>}</td>
                 </tr>

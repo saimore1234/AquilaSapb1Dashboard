@@ -62,7 +62,7 @@ public sealed class PpcQualityTests : IClassFixture<PpcApi>
     private async Task<JsonElement> Released(string mode = "Direct", decimal quantity = 10, int? routing = null, string? scrapWarehouse = "W2")
     {
         var order = await Post("work-orders", new { itemCode = "FG", quantity, executionMode = mode, routingId = routing, warehouse = "W1", sourceWarehouse = "W1", wipWarehouse = "W2", scrapWarehouse, version = 0 });
-        return await Data(Admin.PutAsJsonAsync($"/api/ppc/work-orders/{Id(order)}/status", new { to = "Released", version = Version(order) }));
+        return await Data(Admin.PutAsJsonAsync($"/api/ppc/work-orders/{Id(order)}/status", new { to = "Released", generateCards = false, version = Version(order) }));
     }
 
     private async Task<JsonElement> Fresh(JsonElement order) => await Get($"work-orders/{Id(order)}");

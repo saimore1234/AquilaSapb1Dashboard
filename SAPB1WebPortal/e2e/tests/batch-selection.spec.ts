@@ -28,7 +28,7 @@ test('a job card transfers, consumes and returns a batch-managed material by bat
   await a.put(`/api/ppc/bom/portal/${bom.id}/status`, { to: 'Active', version: bom.version });
   const draft = await a.post('/api/ppc/work-orders', { itemCode: 'DEMO-AMBER', quantity: 6, executionMode: 'JobCard', warehouse: 'W1', sourceWarehouse: 'W1', wipWarehouse: 'W2', scrapWarehouse: 'W2', version: 0 });
   const set = await a.put(`/api/ppc/work-orders/${draft.id}/manufacturing-settings`, { transferAgainst: 'JobCard', skipTransfer: false, backflush: 'Manual', fgPerOperation: false, outputItems: null, version: draft.version });
-  const order = await a.put(`/api/ppc/work-orders/${draft.id}/status`, { to: 'Released', version: set.version });
+  const order = await a.put(`/api/ppc/work-orders/${draft.id}/status`, { to: 'Released', version: set.version, generateCards: false });
   const made = await a.post(`/api/ppc/work-orders/${order.id}/job-cards/generate`, { version: order.version });
   const card = made.jobCards[0];
   const assigned = await a.put(`/api/ppc/job-cards/${card.id}`, { workOrderId: order.id, operationRowId: card.operationRowId, quantity: card.quantity, workstationId: null, operatorName: 'ravi', supervisorName: null, version: card.version });
@@ -75,7 +75,7 @@ test('a job card transfers, consumes and returns a batch-managed material by bat
   await page.getByRole('button', { name: 'Start' }).click();
   await expect(page.getByText('In progress').first()).toBeVisible();
   await page.getByRole('tab', { name: 'Material Balance' }).click();
-  await page.getByRole('button', { name: 'Record consumption' }).click();
+  await page.getByRole('button', { name: 'Material Consumption' }).click();
   await page.getByLabel('Consume quantity for DEMO-RESIN').fill('5');
   const consumeCell = page.locator('[data-table="card-material-balance"] [data-batch-cell="DEMO-RESIN"]');
   await expect(consumeCell.locator('[data-batch-summary]')).toContainText('RES-A 4');

@@ -126,6 +126,8 @@ public class PpcPlanMaterial
     public const string Transfer = "Transfer";
     public int Id { get; set; }
     public int PlanId { get; set; }
+    /// <summary>A plan material is consumed, never made: a raw material.</summary>
+    public string Category => Mrp.ItemCategory.RawMaterial;
     public string ItemCode { get; set; } = "";
     public string? ItemName { get; set; }
     public string? Uom { get; set; }
@@ -289,28 +291,33 @@ public class SqlPpcPlanStore
     }
 
     /// <summary>
-    /// Refuses a save that would put more of a sales order line on plans than SAP says is open. Runs under the company lock inside the
-    /// saving transaction, so two planners cannot each take the whole quantity.
+    /// Refuses a save that would put more of a sales order line on plans than SAP says is open, counting both planning routes once: other
+    /// production plans, and an MRP of the sales order (which covers the open quantity of every line it calculated). A line already processed by
+    /// an MRP, or claimed by both routes, cannot be planned here. Runs under the company lock inside the saving transaction (the MRP's approval
+    /// takes the same lock), so the quantities are checked again at the moment of saving, whatever the planner's screen showed.
     /// </summary>
     private static async Task CheckNotOverPlannedAsync(IDbConnection db, IDbTransaction tx, string company, int? planId, PpcPlan plan, IReadOnlyDictionary<(int, int), decimal>? open)
     {
         if (open is null || open.Count == 0) return;
         await PpcLock.TakeAsync(db, tx, company);
-        var elsewhere = (await db.QueryAsync<(int DocEntry, int LineNum, decimal Quantity)>(@"
-            SELECT l.SoDocEntry, l.SoLineNum, SUM(l.Quantity)
-            FROM dbo.PpcPlanLines l JOIN dbo.PpcPlans p ON p.Id = l.PlanId
-            WHERE p.CompanyCode = @company AND p.Status <> 'Cancelled' AND l.SoDocEntry IN @entries AND (@planId IS NULL OR p.Id <> @planId)
-            GROUP BY l.SoDocEntry, l.SoLineNum", new { company, entries = open.Keys.Select(k => k.Item1).Distinct().ToArray(), planId }, tx))
-            .ToDictionary(r => (r.DocEntry, r.LineNum), r => r.Quantity);
+        var portal = await DemandCoverage.ReadAsync(db, tx, company, open.Keys.Select(k => k.Item1).Distinct().ToArray(), planId);
         foreach (var line in plan.Lines.Where(l => l.SoDocEntry.HasValue))
         {
             var key = (line.SoDocEntry!.Value, line.SoLineNum!.Value);
-            var already = elsewhere.GetValueOrDefault(key);
-            var left = open.GetValueOrDefault(key) - already;
-            if (line.Quantity > left)
-                throw new PpcConflictException($"Sales order {line.SoDocNum}, item {line.ItemCode}: only {Math.Max(0, left):0.######} is left to plan ({already:0.######} is already on other plans).");
+            var c = DemandCoverage.Of(key.Item1, key.Item2, open.GetValueOrDefault(key), open.GetValueOrDefault(key), portal);
+            if (c.Exception is not null)
+                throw new PpcConflictException($"Sales order {line.SoDocNum}, item {line.ItemCode}: {c.Exception}");
+            if (c.CoveredByMrp > 0)
+                throw new PpcConflictException($"Sales order {line.SoDocNum}, item {line.ItemCode}: {c.CoveredByMrp:0.######} is already processed by {c.Mrp} ({c.MrpStatus}), " +
+                    $"so it is not planned again here.{(c.Note is null ? "" : " " + c.Note)}");
+            if (line.Quantity > c.Remaining)
+                throw new PpcConflictException($"Sales order {line.SoDocNum}, item {line.ItemCode}: only {c.Remaining:0.######} is left to plan ({c.PlannedByPlans:0.######} is already on other plans{(c.OnDirectWorkOrders > 0 ? $", {c.OnDirectWorkOrders:0.######} on work orders made from a BOM" : "")}).");
         }
     }
+
+    /// <summary>What the portal holds for these sales orders: plans, MRPs and work orders (see <see cref="DemandCoverage"/>).</summary>
+    public Task<DemandCoverage.Portal> CoverageAsync(string company, IReadOnlyCollection<int> docEntries, int? exceptPlan, CancellationToken ct = default) =>
+        Run(db => DemandCoverage.ReadAsync(db, null, company, docEntries, exceptPlan));
 
     public Task<int> InsertAsync(string company, PpcPlan plan, string user, CancellationToken ct = default, IReadOnlyDictionary<(int, int), decimal>? open = null) => InTransaction(async (db, tx) =>
     {

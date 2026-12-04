@@ -762,6 +762,8 @@ public partial class MrpService
         };
         p.Editable = shown.VersionNo == doc.CurrentVersionNo && MrpStatus.Open(shown.Status) && doc.Status != MrpStatus.Cancelled;
         p.ApprovalBlockers = Blockers(p.Exceptions, p.Requirements);
+        p.PlanOverlaps = await PlanOverlapsAsync(db, tx, company, doc, p.Demand, p.Requirements);
+        if (p.Editable) p.ApprovalBlockers.AddRange(p.PlanOverlaps);
         var live = p.Requirements.Where(r => !r.Excluded).ToList();
         p.Summary = new MrpSummary
         {
@@ -784,6 +786,31 @@ public partial class MrpService
         p.Handoff = new MrpHandoff(plans, orders, buys);
         await EnrichDecisionsAsync(db, tx, company, p, shown.Id);
         return p;
+    }
+
+    /// <summary>
+    /// Sales order lines of this MRP that a production plan made outside the MRP (the production plan screen, or a quick plan) already holds.
+    /// Approving would plan them twice, so each one stops the approval until that plan line is cancelled or the item is excluded from the MRP.
+    /// Read in the approval's transaction, under the company lock that production plan saves take as well.
+    /// </summary>
+    private static async Task<List<string>> PlanOverlapsAsync(IDbConnection db, IDbTransaction? tx, string company, MrpDoc doc, List<MrpDemandLine> demand, List<MrpRequirement> requirements)
+    {
+        var open = demand.Where(d => d.LineStatus == "O").ToDictionary(d => d.LineNum);
+        if (open.Count == 0) return new();
+        var held = await db.QueryAsync<(int LineNum, string ItemCode, int PlanId, decimal Quantity)>(@"
+            SELECT l.SoLineNum, l.ItemCode, p.Id, SUM(l.Quantity) FROM dbo.PpcPlanLines l JOIN dbo.PpcPlans p ON p.Id = l.PlanId
+            WHERE p.CompanyCode = @company AND p.Status <> 'Cancelled' AND p.MrpId IS NULL AND l.SoDocEntry = @SalesOrderEntry AND l.SoLineNum IS NOT NULL
+            GROUP BY l.SoLineNum, l.ItemCode, p.Id", new { company, doc.SalesOrderEntry }, tx);
+        var found = new List<string>();
+        foreach (var h in held.Where(h => open.ContainsKey(h.LineNum)).OrderBy(h => h.LineNum))
+        {
+            // excluding the item from this MRP (with a reason) leaves the line to the production plan
+            var own = requirements.Where(r => r.Level == 0 && r.ItemCode.Equals(h.ItemCode, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (own.Count > 0 && own.All(r => r.Excluded)) continue;
+            found.Add($"Sales order {doc.SalesOrderNum} line {h.LineNum} ({h.ItemCode}): {Q(h.Quantity)} is already on production plan PP-{h.PlanId:D6}. " +
+                      $"Approving this MRP would plan it twice: cancel that plan, or exclude {h.ItemCode} from this MRP.");
+        }
+        return found;
     }
 
     /// <summary>A blocking exception stops approval unless it is about an item whose requirement lines are all excluded (with a reason).</summary>

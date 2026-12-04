@@ -190,8 +190,13 @@ public class PpcService
         var result = await _sap.SalesLinesAsync(query, ct);
         try
         {
-            var planned = await _plans.PlannedBySalesLineAsync(Company, result.Items.Select(l => l.DocEntry).Distinct().ToList(), null, ct);
-            foreach (var line in result.Items) line.PlannedInPortal = planned.GetValueOrDefault((line.DocEntry, line.LineNum));
+            // planned by either route (production plans or the sales order's MRP), counted once
+            var portal = await _plans.CoverageAsync(Company, result.Items.Select(l => l.DocEntry).Distinct().ToList(), null, ct);
+            foreach (var line in result.Items)
+            {
+                var c = DemandCoverage.Of(line.DocEntry, line.LineNum, line.OrderedQuantity, line.OpenQuantity, portal);
+                line.PlannedInPortal = c.Remaining > 0 || c.Covered > 0 ? line.OpenQuantity - c.Remaining : 0;
+            }
         }
         catch (PpcNotSetUpException) { /* demand is still readable before plans are set up */ }
         return result;
@@ -200,6 +205,10 @@ public class PpcService
     /// <summary>Quantity of each line of these sales orders already on non-cancelled plans (except one plan being edited).</summary>
     public Task<Dictionary<(int, int), decimal>> PlannedBySalesLineAsync(IReadOnlyCollection<int> docEntries, int? exceptPlan, CancellationToken ct) =>
         _plans.PlannedBySalesLineAsync(Company, docEntries, exceptPlan, ct);
+
+    /// <summary>What the portal holds for these sales orders' lines: production plans, MRPs and work orders.</summary>
+    public Task<DemandCoverage.Portal> CoverageAsync(IReadOnlyCollection<int> docEntries, int? exceptPlan, CancellationToken ct) =>
+        _plans.CoverageAsync(Company, docEntries, exceptPlan, ct);
 
     // ------------------------------------------------------------------ SAP master data and open supply, read only
     public Task<PagedResult<PpcItemRow>> ItemsAsync(PpcItemQuery query, CancellationToken ct) => _sap.ItemsAsync(query, ct);

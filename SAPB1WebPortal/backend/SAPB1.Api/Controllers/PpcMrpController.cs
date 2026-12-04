@@ -138,6 +138,10 @@ public class PpcMrpController : PpcMasterControllerBase
     [HttpGet("suppliers")]
     public async Task<ActionResult<ApiResponse<List<MrpSupplierOption>>>> Suppliers([FromQuery] string itemCode) => Done(await _mrp.SupplierOptionsAsync(Company, itemCode));
 
+    /// <summary>Searches SAP's supplier master by code or name (read only), for the supplier selector.</summary>
+    [HttpGet("supplier-master")]
+    public async Task<ActionResult<ApiResponse<List<MrpSupplierOption>>>> SupplierMaster([FromQuery] string? search) => Done(await _mrp.SupplierMasterAsync(search));
+
     /// <summary>Makes the draft work orders still missing for an approved MRP (after a failure). Never duplicates.</summary>
     [HttpPost("{id:int}/handoff")]
     [RequirePermission("PPC.Create")]

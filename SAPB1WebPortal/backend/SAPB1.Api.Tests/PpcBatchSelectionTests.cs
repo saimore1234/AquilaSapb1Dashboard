@@ -75,7 +75,7 @@ public sealed class PpcBatchSelectionTests : IClassFixture<PpcApi>, IDisposable
     private async Task<JsonElement> DirectOrder(decimal quantity = 20)
     {
         var order = await Data(Planner.PostAsJsonAsync("/api/ppc/work-orders", new { itemCode = "FG", quantity, executionMode = "Direct", warehouse = "W1", sourceWarehouse = "W1", wipWarehouse = "W2", version = 0 }));
-        return await Data(Admin.PutAsJsonAsync($"/api/ppc/work-orders/{Id(order)}/status", new { to = "Released", version = Version(order) }));
+        return await Data(Admin.PutAsJsonAsync($"/api/ppc/work-orders/{Id(order)}/status", new { to = "Released", generateCards = false, version = Version(order) }));
     }
 
     private Task<JsonElement> Move(JsonElement order, string type, decimal quantity, object[]? batches, HttpStatusCode code = HttpStatusCode.OK, string? says = null, string? key = null, string? reason = null) =>
@@ -98,7 +98,7 @@ public sealed class PpcBatchSelectionTests : IClassFixture<PpcApi>, IDisposable
         await Data(Planner.PutAsJsonAsync($"/api/ppc/routings/{Id(routing)}/status", new { to = "Active", version = Version(routing) }));
         var order = await Post("work-orders", new { itemCode = "FG", quantity = 10, executionMode = "JobCard", warehouse = "W1", sourceWarehouse = "W1", wipWarehouse = "W2", version = 0 });
         order = await Data(Admin.PutAsJsonAsync($"/api/ppc/work-orders/{Id(order)}/manufacturing-settings", new { transferAgainst = "JobCard", skipTransfer = false, backflush, fgPerOperation = false, outputItems = (object?)null, version = Version(order) }));
-        var released = await Data(Admin.PutAsJsonAsync($"/api/ppc/work-orders/{Id(order)}/status", new { to = "Released", version = Version(order) }));
+        var released = await Data(Admin.PutAsJsonAsync($"/api/ppc/work-orders/{Id(order)}/status", new { to = "Released", generateCards = false, version = Version(order) }));
         var generated = await Data(Planner.PostAsJsonAsync($"/api/ppc/work-orders/{Id(order)}/job-cards/generate", new { version = Version(released) }));
         var cards = List(generated, "jobCards");
         var steps = List(generated, "operations");

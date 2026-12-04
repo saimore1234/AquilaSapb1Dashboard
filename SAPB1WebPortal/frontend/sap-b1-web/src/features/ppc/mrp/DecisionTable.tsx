@@ -5,12 +5,14 @@ import { StatusBadge } from '../kit/status';
 import { fmt } from '../kit/table';
 import { KpiCard, KpiGrid, Notice } from '../kit/document';
 import type { MrpPreview } from './api';
-import { decisions, type MakeBuy, type MrpItemDecision, type MrpSupplierOption } from './decisions';
+import { decisions, type MakeBuy, type MrpItemDecision } from './decisions';
+import { CategoryBadge, CategoryHeadingRow, groupByCategory } from '../kit/itemGroups';
+import { SupplierPicker } from './SupplierPicker';
 
 const qty = (n: number | null | undefined) => (n === null || n === undefined ? '—' : fmt.qty(n));
 const money = (n: number | null | undefined, cur?: string | null) => (n === null || n === undefined ? '—' : `${fmt.money(n)}${cur ? ` ${cur}` : ''}`);
 
-interface Edit { decision: MakeBuy | null; make: string; supplier: string; reason: string }
+interface Edit { decision: MakeBuy | null; make: string; supplier: string; supplierName: string | null; reason: string }
 
 /**
  * The planner's Make / Buy / Both choice per requirement line, after the MRP has calculated what is needed. Make + Buy always equals the
@@ -24,10 +26,9 @@ export function DecisionTable({ p, canEdit, busy, act }: {
   const editable = p.editable && canEdit;
   const [edits, setEdits] = useState<Record<number, Edit>>({});
   const [open, setOpen] = useState<Record<number, boolean>>({});
-  const [options, setOptions] = useState<Record<string, MrpSupplierOption[]>>({});
   const id = p.doc.id;
 
-  const current = (d: MrpItemDecision): Edit => edits[d.requirementId] ?? { decision: d.decision, make: String(d.makeQty), supplier: d.supplierCode ?? '', reason: '' };
+  const current = (d: MrpItemDecision): Edit => edits[d.requirementId] ?? { decision: d.decision, make: String(d.makeQty), supplier: d.supplierCode ?? '', supplierName: d.supplierName, reason: '' };
   const split = (d: MrpItemDecision, e: Edit) => {
     if (e.decision === 'Make') return { make: d.netQty, buy: 0, ok: true };
     if (e.decision === 'Buy') return { make: 0, buy: d.netQty, ok: true };
@@ -44,12 +45,8 @@ export function DecisionTable({ p, canEdit, busy, act }: {
     return e.decision !== d.decision || (e.decision === 'Both' && Number(e.make) !== d.makeQty) || (e.supplier.trim() && e.supplier.trim() !== (d.supplierCode ?? '')) || e.reason.trim() !== '';
   });
   const invalid = changed.filter((d) => !split(d, current(d)).ok);
-  const loadOptions = (item: string) => {
-    if (options[item]) return;
-    setOptions((o) => ({ ...o, [item]: [] }));
-    void decisions.suppliers(item).then((list) => setOptions((o) => ({ ...o, [item]: list }))).catch(() => undefined);
-  };
   const set = (d: MrpItemDecision, patch: Partial<Edit>) => setEdits((all) => ({ ...all, [d.requirementId]: { ...current(d), ...patch } }));
+  const groups = useMemo(() => groupByCategory(rows, (d) => d.category), [rows]);
   const components = useMemo(() => (code: string) => p.requirements.filter((r) => r.level > 0 && (r.usedIn ?? '').split(', ').includes(code)), [p.requirements]);
 
   async function save() {
@@ -97,7 +94,10 @@ export function DecisionTable({ p, canEdit, busy, act }: {
             <th>Decision</th><th className="num">Make</th><th className="num">Buy</th><th>BOM</th><th>Supplier</th><th>Warehouse</th><th>Required</th><th className="num">Est. make</th><th className="num">Est. buy</th><th>Hand-off</th>
           </tr></thead>
           <tbody>
-            {rows.map((d) => {
+            {groups.map((g) => (
+              <Fragment key={g.category}>
+              <CategoryHeadingRow category={g.category} count={g.rows.length} colSpan={17} />
+            {g.rows.map((d) => {
               const e = current(d);
               const s = split(d, e);
               const dirty = changed.includes(d);
@@ -109,7 +109,7 @@ export function DecisionTable({ p, canEdit, busy, act }: {
                       <button type="button" className="btn-ghost !p-0.5 mr-1" aria-label={`${isOpen ? 'Collapse' : 'Expand'} ${d.itemCode}`} onClick={() => setOpen((o) => ({ ...o, [d.requirementId]: !isOpen }))}>
                         {isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
                       </button>
-                      <span className="font-medium">{d.itemCode}</span>{d.level > 0 && <span className="ml-1 text-xs text-ink-tertiary">L{d.level}</span>}
+                      <CategoryBadge category={d.category} /> <span className="font-medium">{d.itemCode}</span>{d.level > 0 && <span className="ml-1 text-xs text-ink-tertiary">L{d.level}</span>}
                       <div className="text-xs text-ink-tertiary max-w-[14rem] truncate">{d.itemName}</div>
                     </td>
                     <td className="px-3"><StatusBadge status={d.status} />{d.needsRecalculation && <div className="text-xs text-warning">recalculate</div>}{d.problems.length > 0 && <div className="text-xs text-danger" data-problem>{d.problems.length} blocking</div>}</td>
@@ -134,15 +134,11 @@ export function DecisionTable({ p, canEdit, busy, act }: {
                     </td>
                     <td className="px-3 num tabular-nums" data-cell="buy">{s.ok ? qty(dirty ? s.buy : d.buyQty) : '—'}</td>
                     <td className="px-3 text-xs whitespace-nowrap">{d.bomRef ? <BomLink source={d.bomSource} code={d.bomRef} version={d.bomVersion} /> : <span className="text-ink-tertiary">none</span>}</td>
-                    <td className="px-3 text-xs">
-                      {editable && !d.excluded ? (
-                        <>
-                          <input className="ctl w-28" list={`sup-${d.requirementId}`} aria-label={`Supplier for ${d.itemCode}`} placeholder="Supplier code" value={e.supplier}
-                            onFocus={() => loadOptions(d.itemCode)} onChange={(ev) => set(d, { supplier: ev.target.value })} />
-                          <datalist id={`sup-${d.requirementId}`}>{(options[d.itemCode] ?? []).map((o) => <option key={o.supplierCode} value={o.supplierCode}>{`${o.supplierName ?? ''} · ${o.source}${o.price !== null ? ` · ${o.price} ${o.currency ?? ''}` : ''}`}</option>)}</datalist>
-                        </>
-                      ) : <span>{d.supplierCode ?? '—'}</span>}
-                      {d.supplierName && <div className="text-ink-tertiary truncate max-w-[9rem]">{d.supplierName}</div>}
+                    <td className="px-3 text-xs" data-cell="supplier">
+                      <SupplierCell d={d} e={e} buys={s.ok ? (dirty ? s.buy : d.buyQty) > 0 : e.decision === 'Buy' || e.decision === 'Both'} />
+                      {editable && !d.excluded && (e.decision === 'Buy' || e.decision === 'Both') && (
+                        <SupplierPicker itemCode={d.itemCode} current={e.supplier || null} disabled={busy} onPick={(code, name) => set(d, { supplier: code, supplierName: name })} />
+                      )}
                     </td>
                     <td className="px-3">{d.warehouse}</td>
                     <td className="px-3 whitespace-nowrap">{fmt.date(d.requiredDate)}</td>
@@ -177,9 +173,25 @@ export function DecisionTable({ p, canEdit, busy, act }: {
                 </Fragment>
               );
             })}
+              </Fragment>
+            ))}
           </tbody>
         </table>
       </div>
     </div>
   );
+}
+
+/** The supplier of a line, read only: resolved by the server (Item Planning, item supplier, SAP preferred vendor) or chosen by the planner. */
+function SupplierCell({ d, e, buys }: { d: MrpItemDecision; e: Edit; buys: boolean }) {
+  const chosen = e.supplier.trim() && e.supplier.trim() !== (d.supplierCode ?? '');
+  if (chosen) return <div data-supplier-code={e.supplier}><span className="font-medium">{e.supplier}</span> <span className="text-ink-tertiary">{e.supplierName ?? ''}</span><div className="text-[11px] text-warning">chosen, not saved</div></div>;
+  if (d.supplierCode) return (
+    <div data-supplier-code={d.supplierCode} title={d.supplierSource ? `Source: ${d.supplierSource}` : undefined}>
+      <span className="font-medium">{d.supplierCode}</span> <span className="text-ink-secondary truncate max-w-[9rem] inline-block align-bottom">{d.supplierName ?? ''}</span>
+      {d.supplierSource && <div className="text-[11px] text-ink-tertiary">{d.supplierSource}</div>}
+    </div>
+  );
+  if (buys) return <div data-supplier-code=""><StatusBadge status="Missing Supplier" title="Set the preferred supplier in Item Planning or the item's supplier, or choose one from the supplier master. Buying needs a supplier before the purchase request is made." /></div>;
+  return <span className="text-ink-tertiary" title="A made item needs no supplier">not needed</span>;
 }

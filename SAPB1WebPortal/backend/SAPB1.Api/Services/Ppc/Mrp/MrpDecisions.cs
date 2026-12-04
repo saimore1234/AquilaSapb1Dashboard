@@ -35,6 +35,49 @@ public partial class MrpService
         _ => (0, 0)
     };
 
+    // ================================================================ supplier resolution (never typed in, never arbitrary)
+
+    /// <summary>
+    /// The supplier of a buy line, first valid one of: the planner's earlier choice in this MRP (from the supplier master), the preferred supplier
+    /// in Item Planning, the item's supplier relationship (its default, or its only supplier), SAP's preferred vendor of the item. A code that is not
+    /// a supplier in SAP is skipped. Null when none is known: the line shows Missing Supplier and cannot be bought until one is chosen.
+    /// </summary>
+    internal static string? ResolveSupplier(MrpRequirement r, ItemPlanning? s, IReadOnlyList<ItemSupplier> suppliers, MrpItemDecision? prev, IReadOnlyDictionary<string, string?> valid)
+    {
+        var own = suppliers.Where(x => x.ItemCode.Equals(r.ItemCode, StringComparison.OrdinalIgnoreCase)).ToList();
+        var relation = own.FirstOrDefault(x => x.IsDefault)?.SupplierCode ?? (own.Count == 1 ? own[0].SupplierCode : null);
+        // r.VendorCode is Item Planning's preferred supplier when set, else SAP's preferred vendor of the item
+        foreach (var code in new[] { prev?.SupplierCode, s?.PreferredSupplier, relation, r.VendorCode })
+            if (!string.IsNullOrWhiteSpace(code) && valid.Keys.FirstOrDefault(k => k.Equals(code, StringComparison.OrdinalIgnoreCase)) is string found) return found;
+        return null;
+    }
+
+    /// <summary>These codes as suppliers in SAP's business partner master (read only): code → name. Customers and unknown codes are left out.</summary>
+    private async Task<Dictionary<string, string?>> SuppliersInSapAsync(IReadOnlyCollection<string> codes)
+    {
+        var found = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        if (codes.Count == 0) return found;
+        using var sap = _sap.CreateConnection();
+        var typed = await sap.ExecuteScalarAsync<int?>("SELECT COL_LENGTH('OCRD', 'CardType')") is not null;
+        foreach (var chunk in codes.Chunk(900))
+            foreach (var (code, name) in await sap.QueryAsync<(string CardCode, string? CardName)>(
+                         $"SELECT CardCode, CardName FROM OCRD WHERE CardCode IN @chunk{(typed ? " AND CardType = 'S'" : "")}", new { chunk }))
+                found[code] = name;
+        return found;
+    }
+
+    /// <summary>Search SAP's supplier master by code or name (read only), for the supplier selector.</summary>
+    public async Task<List<MrpSupplierOption>> SupplierMasterAsync(string? search)
+    {
+        var term = Text(search, "Search", 50);
+        using var sap = _sap.CreateConnection();
+        var typed = await sap.ExecuteScalarAsync<int?>("SELECT COL_LENGTH('OCRD', 'CardType')") is not null;
+        var rows = await sap.QueryAsync<(string CardCode, string? CardName)>(
+            $"SELECT TOP 30 CardCode, CardName FROM OCRD WHERE (@like IS NULL OR CardCode LIKE @like OR CardName LIKE @like){(typed ? " AND CardType = 'S'" : "")} ORDER BY CardCode",
+            new { like = term is null ? null : $"%{term.Replace("[", "[[]").Replace("%", "[%]").Replace("_", "[_]")}%" });
+        return rows.Select(r => new MrpSupplierOption(r.CardCode, r.CardName, null, null, null, null, null, null, null, false, "Supplier master")).ToList();
+    }
+
     // ================================================================ calculation
 
     private async Task BuildDecisionsAsync(string company, int soDocEntry, Calculation calc, IReadOnlyList<MrpItemDecision> carry, IReadOnlyDictionary<string, ItemPlanning> settings,
@@ -46,6 +89,11 @@ public partial class MrpService
         var suppliers = await Run(async db => await ReadyAsync(db, null)
             ? (await db.QueryAsync<ItemSupplier>("SELECT * FROM dbo.PpcItemSuppliers WHERE CompanyCode = @company AND ItemCode IN @codes", new { company, codes })).ToList()
             : new List<ItemSupplier>());
+        // every candidate supplier is checked against SAP's supplier master: an unknown or non-supplier code is never used
+        var candidates = decidable.SelectMany(r => new[] { settings.GetValueOrDefault(r.ItemCode)?.PreferredSupplier, r.VendorCode })
+            .Concat(suppliers.Select(s => s.SupplierCode)).Concat(carry.Select(c => c.SupplierCode))
+            .Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c!).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var valid = await SuppliersInSapAsync(candidates);
         foreach (var r in decidable)
         {
             var s = settings.GetValueOrDefault(r.ItemCode);
@@ -58,8 +106,8 @@ public partial class MrpService
                        ?? carry.FirstOrDefault(d => d.ItemCode.Equals(r.ItemCode, StringComparison.OrdinalIgnoreCase) && d.Warehouse == r.Warehouse);
             var decision = prev?.Decision ?? DefaultDecision(r.Action);
             var (make, buy) = Split(decision, n, prev?.MakeQty);
-            var supplierCode = prev?.SupplierCode ?? suppliers.FirstOrDefault(x => x.IsDefault && x.ItemCode.Equals(r.ItemCode, StringComparison.OrdinalIgnoreCase))?.SupplierCode ?? r.VendorCode;
-            var known = supplierCode is null ? null : suppliers.FirstOrDefault(x => x.ItemCode.Equals(r.ItemCode, StringComparison.OrdinalIgnoreCase) && x.SupplierCode == supplierCode);
+            var supplierCode = ResolveSupplier(r, s, suppliers, prev, valid);
+            var known = supplierCode is null ? null : suppliers.FirstOrDefault(x => x.ItemCode.Equals(r.ItemCode, StringComparison.OrdinalIgnoreCase) && x.SupplierCode.Equals(supplierCode, StringComparison.OrdinalIgnoreCase));
             var d = new MrpItemDecision
             {
                 RequirementId = r.LineNumber, ItemCode = r.ItemCode, Warehouse = r.Warehouse, RequiredDate = r.RequiredDate.Date, SoDocEntry = soDocEntry,
@@ -68,7 +116,7 @@ public partial class MrpService
                 Decision = decision, Suggested = suggested, NetQty = n, MakeQty = make, BuyQty = buy,
                 // what the components of this calculation were exploded for: Both used the carried make quantity as its limit
                 CalcDecision = decision, CalcMakeQty = decision == MakeBuy.Both ? prev?.MakeQty ?? make : make,
-                SupplierCode = supplierCode, SupplierName = known?.SupplierName ?? (supplierCode == r.VendorCode ? r.VendorName : null) ?? prev?.SupplierName,
+                SupplierCode = supplierCode, SupplierName = supplierCode is null ? null : valid.GetValueOrDefault(supplierCode) ?? known?.SupplierName ?? (supplierCode == r.VendorCode ? r.VendorName : null) ?? prev?.SupplierName,
                 SupplierItemCode = known?.SupplierItemCode, PurchaseUom = known?.PurchaseUom, Price = known?.Price, Currency = known?.Currency, SupplierMoq = known?.MinOrderQty,
                 SupplierMultiple = known?.OrderMultiple, SupplierLeadDays = known?.LeadTimeDays,
                 Status = prev is null ? "Suggested" : prev.Status is "Draft" or "Suggested" ? prev.Status : "Submitted",
@@ -175,6 +223,13 @@ public partial class MrpService
         var ordered = (await db.QueryAsync<(int RequestLineId, int OrderId, string Status, string SupplierCode, string? SupplierName, decimal Quantity)>(
             @"SELECT l.RequestLineId, o.Id, o.Status, o.SupplierCode, o.SupplierName, l.Quantity FROM dbo.PpcPurchaseOrderLines l JOIN dbo.PpcPurchaseOrders o ON o.Id = l.OrderId
               WHERE o.CompanyCode = @company AND o.MrpId = @id", new { company, id }, tx)).ToList();
+        var codes = list.Select(d => d.ItemCode).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var preferred = codes.Length == 0 ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) : (await db.QueryAsync<(string ItemCode, string Supplier)>(
+            "SELECT ItemCode, PreferredSupplier FROM dbo.PpcItemPlanning WHERE CompanyCode = @company AND ItemCode IN @codes AND PreferredSupplier IS NOT NULL", new { company, codes }, tx))
+            .GroupBy(r => r.ItemCode, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Supplier, StringComparer.OrdinalIgnoreCase);
+        var related = codes.Length == 0 ? new HashSet<(string, string)>() : (await db.QueryAsync<(string ItemCode, string SupplierCode)>(
+            "SELECT ItemCode, SupplierCode FROM dbo.PpcItemSuppliers WHERE CompanyCode = @company AND ItemCode IN @codes", new { company, codes }, tx))
+            .Select(r => (r.ItemCode.ToUpperInvariant(), r.SupplierCode.ToUpperInvariant())).ToHashSet();
         var failed = p.Exceptions.Where(e => e.Code == "WorkOrderNotCreated").Select(e => e.ItemCode).ToHashSet();
         var blockedItems = p.Exceptions.Where(e => e.Severity == "Blocking" && e.ItemCode is not null).Select(e => e.ItemCode!).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var approved = p.Version.WasApproved || p.Version.Status == MrpStatus.Approved;
@@ -185,7 +240,13 @@ public partial class MrpService
             {
                 d.ItemName = r.ItemName; d.Uom = r.Uom; d.Level = r.Level; d.Gross = r.Gross; d.Available = r.Available; d.Committed = r.OtherCommitted; d.Incoming = r.OpenPurchase + r.OpenProduction;
                 d.EngineNet = r.Net; d.BomSource = r.BomSource; d.BomRef = r.BomRef; d.BomVersion = r.BomVersion; d.Action = r.Action; d.Excluded = r.Excluded;
+                d.Category = r.Category;
             }
+            d.SupplierSource = d.SupplierCode is not { } sc ? null
+                : preferred.TryGetValue(d.ItemCode, out var pref) && pref.Equals(sc, StringComparison.OrdinalIgnoreCase) ? "Item Planning"
+                : related.Contains((d.ItemCode.ToUpperInvariant(), sc.ToUpperInvariant())) ? "Item supplier"
+                : r is not null && sc.Equals(r.VendorCode, StringComparison.OrdinalIgnoreCase) ? "SAP preferred vendor"
+                : "Chosen by planner";
             d.EstBuyCost = d.BuyQty <= 0 ? 0 : d.Price is decimal price ? Math.Round(price * d.BuyQty, 2) : null;
             d.NeedsRecalculation = Stale(d);
             if (d.Excluded) continue;
@@ -194,7 +255,9 @@ public partial class MrpService
             else if (d.MakeQty > 0 && d.Action != MrpAction.Manufacture && !blockedItems.Contains(d.ItemCode))
                 d.Problems.Add($"{d.ItemCode} has no usable BOM, so it cannot be made. Choose Buy, or create and activate a BOM and recalculate.");
             if (d.Status == "Draft") d.Problems.Add($"{d.ItemCode}: the decision is a saved draft; submit the decisions before approval.");
-            if (d.BuyQty > 0 && d.SupplierCode is null) d.Warnings.Add("No supplier: the purchase request has no preferred supplier, and the purchase manager must choose one before it becomes a purchase order.");
+            // a buy needs a supplier before any purchase request is made; a make decision never needs one
+            if (d.BuyQty > 0 && d.SupplierCode is null)
+                d.Problems.Add($"{d.ItemCode}: Missing Supplier. Buying {Q(d.BuyQty)} needs a supplier before the purchase request is made: set the preferred supplier in Item Planning or the item's supplier, or choose one from the supplier master.");
             if (d.BuyQty > 0 && d.SupplierMoq is decimal moq && d.BuyQty < moq) d.Warnings.Add($"The buy quantity {Q(d.BuyQty)} is below the supplier's minimum order quantity {Q(moq)}.");
             if (d.BuyQty > 0 && d.SupplierMultiple is decimal mult && mult > 0 && d.BuyQty % mult != 0) d.Warnings.Add($"The buy quantity {Q(d.BuyQty)} is not a multiple of the supplier's order multiple {Q(mult)}.");
 
@@ -256,14 +319,8 @@ public partial class MrpService
 
         // suppliers must exist in SAP (only read)
         var codes = rows.Select(r => Text(r.SupplierCode, "Supplier", 15)).Where(c => c is not null).Select(c => c!).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        var names = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
-        if (codes.Length > 0)
-        {
-            using var sap = _sap.CreateConnection();
-            foreach (var (code, name) in await sap.QueryAsync<(string CardCode, string? CardName)>("SELECT CardCode, CardName FROM OCRD WHERE CardCode IN @codes", new { codes }))
-                names[code] = name;
-            if (codes.FirstOrDefault(c => !names.ContainsKey(c)) is string unknown) throw new ArgumentException($"Supplier {unknown} does not exist in SAP.");
-        }
+        var names = await SuppliersInSapAsync(codes);
+        if (codes.FirstOrDefault(c => !names.ContainsKey(c)) is string unknown) throw new ArgumentException($"Supplier {unknown} does not exist in SAP as a supplier (business partner master).");
 
         var planned = new List<(MrpDecisionRow Row, MrpItemDecision Before, MrpItemDecision After)>();
         foreach (var row in rows)
@@ -428,6 +485,13 @@ public partial class MrpService
                 if (need <= 0) continue;
                 var sourceRef = $"MRP{doc.Id}-V{versionNo}-R{d.RequirementId}";
                 if (await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.PpcPurchaseRequestLines WHERE CompanyCode = @company AND SourceRef = @sourceRef", new { company, sourceRef }, tx) > 0) continue;
+                if (d.SupplierCode is null)
+                {
+                    // never a purchase request without a supplier (versions approved before this rule are reported, not requested)
+                    await ExceptionOnceAsync(db, tx, versionId, "Warning", "MissingSupplier", d.ItemCode,
+                        $"{d.ItemCode}: Missing Supplier, so no purchase request was made for {Q(need)}. Set the supplier and recalculate the MRP.");
+                    continue;
+                }
                 var r = reqs[d.RequirementId];
                 var groupKey = $"MRP{doc.Id}-V{versionNo}|{d.SupplierCode ?? "-"}|{d.Currency ?? "-"}|{(byWarehouse ? d.Warehouse : "*")}|{(byDate ? d.RequiredDate.ToString("yyyyMMdd") : "*")}";
                 var requestId = await db.ExecuteScalarAsync<int?>("SELECT Id FROM dbo.PpcPurchaseRequests WHERE CompanyCode = @company AND GroupKey = @groupKey", new { company, groupKey }, tx);
@@ -452,9 +516,6 @@ public partial class MrpService
                         @Id, @versionNo, @RequirementId, @decisionId, @SalesOrderEntry, @SalesOrderNum, @SoLineNum)",
                     new { requestId, company, lineNo, sourceRef, d.ItemCode, r.ItemName, r.Uom, need, d.SupplierCode, d.SupplierName, d.SupplierItemCode, d.PurchaseUom, d.Price, d.Currency, d.Warehouse, d.RequiredDate,
                         doc.Id, versionNo, d.RequirementId, decisionId = d.Id == 0 ? (int?)null : d.Id, doc.SalesOrderEntry, doc.SalesOrderNum, d.SoLineNum }, tx);
-                if (d.SupplierCode is null)
-                    await ExceptionOnceAsync(db, tx, versionId, "Warning", "MissingSupplier", d.ItemCode,
-                        $"{d.ItemCode}: PRQ-{requestId:D6} has no preferred supplier. The purchase manager chooses one before it can become a purchase order.");
             }
         }
         if (created.Count > 0)

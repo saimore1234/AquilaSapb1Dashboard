@@ -6,7 +6,8 @@ import { useToast } from '../../../context/ToastContext';
 import { usePermissions } from '../../../permissions/usePermissions';
 import { errorText } from '../api';
 import { day, Field, Note, PageHeader, qty, useLoad } from '../shared';
-import { execution } from '../execution/api';
+import { execution, type SequenceStep } from '../execution/api';
+import { ConnectionList } from '../execution/WorkOrderTabs';
 import { Breadcrumbs, CostSummary, type CostRow } from '../kit/document';
 import { SalesOrderLink, BomLink } from '../kit/links';
 import { ACTIONS, EditCard, ExecStatus, ReportDialog } from '../execution/parts';
@@ -16,7 +17,7 @@ import {
 } from '../execution/JobCardMaterials';
 import { CardMaterialPanel, jobCardMode } from '../execution/JobCardMaterialMode';
 
-const TABS = ['Overview', 'Material Balance', 'Material Requirements', 'Material Requests', 'Material Transfers', 'Material History', 'Time Logs', 'Operation Details', 'Costing', 'Production History', 'Audit Trail'] as const;
+const TABS = ['Overview', 'Material Balance', 'Material Requirements', 'Material Requests', 'Material Transfers', 'Material History', 'Time Logs', 'Operation Details', 'Costing', 'Production History', 'Connections', 'Audit Trail'] as const;
 type Tab = (typeof TABS)[number];
 
 const clock = (ms: number) => {
@@ -26,6 +27,22 @@ const clock = (ms: number) => {
 const at = (v: string) => new Date(v).getTime();
 const stamp = (v: string | null | undefined) => (v ? new Date(v).toLocaleString() : '—');
 const same = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+
+/** One neighbouring operation in the sequence panel: its state and its job cards (each opens). */
+function StepBox({ label, step, side }: { label: string; step: SequenceStep | null; side: 'previous' | 'next' }) {
+  return (
+    <div className="panel p-3 text-sm" data-step={side}>
+      <div className="ctl-label">{label}</div>
+      {!step ? <div className="text-ink-tertiary">{side === 'previous' ? 'None — this is the first operation.' : 'None — this is the last operation.'}</div> : (
+        <>
+          <div className="font-medium">{step.sequence} {step.operationName}{!step.mandatory && <span className="text-ink-tertiary"> (optional)</span>}</div>
+          <div className="text-xs text-ink-tertiary">{step.workstationName ?? '—'} · <span data-step-state>{step.state}</span> · {qty.format(step.goodQty)} good{step.rejectedQty > 0 ? `, ${qty.format(step.rejectedQty)} rejected` : ''}</div>
+          <div className="flex flex-wrap gap-2 mt-1">{step.cards.map((k) => <Link key={k.id} className="text-brand-600 hover:underline text-xs" to={`/ppc/job-cards/${k.id}`}>{k.number} <span className="text-ink-tertiary">{k.status}</span></Link>)}</div>
+        </>
+      )}
+    </div>
+  );
+}
 
 /**
  * One job card as the place where its whole execution happens: material requested, approved and transferred from here, start, pause (with a reason),
@@ -50,6 +67,7 @@ export default function PpcJobCardDetail() {
   const transfers = useLoad(() => jobCards.transfers(id), `card-transfers:${id}:${v}`);
   const history = useLoad(() => execution.cardHistory(id), `card-hist:${id}:${v}`);
   const balance = useLoad(() => jobCards.balance(id), `card-balance-head:${id}:${v}`);
+  const seq = useLoad(() => execution.cardSequence(id), `card-seq:${id}:${v}`);
   const [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState<null | 'report' | 'edit' | 'request' | 'pause' | 'complete' | { transfer: MaterialRequest | null }>(null);
   const [now, setNow] = useState(Date.now());
@@ -68,8 +86,8 @@ export default function PpcJobCardDetail() {
   const canTransfer = mayTransfer && (c.status === 'Released' || c.status === 'InProgress' || c.status === 'Paused');
   const steps = order.data?.operations ?? [];
   const step = steps.find((o) => o.id === c.operationRowId);
-  const before = steps.filter((o) => o.sequence < c.sequence).sort((x, y) => y.sequence - x.sequence)[0];
-  const waiting = before && before.goodQty <= 0 && (c.status === 'Released' || c.status === 'Draft') ? `Waiting for step ${before.sequence} ${before.operationName} to hand over units.` : '';
+  // the server's own start rules (sequence, hand-over, work order state): the button and the server never disagree
+  const waiting = c.status === 'Released' && seq.data && !seq.data.canStart ? seq.data.startBlockedBy ?? '' : (seq.data?.waitingFor ?? '');
   const all = logs.data ?? [];
   const worked = all.filter((l) => l.kind === 'Work').reduce((a, l) => a + ((l.endedAt ? at(l.endedAt) : now) - at(l.startedAt)), 0);
   const down = all.filter((l) => l.kind !== 'Work');
@@ -118,6 +136,19 @@ export default function PpcJobCardDetail() {
           <div className="text-sm font-semibold" data-material-state>{!needs.data ? '…' : needs.data.lines.every((l) => !l.stocked) ? 'None needed' : short.length === 0 ? 'All transferred' : `${short.length} component${short.length > 1 ? 's' : ''} short`}</div></div>
       </div>
 
+      {seq.data && (
+        <div className="grid gap-3 sm:grid-cols-3" data-section="sequence">
+          <StepBox label="Previous operation" step={seq.data.previous} side="previous" />
+          <div className="panel p-3 text-sm border-brand-600/50" data-step="this">
+            <div className="ctl-label">This operation</div>
+            <div className="font-medium">{c.sequence} {c.operationName}</div>
+            <div className="text-xs text-ink-tertiary">{c.workstationName ?? '—'}{seq.data.allowOverlap ? ' · may overlap the previous operation' : ''}</div>
+            <div className={`text-xs mt-1 ${seq.data.canStart ? 'text-success' : 'text-ink-secondary'}`} data-eligibility>{seq.data.canStart ? 'Ready to start' : seq.data.startBlockedBy}</div>
+          </div>
+          <StepBox label="Next operation" step={seq.data.next} side="next" />
+        </div>
+      )}
+
       <div role="tablist" aria-label="Job card sections" className="panel p-1 flex flex-wrap gap-1">
         {TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} type="button" onClick={() => setTab(t)} className={`rounded-lg px-3 py-1.5 text-sm ${tab === t ? 'bg-brand-600 text-white' : 'text-ink-primary hover:bg-surface-tertiary'}`}>{t}{counts[t] ? <span className="ml-1 opacity-70">({counts[t]})</span> : null}</button>)}
       </div>
@@ -134,6 +165,10 @@ export default function PpcJobCardDetail() {
             <Field label="Completed / pending"><span>{qty.format(c.goodQty)} / {qty.format(c.remainingQty)}</span></Field>
             <Field label="Rejected"><span>{qty.format(c.rejectedQty)}</span></Field>
             <Field label="Quantity to manufacture"><span>{qty.format(c.quantity)}</span></Field>
+            <Field label="Work order quantity"><span data-field="wo-quantity">{c.workOrderQuantity != null ? qty.format(c.workOrderQuantity) : '—'}</span></Field>
+            <Field label="Planned duration"><span data-field="planned-duration">{c.plannedMinutes != null ? `${qty.format(c.plannedMinutes)} min` : '—'}</span></Field>
+            <Field label="Quality inspection"><span data-field="qc">{!seq.data ? '…' : seq.data.qualityRequired ? `Required — ${seq.data.qualityStatus}` : 'Not required'}</span></Field>
+            <Field label="Material"><span data-field="material-mode">{seq.data?.materialMode ?? '…'}</span></Field>
             <Field label="Operator"><span>{c.operatorName ?? '—'}</span></Field>
             <Field label="Supervisor"><span>{c.supervisorName ?? '—'}</span></Field>
             <Field label="Workstation"><span>{c.workstationName ?? '—'}</span></Field>
@@ -219,6 +254,8 @@ export default function PpcJobCardDetail() {
       })()}
 
       {tab === 'Production History' && <ProductionHistory cardId={c.id} version={c.version + tick} />}
+
+      {tab === 'Connections' && <div className="card"><ConnectionList load={() => execution.cardConnections(c.id)} loadKey={`card-links:${c.id}:${v}`} /></div>}
 
       {tab === 'Audit Trail' && (
         <div className="card p-0 overflow-x-auto">

@@ -68,7 +68,7 @@ public sealed class PpcInsightTests : IClassFixture<PpcApi>
     private async Task<JsonElement> Order(string mode, decimal quantity, bool release = true, string? warehouse = "W1")
     {
         var order = await Post("work-orders", new { itemCode = "TRADE", quantity, executionMode = mode, warehouse, sourceWarehouse = "W1", wipWarehouse = "W2", scrapWarehouse = "W2", plannedStart = Day(0), version = 0 });
-        return release ? await Data(Admin.PutAsJsonAsync($"/api/ppc/work-orders/{Id(order)}/status", new { to = "Released", version = Version(order) })) : order;
+        return release ? await Data(Admin.PutAsJsonAsync($"/api/ppc/work-orders/{Id(order)}/status", new { to = "Released", generateCards = false, version = Version(order) })) : order;
     }
 
     private Task<JsonElement> Move(JsonElement order, string type, string item, decimal qty, HttpStatusCode code = HttpStatusCode.OK, string? says = null) =>

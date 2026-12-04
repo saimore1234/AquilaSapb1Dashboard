@@ -61,6 +61,19 @@ public class PpcWorkOrdersController : PpcMasterControllerBase
     [HttpGet("{id:int}")]
     public async Task<ActionResult<ApiResponse<WorkOrder>>> Get(int id) => Done(await _execution.GetAsync(Company, id));
 
+    /// <summary>Every document linked to the work order (source BOM, sales order, plan or MRP, job cards, material, production, quality), each with its page.</summary>
+    [HttpGet("{id:int}/connections")]
+    public async Task<ActionResult<ApiResponse<List<WorkOrderConnection>>>> Connections(int id) => Done(await _execution.ConnectionsAsync(Company, id));
+
+    /// <summary>Open SAP sales order lines of an item a work order can be planned against, with what is left after plans, MRPs and other work orders.</summary>
+    [HttpGet("demand")]
+    public async Task<ActionResult<ApiResponse<List<WorkOrderDemandOption>>>> Demand([FromQuery] string? itemCode) => Done(await _execution.DemandOptionsAsync(Company, itemCode ?? ""));
+
+    /// <summary>The work orders of a BOM (all versions of a portal BOM) with planned, completed, rejected and open quantities and the demand they cover.</summary>
+    [HttpGet("by-bom")]
+    public async Task<ActionResult<ApiResponse<BomUsage>>> ByBom([FromQuery] string? source, [FromQuery] string? code) =>
+        Done(await _execution.BomUsageAsync(Company, source == "SAP" ? "SAP" : "Portal", string.IsNullOrWhiteSpace(code) ? throw new ArgumentException("Give the BOM code.") : code.Trim()));
+
     [HttpGet("{id:int}/history")]
     public async Task<ActionResult<ApiResponse<List<MasterAuditEntry>>>> History(int id) => Done(await _db.AuditAsync(Company, "workorders", id));
 
@@ -373,6 +386,14 @@ public class PpcJobCardsController : PpcMasterControllerBase
 
     [HttpGet("{id:int}/history")]
     public async Task<ActionResult<ApiResponse<List<MasterAuditEntry>>>> History(int id) => Done(await _db.AuditAsync(Company, "jobcards", id));
+
+    /// <summary>The operations before and after the card, and whether it may start now (and why not).</summary>
+    [HttpGet("{id:int}/sequence")]
+    public async Task<ActionResult<ApiResponse<JobCardSequenceView>>> Sequence(int id) => Done(await _execution.CardSequenceAsync(Company, id));
+
+    /// <summary>Work order, BOM and operation, previous and next job cards, and the documents made for this card.</summary>
+    [HttpGet("{id:int}/connections")]
+    public async Task<ActionResult<ApiResponse<List<WorkOrderConnection>>>> Connections(int id) => Done(await _execution.CardConnectionsAsync(Company, id));
 
     [HttpPost]
     [RequirePermission("PPC.Create")]

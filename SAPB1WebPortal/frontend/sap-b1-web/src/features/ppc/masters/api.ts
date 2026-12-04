@@ -13,7 +13,7 @@ export interface WorkstationSummary {
 }
 export interface RoutingLine {
   sequence: number; operationId: number; operationCode?: string; operationName?: string; workstationId: number | null; workstationName?: string | null;
-  setupMinutes: number; runMinutes: number; operatorCount: number; mandatory: boolean; qualityCheck: boolean; instructions: string | null; remarks: string | null;
+  setupMinutes: number; runMinutes: number; operatorCount: number; mandatory: boolean; qualityCheck: boolean; instructions: string | null; remarks: string | null; allowOverlap?: boolean;
 }
 export interface Routing {
   id: number; code: string; versionNo: number; name: string; itemCode: string | null; itemName: string | null; bomCode: string | null; effectiveDate: string | null; expiryDate: string | null;

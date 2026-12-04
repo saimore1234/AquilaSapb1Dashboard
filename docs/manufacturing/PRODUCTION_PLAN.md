@@ -11,8 +11,8 @@ The screen follows ERPNext's *New Production Plan* and is the main way to create
 
 | Step | Button | What happens |
 |---|---|---|
-| 1 | **Get Sales Orders** | Lists open SAP sales orders. You can filter by delivery date range, customer, item and warehouse. Each order shows its open lines, open quantity, quantity already on plans, and the quantity left to plan. |
-| 2 | **Get Finished Goods for Manufacture** | For each open line of the chosen orders, it offers the **left-to-plan** quantity: SAP open quantity minus what non-cancelled plans already hold. Each line carries the BOM it resolves to: the Item Planning default portal BOM, otherwise the item's default. It skips, with a reason, any line that is already fully planned, is not a manufactured item, or has no usable BOM. You can also add manual rows. |
+| 1 | **Get Sales Orders** | Lists open SAP sales orders (see "Sales order selection" below). Nothing is selected until the planner selects it. |
+| 2 | **Get Finished Goods for Manufacture** | Uses **only the selected orders**. For each open line it offers the **remaining** quantity (see "Planning eligibility"). Each line carries the BOM it resolves to: the Item Planning default portal BOM, otherwise the item's default. It skips, with a reason, any line that is already fully planned, is not a manufactured item, or has no usable BOM. You can also add manual rows. |
 | 3 | **Get Sub Assembly Items** | Explodes the BOMs level by level (see "Sub-assembly rules" below). Each row is either **In House** or **Subcontract** (from Item Planning). |
 | 4 | **Get Raw Materials for Purchase / for Transfer** | Works out raw materials for the assembly rows and the sub-assembly rows (see "Raw material rules" below). |
 | 5 | **Save** | Saves the plan as a Draft. It uses the plan's existing validation and over-planning lock (see "Plan validation on save" below). |
@@ -22,6 +22,79 @@ The screen follows ERPNext's *New Production Plan* and is the main way to create
 The plan's existing status endpoint (`PUT /api/ppc/plans/{id}/status`) also runs the hand-off when it approves a plan that has options. Plans made the old way (with no options) are unchanged.
 
 The Get buttons only calculate. Nothing is stored until you press **Save**.
+
+### Sales order selection
+
+- **Search** by SO number, customer code or customer name. The list filters as you type.
+- **Filters** (server side): delivery date range, customer, item and warehouse.
+- **Show**:
+  - **All Eligible Sales Orders** (the default): orders with a quantity left to plan.
+  - **MRP Processed**: orders with an open or approved MRP.
+  - **PPC / Production Plan Processed**: orders on a non-MRP production plan.
+  - **All Sales Orders**: every open order.
+- With *All Eligible*, two checkboxes (both off by default) also list orders already processed:
+  - **Include Sales Orders already processed through MRP**
+  - **Include Sales Orders already processed through PPC / Production Plan**
+- Listing an order is not the same as being able to plan it. An order with nothing left has its checkbox disabled, and the tooltip says why.
+- **Select All** selects every shown order that can be planned. **Clear Selection** clears the selection. The selected count and the quantity left to plan are always shown. Orders selected but hidden by the search stay selected and are counted.
+- **Each order shows:**
+  - SO number, customer code and name, posting date and delivery date
+  - the number of lines
+  - ordered, delivered, open, planned and left-to-plan quantities
+  - its planning status, with the MRP and plan numbers that cover it
+- The arrow opens the **line breakdown**:
+  - ordered, delivered / closed and open
+  - on production plans, covered by MRP and on work orders
+  - remaining, and the line status
+  - any exception or note
+- Statuses:
+  - Not Planned, Partially Planned, MRP Processed, PPC / Production Plan Processed, Fully Planned
+  - Work Order Created, In Production, Completed, Cancelled / Closed
+  - Planning Exception
+
+### Planning eligibility (one rule for the list, Get Finished Goods, save and MRP approval)
+
+The rule is in `Services/Ppc/DemandCoverage.cs`. For each open SAP sales order line:
+
+```
+delivered        = ordered − open                                   (SAP)
+plannedByPlans   = Σ quantity on non-cancelled, non-MRP production plan lines for the line
+coveredByMrp     = min(open, max(open qty the MRP calculated for the line, MRP hand-off plan lines))
+                   MRP = the sales order's MRP if it is open (Calculating / Draft / PendingReview / NeedsCorrection),
+                   or approved and not cancelled. Rejected or cancelled without an approval: no cover.
+if plannedByPlans > 0 and coveredByMrp > 0  → Planning Exception: covered = min(open, max(both)), remaining = 0
+else covered     = min(open, plannedByPlans + coveredByMrp)
+     remaining   = 0 when the MRP covers the line, otherwise open − plannedByPlans − coveredByMrp
+```
+
+- **One route per line.** A line the MRP calculated belongs to the MRP. If the MRP covers only part of it, the line gets a note: "recalculate the MRP". The rest is not planned here. Nothing is counted twice.
+- **Overlap.** A line claimed by both routes is an exception. The portal cannot tell whether the two cover the same demand, so nothing more is planned until one of them is cancelled or rejected.
+- **Revalidation under the company lock.** The plan store's save (`CheckNotOverPlannedAsync`) and MRP approval both take the same company lock (`PpcLock`).
+  - On save, a line is refused if it is in exception or MRP-processed, or if its quantity is more than the remaining quantity.
+  - On approval, the MRP preview lists `planOverlaps`: production plan lines already on this order. While the MRP can be edited they are approval blockers, and approval checks them again inside its locked transaction.
+- **Cancelled and closed orders.** They are not in the open-orders list. A selected order that has closed meanwhile is skipped as *Cancelled / Closed*, and saving a line of it is refused.
+
+### Finished goods / sub-assemblies / raw materials
+
+The three sections are titled and badged **FG**, **SFG** and **RM**, always in that order.
+
+- **FG (finished goods):** the item, and the BOM.
+  - Quantities: ordered, delivered, open, already planned, planned.
+  - Also: UOM, Make / Buy, warehouse, planned start, required date, sales order and line status.
+- **SFG (sub-assemblies):** the item, its parent item and BOM level.
+  - Also: target warehouse and schedule date.
+  - Quantities: gross, from stock, required.
+  - Also: the BOM and the manufacturing type.
+- **RM (raw materials):** the existing columns.
+  - The supplier shows **Missing Supplier** when none is known.
+
+Classification comes from the BOM, never from an item-code prefix:
+
+- **FG:** the sales order item (BOM level 0).
+- **SFG:** made below a finished good from its own BOM (Manufacture or Subcontract).
+- **RM:** everything else.
+
+The same rule is used on the MRP screens (`ItemCategory` in `MrpModels.cs`) and on the plan detail page.
 
 ### Sub-assembly rules
 
@@ -73,7 +146,7 @@ The hand-off is safe to repeat. **Make missing documents** (`POST …/{id}/hando
 
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| GET | `sales-orders?from&to&customer&item&warehouse&search` | View | open SAP sales orders, grouped by order |
+| GET | `sales-orders?from&to&customer&item&warehouse&search&view&includeMrp&includePpc` | View | open SAP sales orders, grouped by order, with line-level coverage and status. `view` = Eligible (default), Mrp, Ppc or All |
 | POST | `finished-goods` `{ salesOrders, planId? }` | View | assembly rows and skipped lines |
 | POST | `sub-assemblies` `{ assemblies, options }` | View | calculation only |
 | POST | `raw-materials` `{ assemblies, subAssemblies, options, materialType }` | View | calculation only |
@@ -121,9 +194,22 @@ Applied to `SapB1Portal_Dev` after a verified copy-only backup (`SapB1Portal_Dev
     - approved plan is locked
     - SAP is untouched
   - Approval through the old status endpoint also runs the hand-off; a simple plan is unchanged.
-- **Browser:** `e2e/tests/production-plan.spec.ts`. It covers sales order → Get Sales Orders → finished goods → sub-assemblies → purchase and transfer materials → save → over-planning check → submit → approve → hand-off work orders → open the work order. It also checks the layout on a laptop and a phone.
+- **Sales order selection and coverage** (`PpcProductionPlanTests.cs`, 4 more tests, cases 1–14 of the spec):
+  - several orders listed with lines and status
+  - one, two and all orders selected, and an unselected order never added
+  - search by SO number and by customer
+  - a fully planned order hidden by default
+  - Include MRP, Include PPC and both together, plus the Mrp / Ppc / All views
+  - a partly planned line offers only its remaining quantity
+  - a plan and an MRP on the same line make one exception, counted once (10, not 16)
+  - cancelled and closed orders never planned
+- **Browser:** `e2e/tests/production-plan.spec.ts`. The order's automatic MRP is rejected first, because the order belongs to the MRP route until then. It covers sales order → Get Sales Orders → finished goods → sub-assemblies → purchase and transfer materials → save → over-planning check → submit → approve → hand-off work orders → open the work order. It also checks the layout on a laptop and a phone.
 
 ## Known limits
+
+- The delivered quantity is ordered − open, as SAP has it. A line closed without delivery counts as delivered / closed. The portal has no separate cancelled quantity per line.
+- Only open sales orders are read from SAP. *Cancelled / Closed* appears only for a selected order that closed after it was listed. The **All Sales Orders** view does not list closed orders.
+- An order whose lines are covered by an MRP is planned through that MRP. To plan it on the production plan screen instead, reject the MRP first.
 
 - Get Items From supports Sales Order and manual rows. Material Request is not offered, as agreed.
 - Sub-assembly lead time is taken from Item Planning or SAP as whole days before the parent's start. Machine capacity is not considered here. The work order and the Gantt schedule it.

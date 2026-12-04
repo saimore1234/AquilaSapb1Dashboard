@@ -181,7 +181,8 @@ export const shellModules: ShellModule[] = [
           { label: 'Department Master', to: '/ppc/departments' },
           { label: 'Shift Master', to: '/ppc/shifts' },
           { label: 'Production Calendar', to: '/ppc/calendar' },
-          { label: 'Operator Assignment', to: '/ppc/operators' }
+          { label: 'Operator Assignment', to: '/ppc/operators' },
+          { label: 'Manufacturing Settings', to: '/ppc/manufacturing-settings' }
         ]
       },
       {

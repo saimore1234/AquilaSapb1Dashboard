@@ -23,6 +23,8 @@ export interface MrpRequirement {
   openPurchase: number; openProduction: number; fromStock: number; fromSupply: number; net: number; proposed: number; bomSource: string | null; bomRef: string | null; bomVersion: number | null;
   vendorCode: string | null; vendorName: string | null; sources: string | null; usedIn: string | null; isLate: boolean; excluded: boolean; excludeReason: string | null; editedBy: string | null; available: number;
   lateSupply: number | null; calculation: CalcStep[];
+  /** FG (level 0, what the customer ordered), SFG (made below it from its own BOM) or RM. From the BOM explosion, never the item code. */
+  category: 'FG' | 'SFG' | 'RM';
 }
 export interface MrpException { id: number; severity: 'Blocking' | 'Warning'; code: string; itemCode: string | null; message: string }
 export interface MrpSummary {
@@ -37,6 +39,8 @@ export interface MrpRevisionRequest { id: number; workOrderId: number | null; it
 export interface MrpPreview {
   doc: MrpDoc; version: MrpVersionSummary; versions: MrpVersionSummary[]; demand: MrpDemandLine[]; requirements: MrpRequirement[]; exceptions: MrpException[]; tree: BomNode[]; warnings: string[];
   summary: MrpSummary; handoff: MrpHandoff; revisionRequests: MrpRevisionRequest[]; editable: boolean; approvalBlockers: string[];
+  /** Production plan lines on this sales order's lines: the same demand planned twice. They block approval until resolved. */
+  planOverlaps?: string[];
   decisions?: MrpItemDecision[]; decisionTotals?: MrpDecisionTotals;
 }
 export interface MrpCompareLine { itemCode: string; action: string; fromQty: number; toQty: number; change: number }

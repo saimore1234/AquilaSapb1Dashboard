@@ -454,23 +454,27 @@ public partial class MaterialService
             {
                 var card = order.JobCards.FirstOrDefault(c => c.Id == cardId) ?? throw new ArgumentException("That job card does not belong to this work order.");
                 if (type == "Transfer" || (type == "Return" && !cardMode)) throw new ArgumentException("Transfers and returns are made for the work order, not for a job card.");
-                if (card.Status is "Completed" or "Cancelled" && type != "Return") throw new PpcConflictException($"Job card {card.Number} is {card.Status}.");
                 if (card.Status == "Cancelled") throw new PpcConflictException($"Job card {card.Number} is Cancelled.");
+                // in job card mode a card's actual consumption is recorded once its job has started, also after the job is completed; nothing else moves on a completed card
+                if (card.Status == "Completed" && type != "Return" && !(cardMode && type == "Consumption")) throw new PpcConflictException($"Job card {card.Number} is Completed.");
+                if (cardMode && type == "Consumption" && card.Status is not ("InProgress" or "Paused" or "Completed"))
+                    throw new PpcConflictException($"Job card {card.Number} is {card.Status}; start it before consuming material.");
                 if (cardMode)
                 {
-                    // in job card mode each card owns what was transferred to it: it can only use or send back its own material
+                    // in job card mode each card owns what was transferred to it: it can only use or send back its own material.
+                    // The transfer makes it available in WIP: the card consumes straight from there, with no separate issue step.
                     var b = await CardBalanceAsync(db, tx, company, cardId, itemCode);
                     var room = type switch
                     {
                         "Issue" => b.Transferred - b.Returned - b.Issued,
-                        "Consumption" => b.Issued - b.Consumed,
+                        "Consumption" => b.Transferred - b.Returned - b.Consumed,
                         _ => b.Transferred - b.Returned - b.Issued
                     };
                     if (input.Quantity > room)
                         throw new PpcConflictException(type switch
                         {
                             "Issue" => $"{itemCode}: only {Q(Math.Max(0, room))} transferred to {card.Number} is still in WIP and unissued.",
-                            "Consumption" => $"{itemCode}: only {Q(Math.Max(0, room))} issued to {card.Number} is not yet consumed.",
+                            "Consumption" => $"{itemCode}: only {Q(Math.Max(0, room))} transferred to {card.Number} is in WIP and not yet consumed.",
                             _ => $"{itemCode}: only {Q(Math.Max(0, room))} transferred to {card.Number} is unused and can be returned."
                         });
                 }
@@ -528,6 +532,8 @@ public partial class MaterialService
             // batches: out of a store from that warehouse's eligible batches; inside work in progress only from what the order or card holds of each batch
             var source = type == "Transfer" || (type == "Issue" && order.SkipTransfer) ? BatchSource.Store(from!) : BatchSource.Wip(order, input.JobCardId, type);
             var parts = await AllocateAsync(db, tx, company, material.ItemCode, input.Quantity, input.Chosen, source, input.AutoBatch);
+            if (cardMode && type == "Consumption")
+                await AssignToCardAsync(db, tx, company, order, input.JobCardId!.Value, seq, material, parts, key, date, user);
             for (var b = 0; b < parts.Count; b++)
             {
                 var part = parts[b];
@@ -548,6 +554,26 @@ public partial class MaterialService
                 + (parts.Any(p => p.BatchNo is not null) ? "; batches " + string.Join(", ", parts.Select(p => $"{p.BatchNo ?? "(none)"} {Q(p.Quantity)}")) : ""), user);
             return await ViewAsync(db, tx, company, order);
         });
+    }
+
+    /// <summary>
+    /// Job card mode: the part of a consumption that is not yet assigned to the card (issued) is assigned to it in the same transaction, batch by batch,
+    /// so issued − consumed never goes negative and every WIP figure keeps counting each unit once. It is portal bookkeeping only: nothing is posted for it.
+    /// </summary>
+    private static async Task AssignToCardAsync(IDbConnection db, IDbTransaction tx, string company, WorkOrder order, int cardId, int? seq, MaterialProgress material,
+        List<BatchAllocation> parts, string key, DateTime date, string user)
+    {
+        var assigned = (await WipBucketsAsync(db, tx, company, order, cardId, material.ItemCode, "Issued"))
+            .GroupBy(x => x.BatchNo?.ToUpperInvariant() ?? "").ToDictionary(g => g.Key, g => g.Sum(x => x.Room));
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{company}|{key}")))[..24];
+        for (var b = 0; b < parts.Count; b++)
+        {
+            var missing = parts[b].Quantity - assigned.GetValueOrDefault(parts[b].BatchNo?.ToUpperInvariant() ?? "");
+            if (missing <= 0) continue;
+            await db.ExecuteAsync(@"INSERT INTO dbo.PpcMaterialMovements (CompanyCode, RequestKey, WorkOrderId, JobCardId, OperationSeq, MovementType, ItemCode, ItemName, Uom, Quantity, FromWarehouse, ToWarehouse, BatchNo, Reason, MovementDate, Status, SapStatus, CreatedBy)
+                VALUES (@company, @k, @wo, @cardId, @seq, 'Issue', @ItemCode, @ItemName, @Uom, @missing, @wip, NULL, @batch, 'Assigned to the job card with its consumption', @date, 'Posted', 'NotPosted', @user)",
+                new { company, k = $"~I{b}:{hash}", wo = order.Id, cardId, seq, material.ItemCode, material.ItemName, material.Uom, missing, wip = order.WipWarehouse, batch = parts[b].BatchNo, date, user }, tx);
+        }
     }
 
     public const string JobCardModeMessage = "Material transfer is configured against Job Cards for this Work Order. Please open the relevant Job Card to perform material transfer.";

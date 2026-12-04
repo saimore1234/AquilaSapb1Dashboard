@@ -39,12 +39,12 @@ test('manual job cards follow the operation sequence and record real time', asyn
   await form.getByLabel('Operation', { exact: true }).selectOption(String(step10.id));
   await expect(form.getByLabel('Job card quantity')).toHaveValue('0');
 
-  // step 20 cannot start before step 10 has handed units over
+  // step 20 cannot start before step 10 is completed (the server refuses; the screen says why)
   const second = page.locator('tr[data-card^="JC-"]').nth(1);
   await second.getByRole('button', { name: 'Release' }).click();
   await expect(second).toContainText('Released');
   await second.getByRole('button', { name: 'Start' }).click();
-  await expect(page.getByText(/has nothing to work on yet/)).toBeVisible();
+  await expect(page.getByText(/cannot start before step 10 .* is completed/)).toBeVisible();
 
   // step 10: start, pause with a reason, resume, report, complete
   await first.getByRole('button', { name: 'Start' }).click();

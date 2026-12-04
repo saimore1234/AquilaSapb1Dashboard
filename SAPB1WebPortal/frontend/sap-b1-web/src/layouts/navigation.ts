@@ -148,6 +148,7 @@ export const navItems: NavItem[] = [
       { to: '/ppc/shifts', label: 'Shift Master', group: 'Masters' },
       { to: '/ppc/calendar', label: 'Production Calendar', group: 'Masters' },
       { to: '/ppc/operators', label: 'Operator Assignment', group: 'Masters' },
+      { to: '/ppc/manufacturing-settings', label: 'Manufacturing Settings', group: 'Masters' },
       { to: '/ppc/mrp-workspace', label: 'MRP Dashboard', group: 'MRP' },
       { to: '/ppc/mrp-runs', label: 'MRP Runs & Approvals', group: 'MRP' },
       { to: '/ppc/item-planning', label: 'Item Planning (Make / Buy)', group: 'MRP' },
@@ -189,7 +190,6 @@ export const navItems: NavItem[] = [
     // listed so people can see what is coming; they are not links and not permissions
     planned: [
       { group: 'Masters', label: 'Workstation Group' },
-      { group: 'Masters', label: 'Manufacturing Settings' },
       { group: 'Subcontracting', label: 'Subcontracting Orders' }
     ]
   },

@@ -58,6 +58,8 @@ public class WorkOrderOperation
     public bool FixedTime { get; set; }
     public decimal HourRate { get; set; }
     public int? DependsOnSeq { get; set; }
+    /// <summary>Copied from the BOM or routing: the step may start on units already handed over, before the previous mandatory step is completed.</summary>
+    public bool AllowOverlap { get; set; }
     /// <summary>Method C: the semi-finished item this operation hands to the next one.</summary>
     public string? OutputItemCode { get; set; }
     public DateTime? PlannedStart { get; set; }
@@ -101,6 +103,16 @@ public class JobCard
     public string? Instructions { get; set; }
     /// <summary>Minutes it stood paused.</summary>
     public decimal DowntimeMinutes { get; set; }
+    public string? ItemName { get; set; }
+    public decimal WorkOrderQuantity { get; set; }
+    public bool QualityCheck { get; set; }
+    public bool AllowOverlap { get; set; }
+    public decimal SetupMinutes { get; set; }
+    public decimal RunMinutes { get; set; }
+    public decimal BatchSize { get; set; } = 1;
+    public bool FixedTime { get; set; }
+    /// <summary>The operation's standard time for this card's quantity (setup once, run per batch).</summary>
+    public decimal PlannedMinutes => BomService.OperationMinutes(SetupMinutes, RunMinutes, BatchSize, Quantity, FixedTime);
 }
 
 public class TimeLog
@@ -182,6 +194,11 @@ public class WorkOrder
     public int? MrpVersionNo { get; set; }
     public decimal? ApprovedQty { get; set; }
     public int? SalesOrderNum { get; set; }
+    /// <summary>The SAP sales order line (DocEntry, LineNum) a work order made straight from a BOM is planned against; null = planned without a sales order.</summary>
+    public int? SoDocEntry { get; set; }
+    public int? SoLineNum { get; set; }
+    /// <summary>The multi-level choice made when the order was created; null = the BOM's own setting.</summary>
+    public bool? UseMultiLevel { get; set; }
     public string? CustomerCode { get; set; }
     public string? Priority { get; set; }
     public string? Planner { get; set; }
@@ -233,7 +250,8 @@ public class MaterialAmendment
 
 /// <summary>With a plan line, the item and finished warehouse come from the plan; without one they are given here.</summary>
 public record WorkOrderInput(int? PlanId, int? PlanLineId, decimal Quantity, string? ExecutionMode, int? RoutingId, string? Remarks, int Version,
-    string? ItemCode = null, string? Warehouse = null, string? SourceWarehouse = null, string? WipWarehouse = null, string? ScrapWarehouse = null, DateTime? PlannedStart = null, DateTime? DueDate = null, string? BomSource = null, string? BomRef = null, int? BomVersion = null, string? Priority = null, string? Planner = null);
+    string? ItemCode = null, string? Warehouse = null, string? SourceWarehouse = null, string? WipWarehouse = null, string? ScrapWarehouse = null, DateTime? PlannedStart = null, DateTime? DueDate = null, string? BomSource = null, string? BomRef = null, int? BomVersion = null, string? Priority = null, string? Planner = null,
+    string? RequestKey = null, int? SalesOrderEntry = null, int? SalesOrderLine = null, bool? UseMultiLevel = null);
 public record WorkOrderPreview(string ItemCode, string? ItemName, string? Warehouse, List<WorkOrderMaterial> Materials, List<WorkOrderOperation> Operations,
     DateTime PlannedStart, DateTime? PlannedEnd, decimal PlannedMinutes, List<string> Warnings, int? RoutingId = null, string? RoutingCode = null, bool RoutingSuggested = false,
     string? BomSource = null, string? BomRef = null, int? BomVersion = null, string OperationsFrom = "None", decimal MaterialCost = 0, decimal OperationCost = 0);
@@ -242,8 +260,9 @@ public record RoutingOption(int Id, string Code, int VersionNo, string? Name, in
 public record RoutingOptions(List<RoutingOption> Options, int? SuggestedId, string? Message);
 public record GenerateCardsInput(int Version);
 public record ReverseInput(string? Reason);
-/// <param name="GenerateCards">On release of a job card work order: also make a draft job card for every operation that has none.</param>
-public record WorkOrderMove(string? To, int Version, string? Reason, bool GenerateCards = false);
+/// <param name="GenerateCards">On release of a job card work order: make a draft job card for every operation that has none. Omitted = yes;
+/// false releases without job cards, for a planner who splits operations into several cards by hand.</param>
+public record WorkOrderMove(string? To, int Version, string? Reason, bool? GenerateCards = null);
 public record JobCardInput(int WorkOrderId, int OperationRowId, decimal Quantity, int? WorkstationId, string? OperatorName, string? SupervisorName, int Version,
     DateTime? PlannedStart = null, DateTime? PlannedEnd = null, string? Instructions = null);
 /// <summary>Whether one operation of a work order can be worked on now, and if not, why.</summary>
@@ -272,9 +291,11 @@ public partial class ExecutionService
     private readonly TimeProvider _clock;
     private readonly CalendarService _calendar;
     private readonly BomService _boms;
+    private readonly IPpcSapData _sales;
 
-    public ExecutionService(IPortalConnectionFactory portal, ICompanyConnectionFactory sap, SqlPpcPlanStore plans, TimeProvider clock, CalendarService calendar, BomService boms)
+    public ExecutionService(IPortalConnectionFactory portal, ICompanyConnectionFactory sap, SqlPpcPlanStore plans, TimeProvider clock, CalendarService calendar, BomService boms, IPpcSapData sales)
     {
+        _sales = sales;
         _calendar = calendar;
         _boms = boms;
         _portal = portal;
@@ -344,10 +365,11 @@ public partial class ExecutionService
 
     // ================================================================ reading
 
-    private const string OrderColumns = "w.Id, w.PlanId, w.PlanLineId, w.ItemCode, w.ItemName, w.Warehouse, w.Quantity, w.ExecutionMode, w.RoutingId, w.RoutingCode, w.RoutingVersion, w.BomCode, w.DueDate, w.Status, w.Remarks, w.StartedAt, w.CompletedAt, w.CreatedBy, w.CreatedAt, w.Version, w.SourceWarehouse, w.WipWarehouse, w.ScrapWarehouse, w.PlannedStart, w.PlannedEnd, w.BomSource, w.BomRef, w.BomVersion, w.MrpId, w.MrpVersionNo, w.ApprovedQty, w.SalesOrderNum, w.CustomerCode, w.Priority, w.Planner, w.TransferAgainst, w.SkipTransfer, w.Backflush, w.FgPerOperation";
+    private const string OrderColumns = "w.Id, w.PlanId, w.PlanLineId, w.ItemCode, w.ItemName, w.Warehouse, w.Quantity, w.ExecutionMode, w.RoutingId, w.RoutingCode, w.RoutingVersion, w.BomCode, w.DueDate, w.Status, w.Remarks, w.StartedAt, w.CompletedAt, w.CreatedBy, w.CreatedAt, w.Version, w.SourceWarehouse, w.WipWarehouse, w.ScrapWarehouse, w.PlannedStart, w.PlannedEnd, w.BomSource, w.BomRef, w.BomVersion, w.MrpId, w.MrpVersionNo, w.ApprovedQty, w.SalesOrderNum, w.CustomerCode, w.Priority, w.Planner, w.TransferAgainst, w.SkipTransfer, w.Backflush, w.FgPerOperation, w.SoDocEntry, w.SoLineNum, w.UseMultiLevel";
 
     private const string CardSelect = @"SELECT c.Id, c.WorkOrderId, c.OperationRowId, o.Sequence, o.OperationName, w.ItemCode, c.Quantity, c.WorkstationId,
             (SELECT s.Name FROM dbo.PpcWorkstations s WHERE s.Id = c.WorkstationId) AS WorkstationName, c.OperatorName, c.SupervisorName, c.Status, w.Status AS WorkOrderStatus, c.StartedAt, c.CompletedAt, c.Version, c.PlannedStart, c.PlannedEnd, c.Instructions,
+            w.ItemName, w.Quantity AS WorkOrderQuantity, o.QualityCheck, o.AllowOverlap, o.SetupMinutes, o.RunMinutes, o.BatchSize, o.FixedTime,
             ISNULL((SELECT SUM(CAST(DATEDIFF(SECOND, t.StartedAt, ISNULL(t.EndedAt, SYSUTCDATETIME())) AS DECIMAL(19,2))) FROM dbo.PpcJobCardTimeLogs t WHERE t.JobCardId = c.Id AND t.Kind = 'Work'), 0) / 60.0 AS ActualMinutes,
             ISNULL((SELECT SUM(CAST(DATEDIFF(SECOND, t.StartedAt, ISNULL(t.EndedAt, SYSUTCDATETIME())) AS DECIMAL(19,2))) FROM dbo.PpcJobCardTimeLogs t WHERE t.JobCardId = c.Id AND t.Kind = 'Downtime'), 0) / 60.0 AS DowntimeMinutes,
             ISNULL((SELECT SUM(r.GoodQty) FROM dbo.PpcProductionReports r WHERE r.JobCardId = c.Id AND r.ReversedAt IS NULL), 0) AS GoodQty,
@@ -363,7 +385,7 @@ public partial class ExecutionService
         var args = new { company, id };
         order.Materials = (await db.QueryAsync<WorkOrderMaterial>("SELECT ItemCode, ItemName, Uom, Warehouse, PerUnit, RequiredQty, ScrapPercent, Rate, OperationSeq FROM dbo.PpcWorkOrderMaterials WHERE WorkOrderId = @id ORDER BY Id", args, tx)).ToList();
         order.Operations = (await db.QueryAsync<WorkOrderOperation>(
-            "SELECT Id, Sequence, OperationId, OperationCode, OperationName, WorkstationId, WorkstationName, SetupMinutes, RunMinutes, Mandatory, QualityCheck, Instructions, BatchSize, FixedTime, HourRate, DependsOnSeq, PlannedStart, PlannedEnd, OutputItemCode FROM dbo.PpcWorkOrderOperations WHERE WorkOrderId = @id ORDER BY Sequence", args, tx)).ToList();
+            "SELECT Id, Sequence, OperationId, OperationCode, OperationName, WorkstationId, WorkstationName, SetupMinutes, RunMinutes, Mandatory, QualityCheck, Instructions, BatchSize, FixedTime, HourRate, DependsOnSeq, PlannedStart, PlannedEnd, OutputItemCode, AllowOverlap FROM dbo.PpcWorkOrderOperations WHERE WorkOrderId = @id ORDER BY Sequence", args, tx)).ToList();
         order.JobCards = (await db.QueryAsync<JobCard>($"{CardSelect} WHERE c.CompanyCode = @company AND c.WorkOrderId = @id ORDER BY o.Sequence, c.Id", args, tx)).ToList();
         order.Reports = (await db.QueryAsync<ProductionReport>(
             "SELECT Id, OperationRowId, JobCardId, GoodQty, RejectedQty, ProductionDate, Shift, OperatorName, Remarks, ReportedBy, ReportedAt, ReversedAt, ReversedBy, ReversalReason FROM dbo.PpcProductionReports WHERE CompanyCode = @company AND WorkOrderId = @id ORDER BY Id", args, tx)).ToList();
@@ -460,7 +482,7 @@ public partial class ExecutionService
         if (routing.EffectiveDate > today || routing.ExpiryDate < today) throw new ArgumentException($"Routing {routing.Code} is not effective today.");
         if (!string.Equals(routing.ItemCode, itemCode, StringComparison.OrdinalIgnoreCase)) throw new ArgumentException($"Routing {routing.Code} is not for item {itemCode}.");
         var lines = (await db.QueryAsync<RoutingLine>(
-            "SELECT Sequence, OperationId, OperationCode, OperationName, WorkstationId, WorkstationName, SetupMinutes, RunMinutes, OperatorCount, Mandatory, QualityCheck, Instructions FROM dbo.PpcRoutingOperations WHERE CompanyCode = @company AND RoutingId = @routingId ORDER BY Sequence",
+            "SELECT Sequence, OperationId, OperationCode, OperationName, WorkstationId, WorkstationName, SetupMinutes, RunMinutes, OperatorCount, Mandatory, QualityCheck, Instructions, AllowOverlap FROM dbo.PpcRoutingOperations WHERE CompanyCode = @company AND RoutingId = @routingId ORDER BY Sequence",
             new { company, routingId }, tx)).ToList();
         foreach (var line in lines)
         {
@@ -525,15 +547,16 @@ public partial class ExecutionService
             await db.ExecuteAsync("INSERT INTO dbo.PpcWorkOrderMaterials (WorkOrderId, ItemCode, ItemName, Uom, Warehouse, PerUnit, RequiredQty, ScrapPercent, Rate, OperationSeq) VALUES (@id, @ItemCode, @ItemName, @Uom, @Warehouse, @PerUnit, @RequiredQty, @ScrapPercent, @Rate, @OperationSeq)",
                 new { id, m.ItemCode, m.ItemName, m.Uom, m.Warehouse, m.PerUnit, m.RequiredQty, m.ScrapPercent, m.Rate, m.OperationSeq }, tx);
         foreach (var l in steps)
-            await db.ExecuteAsync(@"INSERT INTO dbo.PpcWorkOrderOperations (WorkOrderId, Sequence, OperationId, OperationCode, OperationName, WorkstationId, WorkstationName, SetupMinutes, RunMinutes, Mandatory, QualityCheck, Instructions, BatchSize, FixedTime, HourRate, DependsOnSeq, PlannedStart, PlannedEnd)
-                VALUES (@id, @Sequence, @OperationId, @OperationCode, @OperationName, @WorkstationId, @WorkstationName, @SetupMinutes, @RunMinutes, @Mandatory, @QualityCheck, @Instructions, @BatchSize, @FixedTime, @HourRate, @DependsOnSeq, @PlannedStart, @PlannedEnd)",
-                new { id, l.Sequence, l.OperationId, l.OperationCode, l.OperationName, l.WorkstationId, l.WorkstationName, l.SetupMinutes, l.RunMinutes, l.Mandatory, l.QualityCheck, l.Instructions, l.BatchSize, l.FixedTime, l.HourRate, l.DependsOnSeq, l.PlannedStart, l.PlannedEnd }, tx);
+            await db.ExecuteAsync(@"INSERT INTO dbo.PpcWorkOrderOperations (WorkOrderId, Sequence, OperationId, OperationCode, OperationName, WorkstationId, WorkstationName, SetupMinutes, RunMinutes, Mandatory, QualityCheck, Instructions, BatchSize, FixedTime, HourRate, DependsOnSeq, PlannedStart, PlannedEnd, AllowOverlap)
+                VALUES (@id, @Sequence, @OperationId, @OperationCode, @OperationName, @WorkstationId, @WorkstationName, @SetupMinutes, @RunMinutes, @Mandatory, @QualityCheck, @Instructions, @BatchSize, @FixedTime, @HourRate, @DependsOnSeq, @PlannedStart, @PlannedEnd, @AllowOverlap)",
+                new { id, l.Sequence, l.OperationId, l.OperationCode, l.OperationName, l.WorkstationId, l.WorkstationName, l.SetupMinutes, l.RunMinutes, l.Mandatory, l.QualityCheck, l.Instructions, l.BatchSize, l.FixedTime, l.HourRate, l.DependsOnSeq, l.PlannedStart, l.PlannedEnd, l.AllowOverlap }, tx);
     }
 
     private sealed record Target(string ItemCode, string? ItemName, string Warehouse, DateTime? Due, decimal? PlanQuantity);
 
     /// <summary>What is to be made: from an approved plan line, or an SAP item chosen directly.</summary>
-    private async Task<Target> TargetAsync(string company, WorkOrderInput input)
+    /// <param name="warehouseRequired">false for a preview: the materials do not depend on where the finished goods go, so they are shown before it is chosen</param>
+    private async Task<Target> TargetAsync(string company, WorkOrderInput input, bool warehouseRequired = true)
     {
         if (input.PlanId is int planId)
         {
@@ -548,7 +571,7 @@ public partial class ExecutionService
                    ?? throw new ArgumentException($"Item {code} does not exist in SAP.");
         var warehouse = Text(input.Warehouse, "Finished goods warehouse", 20)
                         ?? await sap.ExecuteScalarAsync<string?>("SELECT ToWH FROM OITT WHERE Code = @code AND TreeType = 'P'", new { code })
-                        ?? throw new ArgumentException("Choose the finished goods warehouse.");
+                        ?? (warehouseRequired ? throw new ArgumentException("Choose the finished goods warehouse.") : "");
         return new Target(item.ItemCode, item.ItemName, warehouse, input.DueDate?.Date, null);
     }
 
@@ -599,7 +622,7 @@ public partial class ExecutionService
     {
         Sequence = l.Sequence, OperationId = l.OperationId, OperationCode = l.OperationCode ?? "", OperationName = l.OperationName ?? "", WorkstationId = l.WorkstationId ?? 0,
         WorkstationName = l.WorkstationName ?? "", SetupMinutes = l.SetupMinutes, RunMinutes = l.RunMinutes, Mandatory = l.Mandatory, QualityCheck = l.QualityCheck,
-        Instructions = l.Instructions, PlannedMinutes = BomService.OperationMinutes(l.SetupMinutes, l.RunMinutes, 1, quantity)
+        Instructions = l.Instructions, AllowOverlap = l.AllowOverlap, PlannedMinutes = BomService.OperationMinutes(l.SetupMinutes, l.RunMinutes, 1, quantity)
     }).ToList();
 
     private DateTime StartOf(WorkOrderInput input)
@@ -623,6 +646,8 @@ public partial class ExecutionService
                 && (input.BomVersion is null || input.BomVersion == saved.Document.VersionNo) && (input.BomSource is null || input.BomSource == saved.Document.Source))))
             return new BomPlan(saved.Document, saved.Materials, BomService.ToSnapshot(saved.Document, saved.Materials));
         var doc = await _boms.ResolveAsync(company, itemCode, input.BomSource, input.BomRef, input.BomVersion);
+        // "Use multi-level BOM" on the work order: explode sub-assemblies into their own materials, or keep them as components; the choice is saved in the copy
+        if (input.UseMultiLevel is bool multi) doc.MultiLevel = multi;
         var perUnit = await _boms.ExplodeAsync(company, doc);
         if (perUnit.All(m => m.Kind == "By-product")) throw new ArgumentException($"BOM {doc.Reference} has no materials.");
         return new BomPlan(doc, perUnit, BomService.ToSnapshot(doc, perUnit));
@@ -656,7 +681,7 @@ public partial class ExecutionService
             {
                 Sequence = o.Sequence, OperationId = o.OperationId, OperationCode = o.OperationCode, OperationName = o.OperationName, WorkstationId = o.WorkstationId, WorkstationName = o.WorkstationName,
                 SetupMinutes = o.SetupMinutes, RunMinutes = o.RunMinutes, BatchSize = o.BatchSize, FixedTime = o.FixedTime, HourRate = o.HourRate, Mandatory = o.Mandatory, QualityCheck = o.QualityCheck, DependsOnSeq = o.DependsOnSeq,
-                Instructions = o.Instructions, PlannedMinutes = BomService.OperationMinutes(o.SetupMinutes, o.RunMinutes, o.BatchSize, quantity, o.FixedTime)
+                Instructions = o.Instructions, AllowOverlap = o.AllowOverlap, PlannedMinutes = BomService.OperationMinutes(o.SetupMinutes, o.RunMinutes, o.BatchSize, quantity, o.FixedTime)
             }).ToList();
             return new OperationPlan(steps, "BOM", null, null, null, false, routingId is null ? null : "The BOM has its own operations, so the routing you chose was not used.");
         }
@@ -671,7 +696,7 @@ public partial class ExecutionService
     {
         var quantity = Quantity(input.Quantity, "Quantity");
         var mode = ModeOf(input.ExecutionMode);
-        var target = await TargetAsync(company, input);
+        var target = await TargetAsync(company, input, warehouseRequired: false);
         var saved = existingId is int eid ? await SavedBomAsync(company, eid) : null;
         var plan = await PlanBomAsync(company, target.ItemCode, input, saved);
         var materials = Materials(plan, quantity);
@@ -700,7 +725,7 @@ public partial class ExecutionService
         if (schedule.End > target.Due) warnings.Add("The estimated end is after the due date.");
         var materialCost = materials.Where(m => m.Kind != "By-product").Sum(m => m.Amount);
         var operationCost = ops.Steps.Sum(o => decimal.Round(o.PlannedMinutes / 60m * o.HourRate, 2));
-        return new WorkOrderPreview(target.ItemCode, target.ItemName, target.Warehouse, materials, ops.Steps, start, schedule.End, ops.Steps.Sum(o => o.PlannedMinutes), warnings, ops.RoutingId, ops.RoutingCode, ops.Suggested,
+        return new WorkOrderPreview(target.ItemCode, target.ItemName, target.Warehouse == "" ? null : target.Warehouse, materials, ops.Steps, start, schedule.End, ops.Steps.Sum(o => o.PlannedMinutes), warnings, ops.RoutingId, ops.RoutingCode, ops.Suggested,
             plan.Doc.Source, plan.Doc.Code, plan.Doc.Source == BomSource.Portal ? plan.Doc.VersionNo : null, ops.From, materialCost, operationCost);
     }
 
@@ -733,9 +758,16 @@ public partial class ExecutionService
         // the schedule uses the calendar, so it is worked out before the company lock is taken
         var ops = await OperationsAsync(company, target.ItemCode, mode, input.RoutingId, plan.Doc, quantity);
         var schedule = await ScheduleAsync(company, ops.Steps, start);
+        var requestKey = Text(input.RequestKey, "Request key", 40);
+        var demand = await DemandLineAsync(company, id, input, target.ItemCode);
 
         return await Write(company, async (db, tx) =>
         {
+            // the same Create sent twice (double click, retry after a lost answer) returns the work order the first one made
+            if (id is null && requestKey is not null
+                && await db.ExecuteScalarAsync<int?>("SELECT Id FROM dbo.PpcWorkOrders WHERE CompanyCode = @company AND RequestKey = @requestKey", new { company, requestKey }, tx) is int earlier)
+                return earlier;
+            if (demand is not null) await CheckDemandAsync(db, tx, company, id, demand, quantity);
             if (id is not null)
             {
                 var link = await db.QuerySingleOrDefaultAsync<(int? MrpId, decimal Quantity)>("SELECT MrpId, Quantity FROM dbo.PpcWorkOrders WHERE CompanyCode = @company AND Id = @id", new { company, id }, tx);
@@ -773,6 +805,12 @@ public partial class ExecutionService
                 saved = id.Value;
             }
             await db.ExecuteAsync("UPDATE dbo.PpcWorkOrders SET Priority = @priority, Planner = COALESCE(@planner, Planner, @user) WHERE Id = @saved", new { priority, planner, user, saved }, tx);
+            if (id is null && requestKey is not null) await db.ExecuteAsync("UPDATE dbo.PpcWorkOrders SET RequestKey = @requestKey WHERE Id = @saved", new { requestKey, saved }, tx);
+            if (input.UseMultiLevel is bool multi) await db.ExecuteAsync("UPDATE dbo.PpcWorkOrders SET UseMultiLevel = @multi WHERE Id = @saved", new { multi, saved }, tx);
+            // planned against a sales order line (or no longer): the line, its order number and customer travel with the work order
+            if (input.PlanId is null)
+                await db.ExecuteAsync("UPDATE dbo.PpcWorkOrders SET SoDocEntry = @entry, SoLineNum = @line, SalesOrderNum = @num, CustomerCode = @customer WHERE Id = @saved",
+                    new { entry = demand?.DocEntry, line = demand?.LineNum, num = demand?.DocNum, customer = demand?.CustomerCode, saved }, tx);
             // a work order from an MRP plan line carries the MRP, the approved version, the sales order and the approved quantity
             if (input.PlanId is not null)
                 await db.ExecuteAsync(@"UPDATE w SET MrpId = p.MrpId, MrpVersionNo = p.MrpVersionNo, ApprovedQty = l.Quantity, SalesOrderNum = l.SoDocNum, CustomerCode = l.CustomerCode
@@ -782,6 +820,55 @@ public partial class ExecutionService
             await MasterDb.LogAsync(db, tx, company, "workorders", saved, id is null ? "Created" : "Edited", $"{Q(quantity)} x {target.ItemCode}, {mode}, BOM {plan.Doc.Source} {plan.Doc.Reference}, operations from {ops.From}", user);
             return saved;
         });
+    }
+
+    /// <summary>The open SAP sales order line a work order made outside a production plan is planned against, read before the company lock.</summary>
+    private sealed record DemandLine(int DocEntry, int LineNum, int DocNum, string CustomerCode, string ItemCode, decimal Ordered, decimal Open);
+
+    private async Task<DemandLine?> DemandLineAsync(string company, int? id, WorkOrderInput input, string itemCode)
+    {
+        int? entry = input.SalesOrderEntry, line = input.SalesOrderLine;
+        if (input.PlanId is not null)
+        {
+            if (entry is not null) throw new ArgumentException("A work order from a production plan takes its sales order from the plan line.");
+            return null;
+        }
+        if (entry is null && line is not null) throw new ArgumentException("Choose the sales order as well as its line.");
+        if (entry is null && id is int existing)
+        {
+            // an edit that does not name a sales order line keeps the one the draft was planned against
+            var kept = await Run(db => db.QuerySingleOrDefaultAsync<(int? Entry, int? Line)>("SELECT SoDocEntry, SoLineNum FROM dbo.PpcWorkOrders WHERE CompanyCode = @company AND Id = @existing", new { company, existing }));
+            (entry, line) = (kept.Entry, kept.Line);
+        }
+        if (entry is null) return null;
+        if (line is null) throw new ArgumentException("Choose the sales order line the work order is planned against.");
+        var found = (await _sales.SalesLinesByKeyAsync(new[] { (entry.Value, line.Value) })).FirstOrDefault(l => l.DocEntry == entry && l.LineNum == line)
+            ?? throw new PpcConflictException("The sales order line is not open in SAP any more (delivered, closed or cancelled). Nothing was saved.");
+        if (!string.Equals(found.ItemCode, itemCode, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException($"Sales order {found.DocNum} line {found.LineNum + 1} is for item {found.ItemCode}, not {itemCode}.");
+        return new DemandLine(found.DocEntry, found.LineNum, found.DocNum, found.CustomerCode, found.ItemCode, found.OrderedQuantity, found.OpenQuantity);
+    }
+
+    /// <summary>
+    /// Refuses a work order that would plan more of a sales order line than SAP says is open. Production plans, MRPs and other work orders made
+    /// from a BOM are counted once (see <see cref="DemandCoverage"/>), under the company lock inside the saving transaction, so two planners saving
+    /// at the same moment cannot both take the last units.
+    /// </summary>
+    private static async Task CheckDemandAsync(IDbConnection db, IDbTransaction tx, string company, int? id, DemandLine demand, decimal quantity)
+    {
+        var portal = await DemandCoverage.ReadAsync(db, tx, company, new[] { demand.DocEntry }, null, id);
+        var c = DemandCoverage.Of(demand.DocEntry, demand.LineNum, demand.Ordered, demand.Open, portal);
+        var where = $"Sales order {demand.DocNum} line {demand.LineNum + 1} ({demand.ItemCode})";
+        if (c.Exception is not null) throw new PpcConflictException($"{where}: {c.Exception}");
+        if (c.CoveredByMrp > 0)
+            throw new PpcConflictException($"{where}: {Q(c.CoveredByMrp)} is already processed by {c.Mrp} ({c.MrpStatus}); its work orders come from the MRP, so it is not planned again here.");
+        if (quantity > c.Remaining)
+        {
+            var already = new List<string>();
+            if (c.OnDirectWorkOrders > 0) already.Add($"{Q(c.OnDirectWorkOrders)} on {string.Join(", ", c.DirectWorkOrders)}");
+            if (c.PlannedByPlans > 0) already.Add($"{Q(c.PlannedByPlans)} on {string.Join(", ", c.Plans)}");
+            throw new PpcConflictException($"{where}: only {Q(c.Remaining)} of the open {Q(c.Open)} is left to plan{(already.Count > 0 ? $" ({string.Join("; ", already)})" : "")}. Nothing was saved.");
+        }
     }
 
     /// <summary>
@@ -882,9 +969,12 @@ public partial class ExecutionService
     public async Task<WorkOrder> MoveAsync(string company, int id, WorkOrderMove move, bool mayApprove, string user)
     {
         var reason = Text(move.Reason, "Reason", 400);
+        var demand = move.To == "Released" ? await ReleaseDemandAsync(company, id) : null;
         await Write(company, async (db, tx) =>
         {
             var order = await LoadAsync(db, tx, company, id);
+            if (move.To == "Released" && order.Status is "Released" or "InProgress")
+                throw new PpcConflictException($"{order.Number} is already {order.Status} with {order.JobCards.Count(c => c.Status != "Cancelled")} job card(s); nothing was made twice.");
             if (order.Version != move.Version) throw new PpcConflictException("This work order was changed by someone else. Reload it.");
             var to = move.To ?? "";
             // resuming a held order that had already started goes back to InProgress
@@ -894,8 +984,15 @@ public partial class ExecutionService
             if (to == "Released" && order.Status == "Draft")
             {
                 await MrpReleasableAsync(db, tx, company, order);
-                foreach (var step in order.Operations) await ActiveWorkstationAsync(db, tx, company, step.WorkstationId);
+                await ReleasableAsync(db, tx, company, order, demand);
             }
+
+            // job card transfer mode: completing is Finish; the Finish check (job cards, consumption, quality, open movements) runs here too, whatever page sent it
+            if (to == "Completed" && JobCardExecution.CardMode(order) && (await FinishCheckCoreAsync(db, tx, company, order)).Blocking is { Count: > 0 } open)
+                throw new PpcConflictException($"{order.Number} cannot be finished yet: {string.Join(" ", open.Select((b, n) => $"{n + 1}. {b.Message}"))}");
+            // other modes: only the company's finished goods receipt requirement is added to the existing completion rules
+            if (to == "Completed" && !JobCardExecution.CardMode(order) && await ReceiptBlockAsync(db, tx, company, order) is { } receipt)
+                throw new PpcConflictException($"{order.Number} cannot be completed yet: {receipt}");
 
             if (to is "Completed" or "Cancelled" && order.JobCards.Any(c => c.Status is "InProgress" or "Paused"))
                 throw new PpcConflictException("Complete or cancel the job cards that are in progress first.");
@@ -934,7 +1031,7 @@ public partial class ExecutionService
             await db.ExecuteAsync(@"UPDATE dbo.PpcWorkOrders SET Status = @to, CompletedAt = CASE WHEN @to = 'Completed' THEN SYSUTCDATETIME() ELSE CompletedAt END,
                     Version = Version + 1, UpdatedBy = @user, UpdatedAt = SYSUTCDATETIME() WHERE CompanyCode = @company AND Id = @id", new { to, user, company, id }, tx);
             await MasterDb.LogAsync(db, tx, company, "workorders", id, "Status", $"{order.Status} -> {to}{(reason is null ? "" : ": " + reason)}", user);
-            if (to == "Released" && order.Status == "Draft" && move.GenerateCards && order.ExecutionMode == Mode.JobCard)
+            if (to == "Released" && order.Status == "Draft" && (move.GenerateCards ?? true) && order.ExecutionMode == Mode.JobCard)
                 await GenerateMissingAsync(db, tx, company, await LoadAsync(db, tx, company, id), user);
             return true;
         });
@@ -1051,11 +1148,11 @@ public partial class ExecutionService
                 await ActiveUserAsync(db, tx, card.OperatorName, "Operator");
                 await OperatorAllowedAsync(db, tx, company, card.WorkstationId, card.OperatorName);
             }
+            if (to == "InProgress" && card.Status == "Released" && SequenceBlock(order, step) is { } wait) throw new PpcConflictException(wait);
             if (to == "InProgress" && step.PendingQty <= 0)
                 throw new PpcConflictException($"Step {step.Sequence} has nothing to work on yet: the step before it has not handed over good units.");
             if (to == "InProgress" && card.Status == "Released") await JobCardExecution.EnsureReadyToStartAsync(db, tx, _sap, company, order, id);
             if (to == "Completed" && card.GoodQty + card.RejectedQty <= 0) throw new PpcConflictException("Report production before completing, or cancel the job card.");
-            if (to == "Completed") await JobCardExecution.EnsureConsumedAsync(db, tx, _sap, company, order, id);
             if (to == "Completed" && step.QualityCheck)
             {
                 var latest = await QualityService.LatestForOperationAsync(db, tx, company, order.Id, step.Id);
@@ -1226,6 +1323,7 @@ public partial class ExecutionService
         {
             var open = order.JobCards.Count(c => c.OperationRowId == step.Id && c.Status is "Released" or "InProgress" or "Paused");
             var (state, reason) = !live ? ("Blocked", $"Work order {order.Number} is {order.Status}.")
+                : step.PendingQty > 0 && SequenceBlock(order, step) is { } wait ? ("Waiting", wait)
                 : step.AvailableQty <= 0 ? ("Waiting", previous is null ? "Nothing is available for this step." : $"Waiting for step {previous.Sequence} {previous.OperationName}: it has not handed over good units yet.")
                 : step.PendingQty <= 0 ? ("Done", null) : ("Ready", null);
             rows.Add(new OperationReadiness(step.Id, step.Sequence, step.OperationName, state, reason, step.AvailableQty, step.PendingQty, open));

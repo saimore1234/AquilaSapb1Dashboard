@@ -14,6 +14,10 @@ export interface MrpItemDecision {
   status: 'Suggested' | 'Draft' | 'Submitted' | 'Approved' | 'Superseded'; reason: string | null; updatedBy: string; updatedAt: string;
   gross: number; available: number; committed: number; incoming: number; engineNet: number; bomSource: string | null; bomRef: string | null; bomVersion: number | null; action: string; excluded: boolean;
   needsRecalculation: boolean; problems: string[]; warnings: string[]; makeHandoff: string; buyHandoff: string;
+  /** FG / SFG / RM from the BOM explosion. */
+  category: 'FG' | 'SFG' | 'RM';
+  /** Where the supplier came from: Item Planning, Item supplier, SAP preferred vendor or Chosen by planner. Null when none is known (Missing Supplier). */
+  supplierSource: string | null;
   workOrders: MrpHandoffDoc[]; purchaseRequests: MrpHandoffDoc[]; purchaseOrders: MrpHandoffDoc[];
 }
 export interface MrpDecisionTotals {
@@ -50,6 +54,8 @@ export const decisions = {
   save: (id: number, version: number, rows: MrpDecisionRow[]) => unwrap<MrpPreview>(apiClient.put(`/ppc/mrp-runs/${id}/decisions`, { version, rows })),
   submit: (id: number, version: number) => unwrap<MrpPreview>(apiClient.post(`/ppc/mrp-runs/${id}/decisions/submit`, { version })),
   suppliers: (itemCode: string) => unwrap<MrpSupplierOption[]>(apiClient.get('/ppc/mrp-runs/suppliers', { params: { itemCode } })),
+  /** SAP's supplier master (business partners of type supplier, read only), searched by code or name. */
+  supplierMaster: (search: string) => unwrap<MrpSupplierOption[]>(apiClient.get('/ppc/mrp-runs/supplier-master', { params: clean({ search: search.trim() }) })),
   insight: (itemCode: string) => unwrap<ItemDecisionInsight>(apiClient.get(`/ppc/item-planning/${encodeURIComponent(itemCode)}/decisions`)),
   saveSupplier: (itemCode: string, supplierCode: string, body: ItemSupplierInput) =>
     unwrap<ItemSupplier>(apiClient.put(`/ppc/item-planning/${encodeURIComponent(itemCode)}/suppliers/${encodeURIComponent(supplierCode)}`, body)),

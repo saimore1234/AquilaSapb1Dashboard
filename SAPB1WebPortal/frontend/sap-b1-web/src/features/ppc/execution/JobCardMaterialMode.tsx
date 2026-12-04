@@ -73,8 +73,20 @@ export function JobCardMaterialSummary({ order }: { order: WorkOrder }) {
 
 type Mode = 'Consumption' | 'Return';
 
+/** What the card holds in WIP of each batch of an item: transferred − returned − consumed, from its posted movements. */
+function wipBatches(v: CardMaterialView, itemCode: string) {
+  const held = new Map<string, number>();
+  for (const m of v.movements) {
+    if (m.status !== 'Posted' || !m.batchNo || m.itemCode.toUpperCase() !== itemCode.toUpperCase()) continue;
+    const sign = m.movementType === 'Transfer' ? 1 : m.movementType === 'Consumption' || m.movementType === 'Return' ? -1 : 0;
+    held.set(m.batchNo, (held.get(m.batchNo) ?? 0) + sign * m.quantity);
+  }
+  return [...held].filter(([, q]) => q > 0.0000005);
+}
+
 /**
- * A job card's own material in job card mode: per component what it received, issued, consumed and returned, with consumption and return forms.
+ * A job card's own material in job card mode: per component what it received, consumed and returned and what is still in WIP, with consumption and return forms.
+ * The transfer makes material available in WIP: consumption draws on it directly, with no separate issue step.
  * Every figure comes from posted movements; the server checks every limit again.
  */
 export function CardMaterialPanel({ cardId, version, canConsume, canReturn, onChanged }: { cardId: number; version: string; canConsume: boolean; canReturn: boolean; onChanged: () => void }) {
@@ -132,11 +144,11 @@ export function CardMaterialPanel({ cardId, version, canConsume, canReturn, onCh
       {v.mode === 'JobCard' && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="badge-neutral">Material: Job Card-based</span>
-          {v.ready ? <span className="badge-success" data-card-ready="yes">Ready: all material transferred</span> : <span className="badge-warning" data-card-ready="no">Not ready</span>}
+          {v.ready ? <span className="badge-success" data-card-ready="yes">Material transferred — ready for consumption</span> : <span className="badge-warning" data-card-ready="no">Not ready</span>}
           <span className="text-xs text-ink-tertiary">Backflush: {v.backflush} · WIP {v.wipWarehouse ?? '—'} · source {v.sourceWarehouse ?? '—'} · reported {qty.format(v.reportedQty)} of {qty.format(v.cardQuantity)}</span>
           <span className="flex-1" />
           <button className="btn-ghost !py-1" onClick={view.reload}>Refresh availability</button>
-          {canConsume && live && <button className="btn-primary !py-1" onClick={() => open('Consumption')} disabled={stocked.every((l) => l.consumable <= 0)}>Record consumption</button>}
+          {canConsume && live && <button className="btn-primary !py-1" onClick={() => open('Consumption')} disabled={stocked.every((l) => l.consumable <= 0)}>Material Consumption</button>}
           {canReturn && v.status !== 'Draft' && <button className="btn-secondary !py-1" onClick={() => open('Return')} disabled={stocked.every((l) => l.returnable <= 0)}>Return material</button>}
         </div>
       )}
@@ -144,12 +156,14 @@ export function CardMaterialPanel({ cardId, version, canConsume, canReturn, onCh
 
       <div className="overflow-x-auto">
         <table className="sheet" data-table="card-material-balance">
-          <thead><tr><th>Item</th><th>State</th><th className="num">Required</th><th className="num">Transferred</th><th className="num">Issued</th><th className="num">Consumed</th><th className="num">Returned</th><th className="num">In WIP</th><th className="num">Consumable</th><th className="num">Returnable</th><th className="num">Pending</th><th className="num">At source</th>{mode && <th className="num">{mode === 'Return' ? 'Return now' : 'Consume now'}</th>}{mode && <th>Batches</th>}</tr></thead>
+          <thead><tr><th>Item</th><th>State</th><th className="num">Required</th><th className="num">Transferred</th><th className="num">Consumed</th><th className="num">Returned</th><th className="num">Available in WIP</th><th className="num">Remaining</th><th className="num">Pending transfer</th><th className="num">At source</th><th>Batches in WIP</th>{mode && <th className="num">{mode === 'Return' ? 'Return now' : 'Consume now'}</th>}{mode && <th>Batches</th>}</tr></thead>
           <tbody>
             {v.lines.map((l) => (
               <tr key={l.itemCode} className="border-b border-border" data-item={l.itemCode}>
                 <td className="px-3 py-1.5">{l.itemCode} <span className="text-xs text-ink-tertiary">{l.itemName}</span></td><td className="px-3"><StatusBadge status={l.state} /></td>
-                {([l.required, l.transferred, l.issued, l.consumed, l.returned, l.inWip, l.consumable, l.returnable, l.pendingTransfer, l.availableAtSource] as const).map((n, i) => <td key={i} className="px-3 num tabular-nums">{l.stocked || i < 1 ? qty.format(n) : '—'}</td>)}
+                {([['required', l.required], ['transferred', l.transferred], ['consumed', l.consumed], ['returned', l.returned], ['in-wip', l.inWip], ['remaining', l.remaining], ['pending', l.pendingTransfer], ['at-source', l.availableAtSource]] as const)
+                  .map(([k, n], i) => <td key={k} className="px-3 num tabular-nums" data-cell={k}>{l.stocked || i < 1 ? qty.format(n) : '—'}</td>)}
+                <td className="px-3 text-xs" data-cell="wip-batches">{wipBatches(v, l.itemCode).map(([b, q]) => `${b} ${qty.format(q)}`).join(', ') || '—'}</td>
                 {mode && <td className="px-3">{l.stocked && limit(l) > 0
                   ? <input className={`ctl w-24 text-right ${Number(rows[l.itemCode] || 0) > limit(l) ? 'border-danger' : ''}`} aria-label={`${mode === 'Return' ? 'Return' : 'Consume'} quantity for ${l.itemCode}`} type="number" min={0} step="any" max={limit(l)} value={rows[l.itemCode] ?? ''} onChange={(e) => setRows({ ...rows, [l.itemCode]: e.target.value })} />
                   : <span className="text-xs text-ink-tertiary">—</span>}</td>}
@@ -159,14 +173,14 @@ export function CardMaterialPanel({ cardId, version, canConsume, canReturn, onCh
                   : <span className="text-xs text-ink-tertiary">—</span>}</td>}
               </tr>
             ))}
-            {v.lines.length === 0 && <tr><td colSpan={14} className="px-3 py-3 text-sm text-ink-tertiary">This job card needs no components.</td></tr>}
+            {v.lines.length === 0 && <tr><td colSpan={13} className="px-3 py-3 text-sm text-ink-tertiary">This job card needs no components.</td></tr>}
           </tbody>
         </table>
       </div>
 
       {mode && (
         <div className="panel p-3 space-y-2" data-section={mode === 'Return' ? 'card-return-form' : 'card-consume-form'}>
-          <p className="text-sm">{mode === 'Return' ? 'Unused material goes back from WIP to the source warehouse. Only what this card received and has not issued can be returned.' : 'Consumption issues material in WIP to this card first when needed. Only what this card received and has not consumed can be consumed.'}</p>
+          <p className="text-sm">{mode === 'Return' ? 'Unused material goes back from WIP to the source warehouse. Only what this card received and has not used can be returned.' : 'Record the actual consumption straight from the material transferred to this card (in WIP); no separate issue is needed. Consuming less than required is allowed; return what is not used.'}</p>
           <label className="block text-sm">{mode === 'Return' ? 'Reason (required)' : 'Remarks'}
             <input className="ctl w-full" aria-label={mode === 'Return' ? 'Return reason' : 'Consumption remarks'} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={400} />
           </label>
@@ -186,7 +200,7 @@ export function CardMaterialPanel({ cardId, version, canConsume, canReturn, onCh
           <tbody>
             {v.movements.map((m) => (
               <tr key={m.id} className="border-b border-border" data-movement={m.movementType}>
-                <td className="px-3 py-1">{day(m.movementDate)}</td><td className="px-3">{m.movementType}</td><td className="px-3">{m.itemCode}</td><td className="px-3 num tabular-nums">{qty.format(m.quantity)}</td>
+                <td className="px-3 py-1">{day(m.movementDate)}</td><td className="px-3" title={m.movementType === 'Issue' ? 'Recorded with the consumption: assigns the WIP material to this card (portal only, no stock moves)' : undefined}>{m.movementType === 'Issue' ? 'Assigned' : m.movementType}</td><td className="px-3">{m.itemCode}</td><td className="px-3 num tabular-nums">{qty.format(m.quantity)}</td>
                 <td className="px-3">{m.fromWarehouse ?? '—'}</td><td className="px-3">{m.toWarehouse ?? '—'}</td>
                 <td className="px-3" data-cell="batch">{m.batchNo ? <Link className="text-brand-600 hover:underline" to={`/ppc/batch-trace?batch=${encodeURIComponent(m.batchNo)}&item=${encodeURIComponent(m.itemCode)}`}>{m.batchNo}</Link> : '—'}</td>
                 <td className="px-3">{m.transferId ? <Link className="text-brand-600 hover:underline" to={`/ppc/material-transfers/${m.transferId}`}>{m.transferNumber ?? `MT-${String(m.transferId).padStart(6, '0')}`}</Link> : m.reason ?? '—'}</td>

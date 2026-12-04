@@ -84,10 +84,12 @@ export function WorkOrderOverview({ order, onOpen }: { order: WorkOrder & { star
       <Section title="Production information" id="production">
         <div className="grid gap-3 grid-cols-2 md:grid-cols-4">
           <Fact label="Production plan" k="plan">{order.planNumber ?? 'None (made directly)'}</Fact>
-          <Fact label="Sales order" k="so">{order.salesOrderNum ? `SO ${order.salesOrderNum}` : 'None'}</Fact>
+          <Fact label="Sales order" k="so">{order.salesOrderNum ? <Link className="text-brand-600 hover:underline" to={`/ppc/sales-order/${order.salesOrderNum}`}>SO {order.salesOrderNum}{order.soLineNum != null ? ` line ${order.soLineNum + 1}` : ''}</Link> : 'None'}</Fact>
           <Fact label="Customer" k="customer">{order.customerCode ?? '—'}</Fact>
           <Fact label="MRP and approved version" k="mrp">{order.mrpNumber ? `${order.mrpNumber} v${order.mrpVersionNo}` : 'None (not from MRP)'}</Fact>
-          <Fact label="BOM" k="bom">{order.bomSource ? `${order.bomSource} ` : ''}{order.bomRef ?? order.bomCode}{order.bomVersion ? ` v${order.bomVersion}` : ''}</Fact>
+          <Fact label="BOM" k="bom">{order.bomSource === 'SAP' && order.bomRef
+            ? <Link className="text-brand-600 hover:underline" to={`/ppc/bom/sap/${encodeURIComponent(order.bomRef)}`}>SAP {order.bomRef}</Link>
+            : <>{order.bomSource ? `${order.bomSource} ` : ''}{order.bomRef ?? order.bomCode}{order.bomVersion ? ` v${order.bomVersion}` : ''}</>}{order.useMultiLevel ? ' · multi-level' : ''}</Fact>
           <Fact label="Warehouse" k="warehouse">{order.warehouse}{order.sourceWarehouse ? ` · source ${order.sourceWarehouse}` : ''}{order.wipWarehouse ? ` · WIP ${order.wipWarehouse}` : ''}</Fact>
           <Fact label="Planner" k="planner">{order.planner ?? '—'}</Fact>
           <Fact label="Priority" k="priority">{order.priority ?? 'Normal'}</Fact>

@@ -40,6 +40,30 @@ public class PpSalesOrderQuery
     public string? Item { get; set; }
     public string? Warehouse { get; set; }
     public string? Search { get; set; }
+    /// <summary>Eligible (default): orders with quantity left to plan. Mrp / Ppc: orders processed by that route. All: every open order.</summary>
+    public string? View { get; set; }
+    /// <summary>With the Eligible view: also list orders already processed through MRP.</summary>
+    public bool IncludeMrp { get; set; }
+    /// <summary>With the Eligible view: also list orders already processed through production plans.</summary>
+    public bool IncludePpc { get; set; }
+}
+
+public static class PpSalesOrderView
+{
+    public const string Eligible = "Eligible";
+    public const string Mrp = "Mrp";
+    public const string Ppc = "Ppc";
+    public const string All = "All";
+}
+
+/// <summary>An open sales order line with its planning state.</summary>
+public class PpSalesOrderLine : SalesLineCoverage
+{
+    public string ItemCode { get; set; } = "";
+    public string? ItemName { get; set; }
+    public string Warehouse { get; set; } = "";
+    public string? Uom { get; set; }
+    public DateTime RequiredDate { get; set; }
 }
 
 /// <summary>An open sales order offered by "Get Sales Orders".</summary>
@@ -47,15 +71,27 @@ public class PpSalesOrder
 {
     public int DocEntry { get; set; }
     public int DocNum { get; set; }
+    /// <summary>Posting date.</summary>
     public DateTime OrderDate { get; set; }
     public DateTime DeliveryDate { get; set; }
     public string CustomerCode { get; set; } = "";
     public string? CustomerName { get; set; }
     public int OpenLines { get; set; }
+    public decimal OrderedQty { get; set; }
+    public decimal DeliveredQty { get; set; }
     public decimal OpenQty { get; set; }
+    /// <summary>Planned by either route, counted once.</summary>
     public decimal PlannedQty { get; set; }
-    public decimal LeftToPlan => Math.Max(0, OpenQty - PlannedQty);
+    /// <summary>What the production plan may still take (0 for lines processed by MRP or in exception).</summary>
+    public decimal LeftToPlan { get; set; }
+    public string Status { get; set; } = SalesPlanningStatus.NotPlanned;
+    public bool MrpProcessed { get; set; }
+    public bool PpcProcessed { get; set; }
+    public bool HasException { get; set; }
+    public string? Mrp { get; set; }
+    public List<string> Plans { get; set; } = new();
     public List<string> Items { get; set; } = new();
+    public List<PpSalesOrderLine> Lines { get; set; } = new();
 }
 
 public class PpFinishedGoodsRequest
@@ -80,12 +116,19 @@ public class PpAssemblyRow
     public string? BomRef { get; set; }
     public int? BomVersion { get; set; }
     public string? BomReference { get; set; }
+    public decimal OrderedQty { get; set; }
+    public decimal DeliveredQty { get; set; }
     public decimal OpenQty { get; set; }
     public decimal AlreadyPlanned { get; set; }
     public decimal PlannedQty { get; set; }
     public string Warehouse { get; set; } = "";
     public DateTime RequiredDate { get; set; }
     public DateTime PlannedStart { get; set; }
+    /// <summary>Make, Buy or Both, from Item Planning (else SAP's procurement method).</summary>
+    public string? MakeBuy { get; set; }
+    /// <summary>A sales order's item is the finished good.</summary>
+    public string Category => Mrp.ItemCategory.FinishedGood;
+    public string Status { get; set; } = SalesPlanningStatus.NotPlanned;
 }
 
 public record PpSkipped(int? SoDocNum, string ItemCode, string Reason);
@@ -126,6 +169,8 @@ public class PpSubAssemblyRow
     public string? BomReference { get; set; }
     public string ManufacturingType { get; set; } = PpcPlanLineType.InHouse;
     public string Calculation { get; set; } = "";
+    /// <summary>Made below a finished good from its own BOM: a sub-assembly.</summary>
+    public string Category => Mrp.ItemCategory.SubAssembly;
 }
 
 public class PpSubAssemblies
@@ -198,22 +243,52 @@ public class ProductionPlanService
     public async Task<List<PpSalesOrder>> SalesOrdersAsync(PpSalesOrderQuery q, CancellationToken ct)
     {
         if (q.From is DateTime f && q.To is DateTime t && f > t) throw new ArgumentException("The date range ends before it starts.");
+        var view = q.View ?? PpSalesOrderView.Eligible;
+        if (view is not (PpSalesOrderView.Eligible or PpSalesOrderView.Mrp or PpSalesOrderView.Ppc or PpSalesOrderView.All))
+            throw new ArgumentException("The view is Eligible, Mrp, Ppc or All.");
         var lines = new List<PpcSalesLine>();
         for (var page = 1; page <= 10; page++)
         {
-            var result = await _ppc.SalesLinesAsync(new PpcDemandQuery
+            var result = await _sap.SalesLinesAsync(new PpcDemandQuery
             {
                 Search = q.Search, Customer = q.Customer, Item = q.Item, Warehouse = q.Warehouse, DueFrom = q.From, DueTo = q.To, ManufacturedOnly = false, Page = page, PageSize = 500
             }, ct);
             lines.AddRange(result.Items);
             if (lines.Count >= result.TotalCount || result.Items.Count == 0) break;
         }
-        return lines.GroupBy(l => l.DocEntry).Select(g => new PpSalesOrder
+        var portal = await _ppc.CoverageAsync(lines.Select(l => l.DocEntry).Distinct().ToList(), null, ct);
+        var orders = lines.GroupBy(l => l.DocEntry).Select(g =>
         {
-            DocEntry = g.Key, DocNum = g.First().DocNum, OrderDate = g.First().OrderDate, DeliveryDate = g.Min(l => l.RequiredDate), CustomerCode = g.First().CustomerCode,
-            CustomerName = g.First().CustomerName, OpenLines = g.Count(), OpenQty = g.Sum(l => l.OpenQuantity), PlannedQty = g.Sum(l => Math.Min(l.OpenQuantity, l.PlannedInPortal)),
-            Items = g.Select(l => l.ItemCode).Distinct().Take(6).ToList()
+            var rows = g.OrderBy(l => l.LineNum).Select(l => Line(l, portal)).ToList();
+            return new PpSalesOrder
+            {
+                DocEntry = g.Key, DocNum = g.First().DocNum, OrderDate = g.First().OrderDate, DeliveryDate = g.Min(l => l.RequiredDate), CustomerCode = g.First().CustomerCode,
+                CustomerName = g.First().CustomerName, OpenLines = rows.Count, OrderedQty = rows.Sum(l => l.Ordered), DeliveredQty = rows.Sum(l => l.Delivered), OpenQty = rows.Sum(l => l.Open),
+                PlannedQty = rows.Sum(l => l.Covered), LeftToPlan = rows.Sum(l => l.Remaining), Status = DemandCoverage.OrderStatus(rows),
+                MrpProcessed = rows.Any(l => l.MrpProcessed), PpcProcessed = rows.Any(l => l.PpcProcessed), HasException = rows.Any(l => l.Exception is not null),
+                Mrp = rows.Select(l => l.Mrp).FirstOrDefault(m => m is not null), Plans = rows.SelectMany(l => l.Plans).Distinct().ToList(),
+                Items = g.Select(l => l.ItemCode).Distinct().Take(6).ToList(), Lines = rows
+            };
+        });
+        return orders.Where(o => view switch
+        {
+            PpSalesOrderView.Mrp => o.MrpProcessed,
+            PpSalesOrderView.Ppc => o.PpcProcessed,
+            PpSalesOrderView.All => true,
+            // eligible: something is left to plan; processed orders only when asked for
+            _ => o.LeftToPlan > 0 || (q.IncludeMrp && o.MrpProcessed) || (q.IncludePpc && o.PpcProcessed)
         }).OrderBy(o => o.DeliveryDate).ThenBy(o => o.DocNum).ToList();
+    }
+
+    private static PpSalesOrderLine Line(PpcSalesLine l, DemandCoverage.Portal portal)
+    {
+        var c = DemandCoverage.Of(l.DocEntry, l.LineNum, l.OrderedQuantity, l.OpenQuantity, portal);
+        return new PpSalesOrderLine
+        {
+            DocEntry = c.DocEntry, LineNum = c.LineNum, Ordered = c.Ordered, Delivered = c.Delivered, Open = c.Open, PlannedByPlans = c.PlannedByPlans, CoveredByMrp = c.CoveredByMrp,
+            OnWorkOrders = c.OnWorkOrders, Covered = c.Covered, Remaining = c.Remaining, Status = c.Status, Exception = c.Exception, Note = c.Note, Plans = c.Plans.Concat(c.DirectWorkOrders).ToList(), Mrp = c.Mrp, MrpStatus = c.MrpStatus,
+            ItemCode = l.ItemCode, ItemName = l.ItemName, Warehouse = l.Warehouse, Uom = l.Uom, RequiredDate = l.RequiredDate.Date
+        };
     }
 
     // ================================================================ 2. Get Finished Goods for Manufacture
@@ -225,17 +300,23 @@ public class ProductionPlanService
         if (orders.Count > MaxOrders) throw new ArgumentException($"Choose at most {MaxOrders} sales orders at once.");
         var lines = await _sap.SalesLinesByOrderAsync(orders, ct);
         var result = new PpFinishedGoods();
-        if (lines.Count == 0) { result.Skipped.Add(new PpSkipped(null, "", "None of these sales orders has an open line in SAP.")); return result; }
+        // a chosen order that has no open line any more was cancelled or closed in SAP after the list was loaded: never planned
+        foreach (var gone in orders.Where(o => lines.All(l => l.DocEntry != o)))
+            result.Skipped.Add(new PpSkipped(null, "", $"Sales order (entry {gone}) is {SalesPlanningStatus.CancelledClosed} in SAP, or has no open line: it is not planned."));
+        if (lines.Count == 0) { result.Skipped.Insert(0, new PpSkipped(null, "", "None of these sales orders has an open line in SAP.")); return result; }
         var company = Company;
-        var planned = await _ppc.PlannedBySalesLineAsync(orders, request.PlanId, ct);
+        var portal = await _ppc.CoverageAsync(orders, request.PlanId, ct);
         var settings = await SettingsAsync(lines.Select(l => l.ItemCode));
         var ctx = await _sap.ContextAsync(lines.Select(l => l.ItemCode).Distinct().ToList(), Today, ct);
         var boms = new Dictionary<string, (BomDocument? Doc, string? Problem)>(StringComparer.OrdinalIgnoreCase);
         foreach (var l in lines)
         {
-            var already = planned.GetValueOrDefault((l.DocEntry, l.LineNum));
-            var left = R(l.OpenQuantity - already);
-            if (left <= 0) { result.Skipped.Add(new PpSkipped(l.DocNum, l.ItemCode, $"Already fully planned ({Q(already)} of {Q(l.OpenQuantity)} open).")); continue; }
+            var c = DemandCoverage.Of(l.DocEntry, l.LineNum, l.OrderedQuantity, l.OpenQuantity, portal);
+            var already = c.Covered;
+            var left = c.Remaining;
+            if (c.Exception is not null) { result.Skipped.Add(new PpSkipped(l.DocNum, l.ItemCode, c.Exception)); continue; }
+            if (c.CoveredByMrp > 0) { result.Skipped.Add(new PpSkipped(l.DocNum, l.ItemCode, $"Already processed by {c.Mrp} ({c.MrpStatus}): {Q(c.CoveredByMrp)} of {Q(l.OpenQuantity)} open.{(c.Note is null ? "" : " " + c.Note)}")); continue; }
+            if (left <= 0) { result.Skipped.Add(new PpSkipped(l.DocNum, l.ItemCode, $"Already fully planned ({Q(already)} of {Q(l.OpenQuantity)} open) on {string.Join(", ", c.Plans)}.")); continue; }
             settings.TryGetValue(l.ItemCode, out var s);
             ctx.Items.TryGetValue(l.ItemCode, out var item);
             var makes = s is not null ? s.PlanningEnabled && s.Method is "Manufacture" or "Subcontract" : item?.Method == "M" || ctx.Boms.ContainsKey(l.ItemCode);
@@ -261,7 +342,9 @@ public class ProductionPlanService
             {
                 SoDocEntry = l.DocEntry, SoDocNum = l.DocNum, SoLineNum = l.LineNum, CustomerCode = l.CustomerCode, CustomerName = l.CustomerName, ItemCode = l.ItemCode, ItemName = l.ItemName,
                 Uom = l.Uom, BomSource = bom.Doc.Source, BomRef = bom.Doc.Code, BomVersion = bom.Doc.Source == BomSource.Portal ? bom.Doc.VersionNo : null, BomReference = bom.Doc.Reference,
-                OpenQty = l.OpenQuantity, AlreadyPlanned = already, PlannedQty = left, Warehouse = l.Warehouse, RequiredDate = l.RequiredDate.Date, PlannedStart = start < Today ? Today : start
+                OrderedQty = c.Ordered, DeliveredQty = c.Delivered, OpenQty = l.OpenQuantity, AlreadyPlanned = already, PlannedQty = left, Warehouse = l.Warehouse, RequiredDate = l.RequiredDate.Date,
+                PlannedStart = start < Today ? Today : start, Status = c.Status,
+                MakeBuy = s is not null ? (s.Method == "Purchase" ? "Buy" : "Make") : item?.Method == "B" ? "Buy" : "Make"
             });
         }
         return result;

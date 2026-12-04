@@ -73,6 +73,8 @@ export interface CardMaterialBalance {
   itemCode: string; itemName: string | null; uom: string | null; stocked: boolean; required: number; scrapAllowance: number;
   transferred: number; issued: number; consumed: number; returned: number; inWip: number; consumable: number; returnable: number; pendingTransfer: number;
   availableAtSource: number; state: string;
+  /** Required less consumed, never below zero (using less is allowed). */
+  remaining: number;
 }
 export interface CardMaterialView {
   jobCardId: number; number: string; workOrderId: number; workOrderNumber: string; status: string; mode: 'JobCard' | 'WorkOrder' | 'SkipTransfer'; backflush: string;

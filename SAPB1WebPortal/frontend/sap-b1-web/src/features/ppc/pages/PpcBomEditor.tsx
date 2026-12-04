@@ -12,12 +12,15 @@ import { masters } from '../masters/api';
 import { StatusPill } from '../masters/parts';
 import { boms, type BomDocument, type BomInput, type BomSource } from '../bom/api';
 import ItemPicker from '../bom/ItemPicker';
+import { CreateWorkOrderDialog } from '../bom/CreateWorkOrderDialog';
+import { BomQuantityStrip, BomWorkOrders } from '../bom/BomWorkOrders';
+import { execution } from '../execution/api';
 
-const TABS = ['Overview', 'Items', 'Operations', 'Configuration', 'Costing', 'Instructions', 'Versions', 'History'] as const;
+const TABS = ['Overview', 'Items', 'Operations', 'Configuration', 'Costing', 'Work Orders', 'Instructions', 'Versions', 'History'] as const;
 type Tab = (typeof TABS)[number];
 
 interface LineRow { key: number; itemCode: string; itemName: string; uom: string; quantity: string; scrapPercent: string; warehouse: string; rate: string; operationSeq: string; remarks: string }
-interface OpRow { key: number; sequence: string; operationId: string; workstationId: string; setupMinutes: string; runMinutes: string; batchSize: string; fixedTime: boolean; hourRate: string; mandatory: boolean; qualityCheck: boolean; dependsOnSeq: string; instructions: string }
+interface OpRow { key: number; sequence: string; operationId: string; workstationId: string; setupMinutes: string; runMinutes: string; batchSize: string; fixedTime: boolean; hourRate: string; mandatory: boolean; qualityCheck: boolean; allowOverlap: boolean; dependsOnSeq: string; instructions: string }
 interface Form { itemCode: string; itemName: string; uom: string; quantity: string; effectiveFrom: string; effectiveTo: string; multiLevel: boolean; instructions: string; remarks: string; lines: LineRow[]; ops: OpRow[] }
 
 let nextKey = 1;
@@ -30,7 +33,7 @@ function toForm(d: BomDocument): Form {
     itemCode: d.itemCode, itemName: d.itemName ?? '', uom: d.uom ?? '', quantity: String(d.quantity), effectiveFrom: d.effectiveFrom?.slice(0, 10) ?? '', effectiveTo: d.effectiveTo?.slice(0, 10) ?? '', multiLevel: d.multiLevel,
     instructions: d.instructions ?? '', remarks: d.remarks ?? '',
     lines: d.lines.map((l) => ({ key: nextKey++, itemCode: l.itemCode, itemName: l.itemName ?? '', uom: l.uom ?? '', quantity: String(l.quantity), scrapPercent: String(l.scrapPercent), warehouse: l.warehouse ?? '', rate: String(l.rate), operationSeq: l.operationSeq == null ? '' : String(l.operationSeq), remarks: l.remarks ?? '' })),
-    ops: d.operations.map((o) => ({ key: nextKey++, sequence: String(o.sequence), operationId: String(o.operationId), workstationId: String(o.workstationId), setupMinutes: String(o.setupMinutes), runMinutes: String(o.runMinutes), batchSize: String(o.batchSize), fixedTime: !!o.fixedTime, hourRate: String(o.hourRate), mandatory: o.mandatory, qualityCheck: o.qualityCheck, dependsOnSeq: o.dependsOnSeq == null ? '' : String(o.dependsOnSeq), instructions: o.instructions ?? '' }))
+    ops: d.operations.map((o) => ({ key: nextKey++, sequence: String(o.sequence), operationId: String(o.operationId), workstationId: String(o.workstationId), setupMinutes: String(o.setupMinutes), runMinutes: String(o.runMinutes), batchSize: String(o.batchSize), fixedTime: !!o.fixedTime, hourRate: String(o.hourRate), mandatory: o.mandatory, qualityCheck: o.qualityCheck, allowOverlap: !!o.allowOverlap, dependsOnSeq: o.dependsOnSeq == null ? '' : String(o.dependsOnSeq), instructions: o.instructions ?? '' }))
   };
 }
 
@@ -60,7 +63,7 @@ function toInput(f: Form, version: number): BomInput {
   return {
     itemCode: f.itemCode, quantity: Number(f.quantity), effectiveFrom: f.effectiveFrom || null, effectiveTo: f.effectiveTo || null, multiLevel: f.multiLevel, instructions: f.instructions || null, remarks: f.remarks || null, version,
     lines: f.lines.map((l, i) => ({ lineNo: i + 1, itemCode: l.itemCode, quantity: Number(l.quantity), scrapPercent: Number(l.scrapPercent || 0), warehouse: l.warehouse || null, rate: orNull(l.rate), operationSeq: orNull(l.operationSeq), remarks: l.remarks || null })),
-    operations: f.ops.map((o) => ({ sequence: Number(o.sequence), operationId: Number(o.operationId), workstationId: orNull(o.workstationId), setupMinutes: Number(o.setupMinutes || 0), runMinutes: Number(o.runMinutes || 0), batchSize: orNull(o.batchSize), fixedTime: o.fixedTime, hourRate: orNull(o.hourRate), mandatory: o.mandatory, qualityCheck: o.qualityCheck, dependsOnSeq: orNull(o.dependsOnSeq), instructions: o.instructions || null }))
+    operations: f.ops.map((o) => ({ sequence: Number(o.sequence), operationId: Number(o.operationId), workstationId: orNull(o.workstationId), setupMinutes: Number(o.setupMinutes || 0), runMinutes: Number(o.runMinutes || 0), batchSize: orNull(o.batchSize), fixedTime: o.fixedTime, hourRate: orNull(o.hourRate), mandatory: o.mandatory, qualityCheck: o.qualityCheck, allowOverlap: o.allowOverlap, dependsOnSeq: orNull(o.dependsOnSeq), instructions: o.instructions || null }))
   };
 }
 
@@ -72,6 +75,7 @@ export default function PpcBomEditor() {
   const { canCreate, canEdit, canDelete } = usePermissions();
   const { hasPermission } = useAuth();
   const [createOpen, setCreateOpen] = useState(false);
+  const [ordering, setOrdering] = useState(false);
   const isNew = pathname.endsWith('/new');
   const source: BomSource = pathname.includes('/sap/') ? 'SAP' : 'Portal';
 
@@ -96,6 +100,8 @@ export default function PpcBomEditor() {
   const costing = useLoad(() => (tab === 'Costing' && doc ? boms.costing(doc.source, doc.code, doc.source === 'Portal' ? doc.versionNo : undefined, Number(form.quantity) || undefined) : Promise.resolve(null)), `bom-cost:${doc?.id ?? doc?.code}:${doc?.version}:${tab}:${form.quantity}`);
   const versions = useLoad(() => (tab === 'Versions' && doc?.source === 'Portal' ? boms.versions(doc.code) : Promise.resolve(null)), `bom-versions:${doc?.code}:${tab}:${doc?.version}`);
   const history = useLoad(() => (tab === 'History' && doc?.id ? boms.history(doc.id) : Promise.resolve(null)), `bom-history:${doc?.id}:${tab}:${doc?.version}`);
+  // the work orders made from this BOM (every version of a portal BOM) and their quantities
+  const usage = useLoad(() => (doc ? execution.byBom(doc.source, doc.code) : Promise.resolve(null)), `bom-usage:${doc?.source}:${doc?.code}:${doc?.version}`);
 
   async function act<T>(label: string, work: () => Promise<T>, after?: (r: T) => void) {
     setBusy(true);
@@ -130,7 +136,7 @@ export default function PpcBomEditor() {
     : doc.lines.length === 0 ? 'The BOM has no components.'
     : !canMakeOrder ? 'You do not have permission to create work orders.'
     : '';
-  const toOrder = () => doc && navigate(`/ppc/work-orders/new?${new URLSearchParams({ bomSource: doc.source, bomRef: doc.code, ...(doc.source === 'Portal' ? { bomVersion: String(doc.versionNo) } : {}), itemCode: doc.itemCode })}`);
+  const toOrder = () => { setCreateOpen(false); setOrdering(true); };
 
   return (
     <div className="space-y-4">
@@ -160,13 +166,20 @@ export default function PpcBomEditor() {
         {!ro && <button className="btn-primary" disabled={busy || issues.length > 0 || (!dirty && !isNew)} title={issues[0]} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>}
       </PageHeader>
 
+      {ordering && doc && (
+        <CreateWorkOrderDialog bom={doc} onClose={() => setOrdering(false)}
+          onCreated={(o) => { setOrdering(false); toast.show({ variant: 'success', title: `${o.number} created as a draft`, description: `${qty.format(o.quantity)} × ${o.itemCode}` }); navigate(`/ppc/work-orders/${o.id}`); }} />
+      )}
+      {!isNew && usage.data && usage.data.workOrderCount + usage.data.cancelledCount > 0 && <BomQuantityStrip usage={usage.data} />}
       {sapOwned && <Note><Lock className="inline h-3.5 w-3.5 mr-1" />This BOM belongs to SAP Business One and is shown as SAP has it. It cannot be changed here. Copy it into the portal to edit a version of your own.</Note>}
       {!isNew && doc && !sapOwned && doc.status !== 'Draft' && <Note>An {doc.status.toLowerCase()} BOM is not edited in place. Use New version to change it; the older version stays as it is.</Note>}
       {editable && issues.length > 0 && <div role="alert" className="rounded-lg px-3 py-2 text-sm bg-danger-bg text-danger"><ul className="list-disc pl-5">{issues.slice(0, 4).map((m) => <li key={m}>{m}</li>)}</ul></div>}
 
       <div role="tablist" aria-label="BOM sections" className="panel p-1 flex flex-wrap gap-1">
-        {TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} type="button" onClick={() => setTab(t)} className={`rounded-lg px-3 py-1.5 text-sm ${tab === t ? 'bg-brand-600 text-white' : 'text-ink-primary hover:bg-surface-tertiary'}`}>{t}{t === 'Items' ? ` (${form.lines.length})` : t === 'Operations' ? ` (${form.ops.length})` : ''}</button>)}
+        {TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} type="button" onClick={() => setTab(t)} className={`rounded-lg px-3 py-1.5 text-sm ${tab === t ? 'bg-brand-600 text-white' : 'text-ink-primary hover:bg-surface-tertiary'}`}>{t}{t === 'Items' ? ` (${form.lines.length})` : t === 'Operations' ? ` (${form.ops.length})` : t === 'Work Orders' && usage.data ? ` (${usage.data.workOrders.length})` : ''}</button>)}
       </div>
+
+      {tab === 'Work Orders' && (isNew ? <Note>Save and activate the BOM, then use Create → Work Order.</Note> : <BomWorkOrders usage={usage.data ?? null} loading={usage.loading} error={usage.error} onRetry={usage.reload} />)}
 
       {tab === 'Overview' && (
         <div className="card grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -218,7 +231,7 @@ export default function PpcBomEditor() {
         <div className="card p-0 overflow-x-auto" data-table="bom-operations">
           {sapOwned && <p className="px-4 py-3 text-sm text-ink-tertiary">SAP production BOMs carry no operations. A work order from this BOM takes its operations from a routing.</p>}
           {!sapOwned && <table className="sheet">
-            <thead><tr><th>Seq</th><th>Operation</th><th>Workstation</th><th>Setup min</th><th>Run min / batch</th><th>Batch size</th><th title="ERPNext Fixed Time: setup and run are taken once, whatever the quantity">Fixed time</th><th>Hour rate</th><th>Mandatory</th><th>Quality</th><th>After seq</th>{!ro && <th />}</tr></thead>
+            <thead><tr><th>Seq</th><th>Operation</th><th>Workstation</th><th>Setup min</th><th>Run min / batch</th><th>Batch size</th><th title="ERPNext Fixed Time: setup and run are taken once, whatever the quantity">Fixed time</th><th>Hour rate</th><th>Mandatory</th><th>Quality</th><th title="Allow overlap: this operation may start on the units the previous operation has already handed over, before that operation is completed">Overlap</th><th>After seq</th>{!ro && <th />}</tr></thead>
             <tbody>
               {form.ops.map((o, i) => (
                 <tr key={o.key} className="border-b border-border align-top" data-op={o.sequence}>
@@ -238,14 +251,15 @@ export default function PpcBomEditor() {
                   <td className="px-3"><input className="ctl w-20" aria-label={`Hour rate ${i + 1}`} type="number" min={0} step="any" disabled={ro} value={o.hourRate} onChange={(e) => setOp(o.key, { hourRate: e.target.value })} /></td>
                   <td className="px-3 py-2"><input type="checkbox" aria-label={`Mandatory ${i + 1}`} disabled={ro} checked={o.mandatory} onChange={(e) => setOp(o.key, { mandatory: e.target.checked })} /></td>
                   <td className="px-3 py-2"><input type="checkbox" aria-label={`Quality check ${i + 1}`} disabled={ro} checked={o.qualityCheck} onChange={(e) => setOp(o.key, { qualityCheck: e.target.checked })} /></td>
+                  <td className="px-3 py-2"><input type="checkbox" aria-label={`Allow overlap ${i + 1}`} title={'Allow overlap: this operation may start on the units the previous operation has already handed over, before that operation is completed'} disabled={ro || i === 0} checked={o.allowOverlap} onChange={(e) => setOp(o.key, { allowOverlap: e.target.checked })} /></td>
                   <td className="px-3"><select className="ctl w-20" aria-label={`Depends on ${i + 1}`} disabled={ro} value={o.dependsOnSeq} onChange={(e) => setOp(o.key, { dependsOnSeq: e.target.value })}><option value="">—</option>{seqOptions.filter((s) => s !== o.sequence).map((s) => <option key={s}>{s}</option>)}</select></td>
                   {!ro && <td className="px-3"><button type="button" className="btn-ghost btn-compact" aria-label={`Remove operation ${i + 1}`} onClick={() => set({ ops: form.ops.filter((x) => x.key !== o.key) })}><Trash2 className="h-4 w-4" /></button></td>}
                 </tr>
               ))}
-              {form.ops.length === 0 && <tr><td colSpan={11} className="px-3 py-6 text-center text-sm text-ink-tertiary">No operations. A work order from this BOM will use an active routing instead.</td></tr>}
+              {form.ops.length === 0 && <tr><td colSpan={12} className="px-3 py-6 text-center text-sm text-ink-tertiary">No operations. A work order from this BOM will use an active routing instead.</td></tr>}
             </tbody>
           </table>}
-          {!ro && !sapOwned && <div className="p-3 space-y-2"><button type="button" className="btn-secondary" onClick={() => set({ ops: [...form.ops, { key: nextKey++, sequence: String(Math.max(0, ...form.ops.map((o) => Number(o.sequence) || 0)) + 10), operationId: '', workstationId: '', setupMinutes: '0', runMinutes: '0', batchSize: '1', fixedTime: false, hourRate: '0', mandatory: true, qualityCheck: false, dependsOnSeq: '', instructions: '' }] })}><Plus className="h-4 w-4" /> Add operation</button><p className="text-xs text-ink-tertiary">Run time is per batch; planned minutes = setup + run × number of batches (batch size 1 = per unit). With Fixed time, planned minutes = setup + run, whatever the quantity. The hour rate starts from the workstation's cost rate.</p></div>}
+          {!ro && !sapOwned && <div className="p-3 space-y-2"><button type="button" className="btn-secondary" onClick={() => set({ ops: [...form.ops, { key: nextKey++, sequence: String(Math.max(0, ...form.ops.map((o) => Number(o.sequence) || 0)) + 10), operationId: '', workstationId: '', setupMinutes: '0', runMinutes: '0', batchSize: '1', fixedTime: false, hourRate: '0', mandatory: true, qualityCheck: false, allowOverlap: false, dependsOnSeq: '', instructions: '' }] })}><Plus className="h-4 w-4" /> Add operation</button><p className="text-xs text-ink-tertiary">Run time is per batch; planned minutes = setup + run × number of batches (batch size 1 = per unit). With Fixed time, planned minutes = setup + run, whatever the quantity. The hour rate starts from the workstation's cost rate.</p></div>}
         </div>
       )}
 

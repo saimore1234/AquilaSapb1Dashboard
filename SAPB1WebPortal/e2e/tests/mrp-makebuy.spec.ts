@@ -31,7 +31,12 @@ test('the planner splits an item between make and buy and the buy part becomes a
   await expect(page.getByText('does not add up')).toBeVisible();
   await musk.getByLabel('Make quantity for DEMO-MUSK').fill(String(make));
   await expect(musk.locator('[data-cell="buy"]')).toHaveText(String(net - make));
-  await musk.getByLabel('Supplier for DEMO-MUSK').fill('V2');
+  // no free text: the supplier is resolved (or Missing Supplier) and the planner chooses another one from SAP's supplier master
+  await expect(musk.locator('[data-cell="supplier"]')).not.toContainText('Supplier code');
+  await musk.getByRole('button', { name: /Choose supplier for DEMO-MUSK|Change/ }).click();
+  await page.getByLabel('Search suppliers for DEMO-MUSK').fill('V2');
+  await page.getByRole('dialog', { name: 'Suppliers for DEMO-MUSK' }).locator('[data-supplier="V2"]').first().click();
+  await expect(musk.locator('[data-cell="supplier"] [data-supplier-code="V2"]')).toBeVisible();
   await page.getByLabel('Reason for DEMO-MUSK').fill('Half the batch from Demo Chemicals');
   await page.getByRole('button', { name: /Save decisions \(1\)/ }).click();
   await expect(musk.locator('[data-cell="decision"], select')).toBeVisible();

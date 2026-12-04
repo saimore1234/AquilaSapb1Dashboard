@@ -63,7 +63,7 @@ public sealed class PpcExecutionTests : IClassFixture<PpcApi>
         var routing = await Post("routings", new
         {
             code, name = "FG route", itemCode = "FG", bomCode = "FG", effectiveDate = Day(-1), version = 0,
-            lines = Route.Select((_, i) => new { sequence = (i + 1) * 10, operationId = operations[i], workstationId = stations[i], setupMinutes = 10, runMinutes = 2, operatorCount = 1, mandatory = true, qualityCheck = i == 3 })
+            lines = Route.Select((_, i) => new { sequence = (i + 1) * 10, operationId = operations[i], workstationId = stations[i], setupMinutes = 10, runMinutes = 2, operatorCount = 1, mandatory = true, qualityCheck = i == 3, allowOverlap = true })
         });
         await Data(Planner.PutAsJsonAsync($"/api/ppc/routings/{Id(routing)}/status", new { to = "Active", version = Version(routing) }));
         return new Factory(Id(routing), stations.ToArray(), operations.ToArray());
@@ -92,7 +92,7 @@ public sealed class PpcExecutionTests : IClassFixture<PpcApi>
     private async Task<JsonElement> Move(JsonElement order, string to, string? reason = null, HttpStatusCode code = HttpStatusCode.OK, string? says = null)
     {
         var fresh = await Order(order);
-        return await Data(Admin.PutAsJsonAsync($"/api/ppc/work-orders/{Id(order)}/status", new { to, version = Version(fresh), reason }), code, says);
+        return await Data(Admin.PutAsJsonAsync($"/api/ppc/work-orders/{Id(order)}/status", new { to, version = Version(fresh), reason, generateCards = false }), code, says);
     }
 
     private object CardBody(JsonElement order, int step, decimal quantity, string? operatorName = "ravi", int version = 0, int? workstationId = null) =>

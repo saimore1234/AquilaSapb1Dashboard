@@ -4,7 +4,7 @@ import { ErrorState, LoadingState } from '../../../components/StateViews';
 import { useToast } from '../../../context/ToastContext';
 import { errorText } from '../api';
 import { day, qty, useLoad } from '../shared';
-import { execution, type WorkOrder } from './api';
+import { execution, type WorkOrder, type WorkOrderConnection } from './api';
 import ItemPicker from '../bom/ItemPicker';
 import { CalculationSteps } from '../kit/CalculationSteps';
 
@@ -131,23 +131,50 @@ export function CostingPlannedActual({ order }: { order: WorkOrder }) {
   );
 }
 
-/** Every record the work order is connected to, one click away. */
-export function RelatedDocuments({ order }: { order: WorkOrder }) {
-  const receipts = useLoad(() => execution.receipts(order.id), `docs-receipts:${order.id}:${order.version}`);
-  const link = 'text-brand-600 hover:underline';
-  const rows: [string, React.ReactNode][] = [
-    ['Sales order', order.salesOrderNum ? `SO ${order.salesOrderNum} (${order.customerCode ?? '—'})` : '—'],
-    ['MRP', order.mrpId ? <Link className={link} to={`/ppc/mrp-runs/${order.mrpId}`}>{order.mrpNumber} v{order.mrpVersionNo}</Link> : '—'],
-    ['Production plan', order.planId ? <Link className={link} to={`/ppc/plans/${order.planId}`}>{order.planNumber}</Link> : '—'],
-    ['BOM', order.bomRef ? <Link className={link} to={order.bomSource === 'SAP' ? `/ppc/bom/sap/${encodeURIComponent(order.bomRef)}` : '/ppc/bom'}>{order.bomSource} {order.bomRef}{order.bomVersion ? ` v${order.bomVersion}` : ''}</Link> : '—'],
-    ['Job cards', order.jobCards.length ? <span className="flex flex-wrap gap-2">{order.jobCards.map((c) => <Link key={c.id} className={link} to={`/ppc/job-cards/${c.id}`}>{c.number}</Link>)}</span> : 'none'],
-    ['Production reports', String(order.reports.filter((r) => !r.reversedAt).length)],
-    ['Finished goods receipts', receipts.data ? (receipts.data.length ? receipts.data.map((r) => `${qty.format(r.quantity)} on ${day(r.receiptDate)} (${r.sapStatus})`).join('; ') : 'none') : '…']
-  ];
+/**
+ * Connections of a work order, read from the portal database: where it came from (BOM version, sales order line, production plan or MRP) and
+ * every document made from it. Each entry opens its real page; an empty kind says so instead of showing a made-up link.
+ */
+export function Connections({ order }: { order: WorkOrder }) {
+  return <ConnectionList load={() => execution.connections(order.id)} loadKey={`connections:${order.id}:${order.version}`} />;
+}
+
+/** Connections of any manufacturing document, grouped as the server sends them; every entry opens its own page. */
+export function ConnectionList({ load, loadKey }: { load: () => Promise<WorkOrderConnection[]>; loadKey: string }) {
+  const links = useLoad(load, loadKey);
+  if (links.error) return <ErrorState message={links.error} onRetry={links.reload} />;
+  if (!links.data) return <LoadingState />;
+  const groups = [...new Set(links.data.map((c) => c.group))];
   return (
-    <div className="space-y-2" data-panel="documents">
-      <table className="sheet"><tbody>{rows.map(([k, v]) => <tr key={k} className="border-b border-border"><td className="px-3 py-1.5 w-56 text-ink-secondary">{k}</td><td className="px-3">{v}</td></tr>)}</tbody></table>
-      <p className="text-xs text-ink-tertiary">No file attachments are kept for work orders. SAP documents are not created by the portal; every movement and receipt says NotPosted until an authorised SAP posting adapter exists.</p>
+    <div className="space-y-4" data-panel="connections">
+      {groups.map((g) => (
+        <section key={g}>
+          <h3 className="ctl-label mb-1">{g}</h3>
+          <table className="sheet">
+            <tbody>
+              {links.data!.filter((c) => c.group === g).map((c) => (
+                <tr key={c.kind} className="border-b border-border align-top" data-connection={c.kind}>
+                  <td className="px-3 py-1.5 w-56 text-ink-secondary">{c.kind} <span className="text-ink-tertiary">({c.items.length})</span></td>
+                  <td className="px-3 py-1.5">
+                    {c.items.length === 0 ? <span className="text-ink-tertiary">None</span> : (
+                      <span className="flex flex-wrap gap-x-4 gap-y-1">
+                        {c.items.map((i) => (
+                          <span key={`${i.number}-${i.link}`} className="inline-flex items-center gap-1.5">
+                            <Link className="text-brand-600 hover:underline" to={i.link}>{i.number}</Link>
+                            {i.status && <span className="text-[11px] text-ink-tertiary">{i.status}</span>}
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                    {c.note && <div className="text-[11px] text-ink-tertiary mt-0.5">{c.note}</div>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      ))}
+      <p className="text-xs text-ink-tertiary">SAP documents are not created by the portal; every movement and receipt says NotPosted until an authorised SAP posting adapter exists.</p>
     </div>
   );
 }

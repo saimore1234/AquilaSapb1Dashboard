@@ -64,7 +64,7 @@ public sealed class PpcManufacturingMethodsTests : IClassFixture<PpcApi>
 
     private Task<JsonElement> Settings(JsonElement order, string against = "WorkOrder", bool skip = false, string backflush = "Manual", bool fg = false, Dictionary<int, string?>? outputs = null, HttpStatusCode code = HttpStatusCode.OK, string? says = null, string role = "Administrator") =>
         Data(As(role).PutAsJsonAsync($"/api/ppc/work-orders/{Id(order)}/manufacturing-settings", new { transferAgainst = against, skipTransfer = skip, backflush, fgPerOperation = fg, outputItems = outputs, version = Version(order) }), code, says);
-    private Task<JsonElement> Release(JsonElement order) => Data(As().PutAsJsonAsync($"/api/ppc/work-orders/{Id(order)}/status", new { to = "Released", version = Version(order) }));
+    private Task<JsonElement> Release(JsonElement order) => Data(As().PutAsJsonAsync($"/api/ppc/work-orders/{Id(order)}/status", new { to = "Released", generateCards = false, version = Version(order) }));
     private Task<JsonElement> Fresh(int id) => Data(As().GetAsync($"/api/ppc/work-orders/{id}"));
     private async Task<JsonElement> Progress(int id, string item) => List(await Data(As().GetAsync($"/api/ppc/work-orders/{id}/materials")), "materials").Single(m => Text(m, "itemCode") == item);
     private Task<JsonElement> Move(int id, string type, string item, decimal quantity, HttpStatusCode code = HttpStatusCode.OK, string? says = null) =>
@@ -172,7 +172,7 @@ public sealed class PpcManufacturingMethodsTests : IClassFixture<PpcApi>
         var routing = await Post("routings", new
         {
             code = "FG-C", name = "FG route", itemCode = "FG", bomCode = "FG", effectiveDate = Day(-1), version = 0,
-            lines = ids.Select((x, i) => new { sequence = (i + 1) * 10, operationId = x.Op, workstationId = x.Station, setupMinutes = 1, runMinutes = 1, operatorCount = 1, mandatory = true, qualityCheck = false })
+            lines = ids.Select((x, i) => new { sequence = (i + 1) * 10, operationId = x.Op, workstationId = x.Station, setupMinutes = 1, runMinutes = 1, operatorCount = 1, mandatory = true, qualityCheck = false, allowOverlap = true })
         });
         await Data(As().PutAsJsonAsync($"/api/ppc/routings/{Id(routing)}/status", new { to = "Active", version = Version(routing) }));
         return await Post("work-orders", new { itemCode = "FG", quantity = 10, executionMode = "JobCard", warehouse = "W1", sourceWarehouse = "W1", wipWarehouse = "W2", version = 0 });

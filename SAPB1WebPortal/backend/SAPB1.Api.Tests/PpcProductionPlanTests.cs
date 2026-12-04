@@ -34,7 +34,7 @@ public sealed class PpcProductionPlanTests : IClassFixture<PpcApi>
         var codes = string.Join(",", Items.Select(i => $"'{i}'"));
         lock (Once)
         {
-            _api.ExecuteSap($@"DELETE FROM ORDR WHERE DocEntry IN (100,101,102); DELETE FROM RDR1 WHERE DocEntry IN (100,101,102);
+            _api.ExecuteSap($@"DELETE FROM ORDR WHERE DocEntry IN (100,101,102,103,104); DELETE FROM RDR1 WHERE DocEntry IN (100,101,102,103,104);
                 DELETE FROM OITM WHERE ItemCode IN ({codes}); DELETE FROM OITW WHERE ItemCode IN ({codes});
                 DELETE FROM OITT WHERE Code IN ({codes}); DELETE FROM ITT1 WHERE Father IN ({codes});
                 INSERT INTO OITM (ItemCode, ItemName, InvntryUom, PrcrmntMtd, PrchseItem, InvntItem, Phantom, LeadTime, CardCode) VALUES
@@ -347,5 +347,136 @@ public sealed class PpcProductionPlanTests : IClassFixture<PpcApi>
         // a simple plan keeps refusing an end before the start, as before
         await Data(Planner.PostAsJsonAsync("/api/ppc/plans", new { name = "Simple", version = 0, lines = new[] { new { itemCode = "PP-FG", warehouse = "W1", quantity = 1, plannedStart = PpcApi.Today, plannedEnd = PpcApi.Today.AddDays(-1) } } }),
             HttpStatusCode.BadRequest, "cannot be before the planned start");
+    }
+
+    // ---- sales order selection, filters and coverage (synthetic MRP records in the portal test database) ----
+
+    /// <summary>An MRP of a sales order as the MRP screen leaves it: one doc with a version holding the order's lines as read from SAP.</summary>
+    private int MrpFor(int docEntry, int docNum, string status, params (int Line, decimal Open)[] lines)
+    {
+        var approved = status == "Approved" ? "1" : "NULL";
+        var demand = JsonSerializer.Serialize(lines.Select(l => new { lineNum = l.Line, lineStatus = "O", openQty = l.Open }));
+        return _api.ScalarPortal<int>($@"
+            INSERT INTO dbo.PpcMrpDocs (CompanyCode, SalesOrderEntry, SalesOrderNum, Status, CurrentVersionNo, ApprovedVersionNo, UpdatedBy) VALUES ('AOPL', {docEntry}, {docNum}, '{status}', 1, {approved}, 'test');
+            DECLARE @id INT = SCOPE_IDENTITY();
+            INSERT INTO dbo.PpcMrpVersions (MrpId, VersionNo, Status, Reason, CalculatedBy, DemandJson, WasApproved) VALUES (@id, 1, '{status}', 'test', 'test', '{demand}', {(status == "Approved" ? 1 : 0)});
+            SELECT @id;");
+    }
+
+    private async Task<List<JsonElement>> Orders(string query = "") =>
+        (await Data(Planner.GetAsync($"/api/ppc/production-plans/sales-orders{query}"))).EnumerateArray().ToList();
+    private static int[] Nums(List<JsonElement> orders) => orders.Select(o => o.GetProperty("docNum").GetInt32()).Where(n => n is >= 9100 and <= 9104).OrderBy(n => n).ToArray();
+    private static JsonElement Order(List<JsonElement> orders, int num) => orders.Single(o => o.GetProperty("docNum").GetInt32() == num);
+
+    private Task<JsonElement> PlanLine(int soEntry, decimal qty) => Data(Planner.PostAsJsonAsync("/api/ppc/production-plans", new
+    {
+        name = $"SO {soEntry}", options = Options, version = 0,
+        lines = new[] { new { soDocEntry = soEntry, soLineNum = 0, quantity = qty, plannedStart = PpcApi.Today.AddDays(5) } }
+    }));
+
+    [Fact]
+    public async Task Sales_orders_are_listed_searched_and_only_the_selected_ones_are_planned()
+    {
+        // 1. several open orders, each with its lines, quantities and planning status
+        var orders = await Orders();
+        Assert.Equal(new[] { 9100, 9101, 9102 }, Nums(orders));
+        var so = Order(orders, 9100);
+        Assert.Equal(("Customer One", 2, 15m, 0m, 15m, "Not Planned"), (Text(so, "customerName"), List(so, "lines").Count, Num(so, "orderedQty"), Num(so, "deliveredQty"), Num(so, "leftToPlan"), Text(so, "status")));
+        Assert.Equal(PpcApi.Today.AddDays(30), so.GetProperty("deliveryDate").GetDateTime().Date);
+        var line = List(so, "lines").Single(l => l.GetProperty("lineNum").GetInt32() == 0);
+        Assert.Equal(("PP-FG", 10m, 10m, "Not Planned"), (Text(line, "itemCode"), Num(line, "ordered"), Num(line, "remaining"), Text(line, "status")));
+
+        // 5 + 6. search by sales order number and by customer code or name
+        Assert.Equal(new[] { 9101 }, Nums(await Orders("?search=9101")));
+        Assert.Equal(new[] { 9101 }, Nums(await Orders("?search=Customer%20Two")));
+        Assert.Equal(new[] { 9100, 9102 }, Nums(await Orders("?search=C1")));
+
+        // 2. one order selected: only its finished goods
+        var one = List(await Data(Planner.PostAsJsonAsync("/api/ppc/production-plans/finished-goods", new { salesOrders = new[] { 101 } })), "items");
+        Assert.Equal(new[] { 9101 }, one.Select(i => i.GetProperty("soDocNum").GetInt32()).ToArray());
+        // 3 + 7. two selected: the third is never added
+        var two = List(await Data(Planner.PostAsJsonAsync("/api/ppc/production-plans/finished-goods", new { salesOrders = new[] { 100, 101 } })), "items");
+        Assert.Equal(new[] { 9100, 9101 }, two.Select(i => i.GetProperty("soDocNum").GetInt32()).OrderBy(n => n).ToArray());
+        Assert.DoesNotContain(two, i => i.GetProperty("soDocNum").GetInt32() == 9102);
+        Assert.All(two, i => Assert.Equal("FG", Text(i, "category")));
+        // 4. all eligible orders selected
+        var all = List(await Data(Planner.PostAsJsonAsync("/api/ppc/production-plans/finished-goods", new { salesOrders = new[] { 100, 101, 102 } })), "items");
+        Assert.Equal((3, 17m), (all.Count, all.Sum(i => Num(i, "plannedQty"))));
+    }
+
+    [Fact]
+    public async Task Processed_orders_are_hidden_by_default_and_shown_by_their_filters()
+    {
+        await PlanLine(101, 4);                          // 9101 fully planned by a production plan
+        var mrp = MrpFor(102, 9102, "Approved", (0, 3)); // 9102 processed by an approved MRP
+
+        // 8. eligible (default): fully planned and MRP-processed orders are left out
+        Assert.Equal(new[] { 9100 }, Nums(await Orders()));
+        // 9. include MRP processed
+        var withMrp = await Orders("?includeMrp=true");
+        Assert.Equal(new[] { 9100, 9102 }, Nums(withMrp));
+        Assert.Equal(("MRP Processed", $"MRP-{mrp:D6}", 0m), (Text(Order(withMrp, 9102), "status"), Text(Order(withMrp, 9102), "mrp"), Num(Order(withMrp, 9102), "leftToPlan")));
+        // 10. include PPC / production plan processed
+        var withPpc = await Orders("?includePpc=true");
+        Assert.Equal(new[] { 9100, 9101 }, Nums(withPpc));
+        Assert.Equal("PPC / Production Plan Processed", Text(Order(withPpc, 9101), "status"));
+        Assert.True(Order(withPpc, 9101).GetProperty("ppcProcessed").GetBoolean());
+        // 11. both together
+        Assert.Equal(new[] { 9100, 9101, 9102 }, Nums(await Orders("?includeMrp=true&includePpc=true")));
+        // the other views
+        Assert.Equal(new[] { 9102 }, Nums(await Orders("?view=Mrp")));
+        Assert.Equal(new[] { 9101 }, Nums(await Orders("?view=Ppc")));
+        Assert.Equal(new[] { 9100, 9101, 9102 }, Nums(await Orders("?view=All")));
+
+        // shown is not plannable: an MRP-processed line is skipped and refused on save
+        var fg = await Data(Planner.PostAsJsonAsync("/api/ppc/production-plans/finished-goods", new { salesOrders = new[] { 102 } }));
+        Assert.Empty(List(fg, "items"));
+        Assert.Contains(List(fg, "skipped"), s => Text(s, "reason")!.Contains($"MRP-{mrp:D6}"));
+        await Data(Planner.PostAsJsonAsync("/api/ppc/production-plans", new { name = "Again", options = Options, version = 0, lines = new[] { new { soDocEntry = 102, soLineNum = 0, quantity = 1 } } }),
+            HttpStatusCode.Conflict, "already processed by");
+        // a cancelled MRP no longer covers the order
+        _api.ExecutePortal($"UPDATE dbo.PpcMrpDocs SET Status = 'Cancelled' WHERE Id = {mrp}");
+        Assert.Equal(new[] { 9100, 9102 }, Nums(await Orders()));
+    }
+
+    [Fact]
+    public async Task A_partly_planned_line_offers_only_what_is_left_and_two_routes_are_never_counted_twice()
+    {
+        // 12. 6 of 10 planned: 4 left on the line, and Get Finished Goods offers 4
+        await PlanLine(100, 6);
+        var so = Order(await Orders(), 9100);
+        var line = List(so, "lines").Single(l => l.GetProperty("lineNum").GetInt32() == 0);
+        Assert.Equal((6m, 4m, "Partially Planned"), (Num(line, "plannedByPlans"), Num(line, "remaining"), Text(line, "status")));
+        Assert.Equal(("Partially Planned", 9m), (Text(so, "status"), Num(so, "leftToPlan")));   // 4 PP-FG + 5 PP-BUY
+        Assert.Equal(4m, Num(List(await Data(Planner.PostAsJsonAsync("/api/ppc/production-plans/finished-goods", new { salesOrders = new[] { 100 } })), "items").Single(), "plannedQty"));
+        await Data(Planner.PostAsJsonAsync("/api/ppc/production-plans", new { name = "Too much", options = Options, version = 0, lines = new[] { new { soDocEntry = 100, soLineNum = 0, quantity = 5 } } }),
+            HttpStatusCode.Conflict, "only 4 is left");
+
+        // 13. an MRP of the same order on top: the line is an exception, covered once (10, not 16) and nothing more is planned
+        MrpFor(100, 9100, "PendingReview", (0, 10), (1, 5));
+        so = Order(await Orders("?view=All"), 9100);
+        line = List(so, "lines").Single(l => l.GetProperty("lineNum").GetInt32() == 0);
+        Assert.Equal(("Planning Exception", 10m, 0m), (Text(line, "status"), Num(line, "covered"), Num(line, "remaining")));
+        Assert.NotNull(Text(line, "exception"));
+        Assert.True(so.GetProperty("hasException").GetBoolean());
+        Assert.Equal(("Planning Exception", 15m), (Text(so, "status"), Num(so, "plannedQty")));
+        await Data(Planner.PostAsJsonAsync("/api/ppc/production-plans", new { name = "More", options = Options, version = 0, lines = new[] { new { soDocEntry = 100, soLineNum = 0, quantity = 1 } } }),
+            HttpStatusCode.Conflict);
+        Assert.Empty(List(await Data(Planner.PostAsJsonAsync("/api/ppc/production-plans/finished-goods", new { salesOrders = new[] { 100 } })), "items"));
+    }
+
+    [Fact]
+    public async Task Cancelled_and_closed_sales_orders_are_never_planned()
+    {
+        // 14. 9103 cancelled, 9104 closed in SAP
+        string D(int days) => $"'{PpcApi.Today.AddDays(days):yyyy-MM-dd}'";
+        _api.ExecuteSap($@"INSERT INTO ORDR (DocEntry, DocNum, DocDate, DocDueDate, CardCode, CardName, CANCELED, DocStatus) VALUES (103,9103,{D(0)},{D(30)},'C1','Customer One','Y','O'), (104,9104,{D(0)},{D(30)},'C1','Customer One','N','C');
+            INSERT INTO RDR1 (DocEntry, LineNum, ShipDate, ItemCode, WhsCode, Quantity, OpenInvQty, LineStatus) VALUES (103,0,{D(30)},'PP-FG','W1',2,2,'O'), (104,0,{D(30)},'PP-FG','W1',2,0,'C');");
+        Assert.Equal(new[] { 9100, 9101, 9102 }, Nums(await Orders("?view=All")));
+        var fg = await Data(Planner.PostAsJsonAsync("/api/ppc/production-plans/finished-goods", new { salesOrders = new[] { 103, 104 } }));
+        Assert.Empty(List(fg, "items"));
+        Assert.Equal(2, List(fg, "skipped").Count(s => Text(s, "reason")!.Contains("Cancelled / Closed")));
+        var saved = await Planner.PostAsJsonAsync("/api/ppc/production-plans", new { name = "Closed", options = Options, version = 0, lines = new[] { new { soDocEntry = 103, soLineNum = 0, quantity = 1 } } });
+        Assert.False(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
     }
 }

@@ -13,7 +13,7 @@ test('a job card opens as a shop-floor document and records start, pause, resume
   // step 20 says why it cannot start yet
   await page.goto(`/ppc/job-cards/${second.id}`);
   await expect(page.getByRole('heading', { name: second.number })).toBeVisible();
-  await expect(page.locator('[data-section="blocked"]')).toContainText('Waiting for step 10');
+  await expect(page.locator('[data-section="blocked"]')).toContainText('cannot start before step 10');
 
   // open step 10 from the work order's job card list
   await page.goto(`/ppc/work-orders/${order.id}?tab=${encodeURIComponent('Job Cards')}`);

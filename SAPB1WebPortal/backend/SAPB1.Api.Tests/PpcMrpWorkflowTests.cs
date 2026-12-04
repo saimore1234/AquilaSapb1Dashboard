@@ -376,7 +376,8 @@ public sealed class PpcMrpWorkflowTests : IClassFixture<PpcApi>
         var doc = await Doc(9002);
         var p = await Data(Planner.PostAsJsonAsync($"/api/ppc/mrp-runs/{Id(doc)}/recalculate", new { version = Version(doc) }));
         Assert.Equal(("Purchase", 10m), (Text(Req(p, "U-ITEM"), "action"), Num(Req(p, "U-ITEM"), "proposed")));
-        Assert.Empty(p.GetProperty("approvalBlockers").EnumerateArray());
+        // the only thing left before approval: no supplier is known for U-ITEM, so it shows Missing Supplier (never an arbitrary supplier)
+        Assert.StartsWith("U-ITEM: Missing Supplier", Assert.Single(p.GetProperty("approvalBlockers").EnumerateArray()).GetString());
     }
 
     [Fact]

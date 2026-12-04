@@ -8,7 +8,11 @@ namespace SAPB1.Api.Services.Ppc.Execution;
 /// <summary>One component of a job card and what has happened to it on that card. Every figure is summed from posted material movements.</summary>
 public record CardMaterialBalance(string ItemCode, string? ItemName, string? Uom, bool Stocked, decimal Required, decimal ScrapAllowance,
     decimal Transferred, decimal Issued, decimal Consumed, decimal Returned, decimal InWip, decimal Consumable, decimal Returnable, decimal PendingTransfer,
-    decimal AvailableAtSource, string State);
+    decimal AvailableAtSource, string State)
+{
+    /// <summary>What the card still has to consume to meet its requirement (never below zero; using less is allowed).</summary>
+    public decimal Remaining => Math.Max(0, Required - Consumed);
+}
 
 /// <param name="Mode">JobCard (the card owns its material), WorkOrder (material is handled on the work order) or SkipTransfer (issued straight from the source warehouse).</param>
 public record CardMaterialView(int JobCardId, string Number, int WorkOrderId, string WorkOrderNumber, string Status, string Mode, string Backflush, decimal CardQuantity,
@@ -75,10 +79,11 @@ public partial class JobCardExecution
             var state = !stocked ? (made.Contains(m.ItemCode) ? "From previous step" : "Not stocked")
                 : c >= required && required > 0 ? "Consumed"
                 : c > 0 ? "Partly consumed"
-                : t - r >= required ? "Transferred"
+                : t - r >= required ? "Transferred – ready for consumption"
                 : t - r > 0 ? "Partly transferred" : "Pending";
+            // in WIP is what was transferred to the card and neither consumed nor returned: consumption draws on it directly
             result.Add(new CardMaterialBalance(m.ItemCode, m.ItemName, m.Uom, stocked, required, allowance, t, i, c, r,
-                Math.Max(0, t - r - i), Math.Max(0, t - r - c), Math.Max(0, t - r - i), pending,
+                Math.Max(0, t - r - c), Math.Max(0, t - r - c), Math.Max(0, t - r - i), pending,
                 source is null ? 0 : stock.GetValueOrDefault((m.ItemCode.ToUpperInvariant(), source.ToUpperInvariant())), state));
         }
         var cardMode = CardMode(order);
@@ -93,7 +98,7 @@ public partial class JobCardExecution
             order.SourceWarehouse, order.WipWarehouse, blockers.Count == 0, blockers, result, movements, posting);
     }
 
-    /// <summary>Consumes material of this card for its operation. Material that is in WIP but not yet issued to the card is issued first, in the same request.</summary>
+    /// <summary>Records the card's actual consumption straight from the material transferred to it (in WIP); no separate issue is needed.</summary>
     public Task<CardMaterialView> ConsumeAsync(string company, int cardId, CardMoveInput input, string user) => CardMovesAsync(company, cardId, input, "Consumption", user);
 
     /// <summary>Sends unused material of this card back from WIP to the source warehouse. A reason is required.</summary>
@@ -128,31 +133,7 @@ public partial class JobCardExecution
             var qty = lines[n].Quantity;
             var batches = lines[n].Batches is { Count: > 0 } chosen ? chosen : null;
             if (type == "Consumption")
-            {
-                // a retry of a line already consumed must not issue again; MoveAsync sees the same key and stores nothing
-                var done = await Run(db => db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.PpcMaterialMovements WHERE CompanyCode = @company AND RequestKey = @k", new { company, k = $"{key}:C{n}" }));
-                if (done == 0)
-                {
-                    if (batches is null)
-                    {
-                        var b = await Run(db => MaterialService.CardBalanceAsync(db, null, company, cardId, item));
-                        var issue = Math.Max(0, qty - (b.Issued - b.Consumed));
-                        if (issue > 0)
-                            await _materials.MoveAsync(company, order.Id, new MovementInput($"{key}:I{n}", "Issue", item, issue, null, null, cardId, null, null, reason, null, input.MovementDate), user);
-                    }
-                    else
-                    {
-                        // issue to the card exactly the part of each chosen batch that is not issued yet, so the consumption takes the same batches
-                        var issued = (await Run(db => MaterialService.WipBucketsAsync(db, null, company, order, cardId, item, "Consumption")))
-                            .ToDictionary(x => x.BatchNo?.ToUpperInvariant() ?? "", x => x.Room);
-                        var issue = batches.Select(x => new BatchAllocation(x.BatchNo, Math.Max(0, x.Quantity - issued.GetValueOrDefault(x.BatchNo?.Trim().ToUpperInvariant() ?? ""))))
-                            .Where(x => x.Quantity > 0).ToList();
-                        if (issue.Count > 0)
-                            await _materials.MoveAsync(company, order.Id, new MovementInput($"{key}:I{n}", "Issue", item, issue.Sum(x => x.Quantity), null, null, cardId, null, null, reason, null, input.MovementDate, issue), user);
-                    }
-                }
                 await _materials.MoveAsync(company, order.Id, new MovementInput($"{key}:C{n}", "Consumption", item, qty, null, null, cardId, null, null, reason, null, input.MovementDate, batches), user);
-            }
             else
                 await _materials.MoveAsync(company, order.Id, new MovementInput($"{key}:R{n}", "Return", item, qty, null, Text(input.ToWarehouse, "Destination warehouse", 20), cardId, null, null, reason, null, input.MovementDate, batches), user);
         }
@@ -185,32 +166,5 @@ public partial class JobCardExecution
         }
         if (missing.Count > 0)
             throw new PpcConflictException($"JC-{cardId:D6} is not ready: material is transferred against job cards and this card has not received all it needs: {string.Join(", ", missing)}. Transfer the material to the job card first.");
-    }
-
-    /// <summary>Job card mode with manual consumption: before completion, the card must have consumed its components for the units it reported.</summary>
-    internal static async Task EnsureConsumedAsync(IDbConnection db, IDbTransaction tx, ICompanyConnectionFactory sapFactory, string company, WorkOrder order, int cardId)
-    {
-        if (!CardMode(order) || order.Backflush != "Manual") return;
-        var card = await CardRowAsync(db, tx, company, cardId);
-        if (card.Quantity <= 0) return;
-        var reported = await db.ExecuteScalarAsync<decimal>("SELECT ISNULL(SUM(GoodQty + RejectedQty), 0) FROM dbo.PpcProductionReports WHERE CompanyCode = @company AND JobCardId = @cardId AND ReversedAt IS NULL",
-            new { company, cardId }, tx);
-        if (reported <= 0) return;
-        var lines = OwnLines(order, card);
-        var made = order.Operations.Where(o => o.Sequence < card.Sequence && o.OutputItemCode is not null).Select(o => o.OutputItemCode!).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var codes = lines.Select(l => l.M.ItemCode).Where(c => !made.Contains(c)).ToArray();
-        if (codes.Length == 0) return;
-        HashSet<string> notStocked;
-        using (var sap = sapFactory.CreateConnection())
-            notStocked = (await sap.QueryAsync<string>("SELECT ItemCode FROM OITM WHERE InvntItem = 'N' AND ItemCode IN @codes", new { codes })).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var missing = new List<string>();
-        foreach (var (m, required, _) in lines.Where(l => codes.Contains(l.M.ItemCode, StringComparer.OrdinalIgnoreCase) && !notStocked.Contains(l.M.ItemCode)))
-        {
-            var due = decimal.Round(required * Math.Min(1m, reported / card.Quantity), 6);
-            var b = await MaterialService.CardBalanceAsync(db, tx, company, cardId, m.ItemCode);
-            if (b.Consumed < due) missing.Add($"{m.ItemCode} ({Q(b.Consumed)} of {Q(due)})");
-        }
-        if (missing.Count > 0)
-            throw new PpcConflictException($"JC-{cardId:D6} cannot be completed: consumption is manual and the material for the {Q(reported)} units reported has not been consumed: {string.Join(", ", missing)}. Record the consumption on the job card first.");
     }
 }

@@ -29,6 +29,9 @@ const STATUS: Record<string, [Tone, string?]> = {
   // planning words
   Make: ['info'], Buy: ['warning'], Manufacture: ['info'], Purchase: ['warning'], Subcontract: ['brand'], NonPlanning: ['neutral', 'Non-planning'],
   Urgent: ['danger'], High: ['warning'], Normal: ['neutral'], Low: ['neutral'],
+  // sales order planning state (production plan and MRP routes, counted once)
+  'Not Planned': ['neutral'], 'Partially Planned': ['warning'], 'MRP Processed': ['brand'], 'PPC / Production Plan Processed': ['info'], 'Fully Planned': ['success'],
+  'Work Order Created': ['info'], 'In Production': ['warning'], 'Cancelled / Closed': ['neutral'], 'Planning Exception': ['danger'], 'Missing Supplier': ['danger'],
   // sources
   SAP: ['info'], Portal: ['brand'], MRP: ['brand'], Manual: ['neutral'],
   // execution modes

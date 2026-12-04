@@ -22,6 +22,8 @@ public class RoutingLine
     public bool QualityCheck { get; set; }
     public string? Instructions { get; set; }
     public string? Remarks { get; set; }
+    /// <summary>May start on the good units the previous mandatory step has handed over, before that step is completed.</summary>
+    public bool AllowOverlap { get; set; }
 }
 
 public class Routing
@@ -89,7 +91,7 @@ public class RoutingService
         var routing = await db.QuerySingleOrDefaultAsync<Routing>($"SELECT {Columns} FROM dbo.PpcRoutings r WHERE r.CompanyCode = @company AND r.Id = @id", new { company, id }, tx)
                       ?? throw new KeyNotFoundException("Routing not found.");
         routing.Lines = (await db.QueryAsync<RoutingLine>(
-            "SELECT Sequence, OperationId, OperationCode, OperationName, WorkstationId, WorkstationName, SetupMinutes, RunMinutes, OperatorCount, Mandatory, QualityCheck, Instructions, Remarks " +
+            "SELECT Sequence, OperationId, OperationCode, OperationName, WorkstationId, WorkstationName, SetupMinutes, RunMinutes, OperatorCount, Mandatory, QualityCheck, Instructions, Remarks, AllowOverlap " +
             "FROM dbo.PpcRoutingOperations WHERE CompanyCode = @company AND RoutingId = @id ORDER BY Sequence", new { company, id }, tx)).ToList();
         return routing;
     }
@@ -185,12 +187,12 @@ public class RoutingService
                 stationName = station.Name;
             }
             await db.ExecuteAsync(@"INSERT INTO dbo.PpcRoutingOperations (RoutingId, CompanyCode, Sequence, OperationId, OperationCode, OperationName, WorkstationId, WorkstationName,
-                    SetupMinutes, RunMinutes, OperatorCount, Mandatory, QualityCheck, Instructions, Remarks)
-                VALUES (@id, @company, @Sequence, @OperationId, @code, @name, @WorkstationId, @stationName, @SetupMinutes, @RunMinutes, @OperatorCount, @Mandatory, @QualityCheck, @instructions, @remarks)",
+                    SetupMinutes, RunMinutes, OperatorCount, Mandatory, QualityCheck, Instructions, Remarks, AllowOverlap)
+                VALUES (@id, @company, @Sequence, @OperationId, @code, @name, @WorkstationId, @stationName, @SetupMinutes, @RunMinutes, @OperatorCount, @Mandatory, @QualityCheck, @instructions, @remarks, @AllowOverlap)",
                 new
                 {
                     id, company, line.Sequence, line.OperationId, code = operation.Code, name = operation.Name, line.WorkstationId, stationName, line.SetupMinutes, line.RunMinutes,
-                    line.OperatorCount, line.Mandatory, line.QualityCheck, instructions = Trimmed(line.Instructions, "Instructions", 2000), remarks = Trimmed(line.Remarks, "Step remarks", 500)
+                    line.OperatorCount, line.Mandatory, line.QualityCheck, line.AllowOverlap, instructions = Trimmed(line.Instructions, "Instructions", 2000), remarks = Trimmed(line.Remarks, "Step remarks", 500)
                 }, tx);
         }
     }
@@ -261,8 +263,8 @@ public class RoutingService
             else await EnsureNewCodeAsync(db, tx, company, code);
             var created = await InsertHeaderAsync(db, tx, company, source, code ?? source.Code, versionNo, user);
             // steps are copied as they are; saving or activating the draft re-checks every operation and workstation
-            await db.ExecuteAsync(@"INSERT INTO dbo.PpcRoutingOperations (RoutingId, CompanyCode, Sequence, OperationId, OperationCode, OperationName, WorkstationId, WorkstationName, SetupMinutes, RunMinutes, OperatorCount, Mandatory, QualityCheck, Instructions, Remarks)
-                SELECT @created, CompanyCode, Sequence, OperationId, OperationCode, OperationName, WorkstationId, WorkstationName, SetupMinutes, RunMinutes, OperatorCount, Mandatory, QualityCheck, Instructions, Remarks
+            await db.ExecuteAsync(@"INSERT INTO dbo.PpcRoutingOperations (RoutingId, CompanyCode, Sequence, OperationId, OperationCode, OperationName, WorkstationId, WorkstationName, SetupMinutes, RunMinutes, OperatorCount, Mandatory, QualityCheck, Instructions, Remarks, AllowOverlap)
+                SELECT @created, CompanyCode, Sequence, OperationId, OperationCode, OperationName, WorkstationId, WorkstationName, SetupMinutes, RunMinutes, OperatorCount, Mandatory, QualityCheck, Instructions, Remarks, AllowOverlap
                 FROM dbo.PpcRoutingOperations WHERE CompanyCode = @company AND RoutingId = @id", new { created, company, id }, tx);
             await MasterDb.LogAsync(db, tx, company, "routings", created, code is null ? "New version" : "Copied", $"From {source.Code} v{source.VersionNo}", user);
             return created;

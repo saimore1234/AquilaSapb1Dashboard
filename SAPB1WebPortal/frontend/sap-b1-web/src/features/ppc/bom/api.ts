@@ -11,7 +11,7 @@ export interface BomLine {
 }
 export interface BomOperation {
   sequence: number; operationId: number; operationCode: string; operationName: string; workstationId: number; workstationName: string; setupMinutes: number; runMinutes: number;
-  batchSize: number; fixedTime?: boolean; hourRate: number; mandatory: boolean; qualityCheck: boolean; dependsOnSeq: number | null; instructions: string | null;
+  batchSize: number; fixedTime?: boolean; hourRate: number; mandatory: boolean; qualityCheck: boolean; dependsOnSeq: number | null; instructions: string | null; allowOverlap?: boolean;
 }
 export interface BomDocument {
   source: BomSource; id: number | null; code: string; versionNo: number; itemCode: string; itemName: string | null; uom: string | null; quantity: number; status: string; isDefault: boolean;
@@ -31,7 +31,7 @@ export interface BomCosting {
 export interface BomLineInput { lineNo: number | null; itemCode: string; quantity: number; scrapPercent: number; warehouse: string | null; rate: number | null; operationSeq: number | null; remarks: string | null }
 export interface BomOperationInput {
   sequence: number; operationId: number; workstationId: number | null; setupMinutes: number; runMinutes: number; batchSize: number | null; hourRate: number | null;
-  mandatory: boolean; qualityCheck: boolean; dependsOnSeq: number | null; instructions: string | null; fixedTime?: boolean;
+  mandatory: boolean; qualityCheck: boolean; dependsOnSeq: number | null; instructions: string | null; fixedTime?: boolean; allowOverlap?: boolean;
 }
 export interface BomInput {
   itemCode: string; quantity: number; effectiveFrom: string | null; effectiveTo: string | null; multiLevel: boolean; instructions: string | null; remarks: string | null;

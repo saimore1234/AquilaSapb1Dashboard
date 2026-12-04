@@ -34,10 +34,10 @@ test('a work order is reviewed, changed, released with its job cards and traced 
 
   // ---- release and make the job cards in one step; nothing is made twice
   page.once('dialog', (d) => d.accept());
-  await page.getByRole('button', { name: 'Release and make job cards' }).click();
+  await page.locator('[data-action="release"]').click();
   await expect(page.getByRole('tab', { name: 'Job Cards', selected: true })).toBeVisible();
   await expect(page.locator('tr[data-card^="JC-"]')).toHaveCount(2);
-  await expect(page.getByRole('button', { name: 'Release and make job cards' })).toHaveCount(0);
+  await expect(page.locator('[data-action="release"]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Generate job cards for all operations' })).toHaveCount(0);
   const saved = await a.get(`/api/ppc/work-orders/${order.id}`);
   expect([saved.status, saved.jobCards.length]).toEqual(['Released', 2]);
@@ -51,8 +51,10 @@ test('a work order is reviewed, changed, released with its job cards and traced 
   const costing = page.locator('[data-panel="costing"]');
   await expect(costing.locator('[data-cost="Planned total"]')).toBeVisible();
   await expect(costing).toContainText('labour cost is not calculated');   // no labour rate on the workstation: unknown, not zero
-  await page.getByRole('tab', { name: 'Documents' }).click();
-  await expect(page.locator('[data-panel="documents"]').getByRole('link', { name: saved.jobCards[0].number })).toBeVisible();
+  await page.getByRole('tab', { name: 'Connections' }).click();
+  const links = page.locator('[data-panel="connections"]');
+  await expect(links.locator('[data-connection="Job cards"]').getByRole('link', { name: saved.jobCards[0].number })).toBeVisible();
+  await expect(links.locator('[data-connection="BOM"]').getByRole('link')).toHaveAttribute('href', /\/ppc\/bom\/portal\/\d+$/);
   await page.getByRole('tab', { name: 'Audit History' }).click();
   await expect(page.getByText('Material amended').first()).toBeVisible();
 

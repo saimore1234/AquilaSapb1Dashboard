@@ -95,7 +95,7 @@ export default function PpcRoutingDetail() {
     setDirty(true);
   };
   const addStep = () => {
-    setSteps((s) => [...s, { key: nextKey++, sequence: Math.max(0, ...s.map((l) => l.sequence)) + 10, operationId: 0, workstationId: null, setupMinutes: 0, runMinutes: 0, operatorCount: 1, mandatory: true, qualityCheck: false, instructions: null, remarks: null }]);
+    setSteps((s) => [...s, { key: nextKey++, sequence: Math.max(0, ...s.map((l) => l.sequence)) + 10, operationId: 0, workstationId: null, setupMinutes: 0, runMinutes: 0, operatorCount: 1, mandatory: true, qualityCheck: false, allowOverlap: false, instructions: null, remarks: null }]);
     setDirty(true);
   };
   const chooseOperation = (step: Step, op: Row | undefined) => {
@@ -185,9 +185,9 @@ export default function PpcRoutingDetail() {
         {(operations.error || stations.error) && <p className="text-danger text-sm px-4">{operations.error || stations.error}</p>}
         <div className="overflow-x-auto">
           <table className="sheet">
-            <thead><tr><th>Seq</th><th>Operation</th><th>Workstation</th><th>Setup min</th><th>Run min</th><th>Planned</th><th>Operators</th><th>Mandatory</th><th>QC</th><th>Instructions</th><th>Remarks</th>{editable && <th>Order</th>}</tr></thead>
+            <thead><tr><th>Seq</th><th>Operation</th><th>Workstation</th><th>Setup min</th><th>Run min</th><th>Planned</th><th>Operators</th><th>Mandatory</th><th>QC</th><th title="Allow overlap: this operation may start on the units the previous operation has already handed over, before that operation is completed">Overlap</th><th>Instructions</th><th>Remarks</th>{editable && <th>Order</th>}</tr></thead>
             <tbody>
-              {steps.length === 0 && <tr><td colSpan={12} className="px-3 py-6 text-center text-sm text-ink-tertiary">No operations yet.</td></tr>}
+              {steps.length === 0 && <tr><td colSpan={13} className="px-3 py-6 text-center text-sm text-ink-tertiary">No operations yet.</td></tr>}
               {steps.map((l, i) => (
                 <tr key={l.key} className="border-b border-border align-top" draggable={editable} onDragStart={() => setDrag(i)} onDragOver={(e) => editable && e.preventDefault()} onDrop={() => { if (drag !== null) move(drag, i); setDrag(null); }}>
                   <td className="px-2 py-1">{num(l.key, 'sequence', l.sequence)}</td>
@@ -211,6 +211,7 @@ export default function PpcRoutingDetail() {
                   <td className="px-2 py-1">{num(l.key, 'operatorCount', l.operatorCount)}</td>
                   <td className="px-3 py-2"><input type="checkbox" aria-label="Mandatory" disabled={!editable} checked={l.mandatory} onChange={(e) => setStep(l.key, { mandatory: e.target.checked })} /></td>
                   <td className="px-3 py-2"><input type="checkbox" aria-label="Quality check required" disabled={!editable} checked={l.qualityCheck} onChange={(e) => setStep(l.key, { qualityCheck: e.target.checked })} /></td>
+                  <td className="px-3 py-2"><input type="checkbox" aria-label="Allow overlap" title={'Allow overlap: this operation may start on the units the previous operation has already handed over, before that operation is completed'} disabled={!editable} checked={!!l.allowOverlap} onChange={(e) => setStep(l.key, { allowOverlap: e.target.checked })} /></td>
                   <td className="px-2 py-1"><input className="ctl w-56" aria-label="Instructions" maxLength={2000} disabled={!editable} value={l.instructions ?? ''} onChange={(e) => setStep(l.key, { instructions: e.target.value || null })} /></td>
                   <td className="px-2 py-1"><input className="ctl w-40" aria-label="Step remarks" maxLength={500} disabled={!editable} value={l.remarks ?? ''} onChange={(e) => setStep(l.key, { remarks: e.target.value || null })} /></td>
                   {editable && (

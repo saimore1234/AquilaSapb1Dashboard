@@ -113,6 +113,7 @@ const PpcSystemStatus = lazy(() => import('./features/ppc/pages/PpcSystemStatus'
 const PpcMaterialTransferDoc = lazy(() => import('./features/ppc/pages/PpcMaterialTransferDoc'));
 const PpcMaterialRequests = lazy(() => import('./features/ppc/pages/PpcMaterialRequests'));
 const PpcBatchTrace = lazy(() => import('./features/ppc/pages/PpcBatchTrace'));
+const PpcManufacturingSettings = lazy(() => import('./features/ppc/pages/PpcManufacturingSettings'));
 const PpcTransferDocuments = lazy(() => import('./features/ppc/pages/PpcMaterialTransferDoc').then((m) => ({ default: m.PpcTransferDocuments })));
 const PpcBomList = lazy(() => import('./features/ppc/pages/PpcBomList'));
 const PpcBomEditor = lazy(() => import('./features/ppc/pages/PpcBomEditor'));
@@ -301,6 +302,7 @@ export default function App() {
           <Route path="ppc/work-orders/:id/edit" element={<PpcWorkOrderWizard />} />
           <Route path="ppc/work-orders/:id/transfer" element={<PpcMaterialTransferDoc />} />
           <Route path="ppc/material-transfers" element={<PpcTransferDocuments />} />
+          <Route path="ppc/manufacturing-settings" element={<PpcManufacturingSettings />} />
           <Route path="ppc/batch-trace" element={<PpcBatchTrace />} />
           <Route path="ppc/material-requests" element={<PpcMaterialRequests />} />
           <Route path="ppc/job-cards" element={<PpcJobCards />} />

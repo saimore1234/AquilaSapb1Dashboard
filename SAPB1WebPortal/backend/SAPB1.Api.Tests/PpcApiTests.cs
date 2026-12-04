@@ -233,6 +233,15 @@ public sealed class PpcApi : IDisposable
         var productionPlanScript = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "033_PpcProductionPlanning.sql"));
         _holder.Execute(Portal(productionPlanScript));
         _holder.Execute(Portal(productionPlanScript));
+        var workOrderDemandScript = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "034_PpcWorkOrderDemand.sql"));
+        _holder.Execute(Portal(workOrderDemandScript));
+        _holder.Execute(Portal(workOrderDemandScript));
+        var overlapScript = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "035_PpcOperationOverlap.sql"));
+        _holder.Execute(Portal(overlapScript));
+        _holder.Execute(Portal(overlapScript));
+        var settingsScript = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "036_PpcManufacturingSettings.sql"));
+        _holder.Execute(Portal(settingsScript));
+        _holder.Execute(Portal(settingsScript));
         _holder.Execute(Portal(@"CREATE TABLE dbo.Users (Username NVARCHAR(100), DisplayName NVARCHAR(200), IsActive BIT);
             INSERT INTO dbo.Users VALUES ('ravi', 'Ravi', 1), ('meena', 'Meena', 1), ('gone', 'Left', 0), ('operator-user', 'Operator', 1);"));
 
@@ -319,7 +328,7 @@ public sealed class PpcApi : IDisposable
     }
 
     /// <summary>Empties work orders, job cards and reports.</summary>
-    public void ClearExecution() => _holder.Execute(Portal("DELETE FROM dbo.PpcSemiFinishedMoves; DELETE FROM dbo.PpcWorkOrderAmendments; DELETE FROM dbo.PpcOperationAllocations; DELETE FROM dbo.PpcJobCardMaterialRequestLines; DELETE FROM dbo.PpcJobCardMaterialRequests; DELETE FROM dbo.PpcMaterialTransfers; DELETE FROM dbo.PpcScheduleRevisions; DELETE FROM dbo.PpcReworkOrders; DELETE FROM dbo.PpcScrapEntries; DELETE FROM dbo.PpcQualityResults; DELETE FROM dbo.PpcQualityInspections; DELETE FROM dbo.PpcQualityTemplateParams; DELETE FROM dbo.PpcQualityTemplates; DELETE FROM dbo.PpcJobCardTimeLogs; DELETE FROM dbo.PpcFinishedGoodsReceipts; DELETE FROM dbo.PpcMaterialMovements; DELETE FROM dbo.PpcProductionReports; DELETE FROM dbo.PpcJobCards; DELETE FROM dbo.PpcWorkOrderOperations; DELETE FROM dbo.PpcWorkOrderMaterials; DELETE FROM dbo.PpcWorkOrders; DELETE FROM dbo.PpcBomOperations; DELETE FROM dbo.PpcBomItems; DELETE FROM dbo.PpcBoms;"));
+    public void ClearExecution() => _holder.Execute(Portal("DELETE FROM dbo.PpcManufacturingSettings; DELETE FROM dbo.PpcSemiFinishedMoves; DELETE FROM dbo.PpcWorkOrderAmendments; DELETE FROM dbo.PpcOperationAllocations; DELETE FROM dbo.PpcJobCardMaterialRequestLines; DELETE FROM dbo.PpcJobCardMaterialRequests; DELETE FROM dbo.PpcMaterialTransfers; DELETE FROM dbo.PpcScheduleRevisions; DELETE FROM dbo.PpcReworkOrders; DELETE FROM dbo.PpcScrapEntries; DELETE FROM dbo.PpcQualityResults; DELETE FROM dbo.PpcQualityInspections; DELETE FROM dbo.PpcQualityTemplateParams; DELETE FROM dbo.PpcQualityTemplates; DELETE FROM dbo.PpcJobCardTimeLogs; DELETE FROM dbo.PpcFinishedGoodsReceipts; DELETE FROM dbo.PpcMaterialMovements; DELETE FROM dbo.PpcProductionReports; DELETE FROM dbo.PpcJobCards; DELETE FROM dbo.PpcWorkOrderOperations; DELETE FROM dbo.PpcWorkOrderMaterials; DELETE FROM dbo.PpcWorkOrders; DELETE FROM dbo.PpcBomOperations; DELETE FROM dbo.PpcBomItems; DELETE FROM dbo.PpcBoms;"));
 
     /// <summary>Empties the sales-order MRP tables (and the plans, proposals and work orders handed over from them).</summary>
     public void ClearMrp() => _holder.Execute(Portal("DELETE FROM dbo.PpcPurchaseHistory; DELETE FROM dbo.PpcPurchaseOrderLines; DELETE FROM dbo.PpcPurchaseOrders; DELETE FROM dbo.PpcPurchaseRequestLines; DELETE FROM dbo.PpcPurchaseRequests; DELETE FROM dbo.PpcPurchaseSettings; DELETE FROM dbo.PpcItemSuppliers; DELETE FROM dbo.PpcMrpDecisionAudit; DELETE FROM dbo.PpcMrpItemDecisions; DELETE FROM dbo.PpcMrpSyncRuns; DELETE FROM dbo.PpcOperationAllocations; DELETE FROM dbo.PpcScheduleRevisions; DELETE FROM dbo.PpcMrpNotifications; DELETE FROM dbo.PpcMrpRevisionRequests; DELETE FROM dbo.PpcMrpSalesEvents; DELETE FROM dbo.PpcMrpExceptions; DELETE FROM dbo.PpcMrpRequirements; DELETE FROM dbo.PpcMrpVersions; DELETE FROM dbo.PpcMrpDocs; DELETE FROM dbo.PpcItemPlanning;"));

@@ -14,10 +14,14 @@ import { StatusBadge } from '../kit/status';
 import { CalculationSteps } from '../kit/CalculationSteps';
 import { recommendations } from '../mrp/recommendations';
 import { Breadcrumbs } from '../kit/document';
+import { CategoryBadge, CategoryHeading, CategoryHeadingRow, groupByCategory, type ItemCategory } from '../kit/itemGroups';
 import { Cpu } from 'lucide-react';
 
 const TABS = ['Overview', 'Make / Buy Decisions', 'Sales Order Demand', 'Production Requirements', 'Purchase Requirements', 'Material Requirements', 'BOM Explosion', 'Stock Availability', 'Calculation Details', 'Exceptions', 'Versions', 'Audit History'] as const;
 type Tab = (typeof TABS)[number];
+
+/** From the BOM relationship: the ordered item is the finished good, a node with its own BOM below it a sub-assembly, a leaf a raw material. */
+const nodeCategory = (n: BomNode): ItemCategory => (n.level === 0 ? 'FG' : n.children.length > 0 ? 'SFG' : 'RM');
 
 function Tree({ node }: { node: BomNode }) {
   const [open, setOpen] = useState(node.level < 1);
@@ -25,6 +29,7 @@ function Tree({ node }: { node: BomNode }) {
     <li data-tree-item={node.itemCode}>
       <div className="flex items-center gap-2 py-1 text-sm" style={{ paddingLeft: `${node.level * 1.25}rem` }}>
         {node.children.length ? <button type="button" aria-label={`${open ? 'Collapse' : 'Expand'} ${node.itemCode}`} className="btn-ghost !p-0.5" onClick={() => setOpen(!open)}>{open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}</button> : <span className="w-5" />}
+        <CategoryBadge category={nodeCategory(node)} />
         <span className="font-medium">{node.itemCode}</span><span className="text-ink-tertiary">{node.itemName}</span>
         <span className="badge-neutral">{node.supplyType}</span>
         <span className="tabular-nums">{qty.format(node.required)} {node.uom}</span>
@@ -89,7 +94,7 @@ export default function PpcMrpPreview() {
 
   const reqRow = (r: MrpRequirement, cols: React.ReactNode) => (
     <tr key={r.id} className={`border-b border-border ${r.excluded ? 'opacity-50' : ''}`} data-req={r.itemCode} data-action={r.action} data-level={r.level} data-direct={r.usedIn ? 'no' : 'yes'}>
-      <td className="px-3 py-1.5"><span className="font-medium">{r.itemCode}</span><div className="text-xs text-ink-tertiary">{r.itemName}</div></td>
+      <td className="px-3 py-1.5"><span className="inline-flex items-center gap-1.5"><CategoryBadge category={r.category} /><span className="font-medium">{r.itemCode}</span></span><div className="text-xs text-ink-tertiary">{r.itemName}</div>{r.usedIn && <div className="text-[11px] text-ink-tertiary">for {r.usedIn}</div>}</td>
       {cols}
       <td className="px-3 tabular-nums font-semibold" data-cell="proposed">{qty.format(r.proposed)}{r.excluded && <div className="text-xs text-danger">Excluded: {r.excludeReason}</div>}{r.editedBy && <div className="text-xs text-ink-tertiary">edited by {r.editedBy}</div>}</td>
       {editableReq && <td className="px-3">{(r.action !== 'Sufficient') && <button className="btn-ghost !py-1" onClick={() => setEditing(r)}>Edit</button>}</td>}
@@ -132,6 +137,12 @@ export default function PpcMrpPreview() {
           <div role="alert" className="rounded-lg px-3 py-2 text-sm bg-danger-bg text-danger" data-section="blockers">
             <b>{p.approvalBlockers.length} blocking exception(s) stop the approval.</b> Correct them (Item Planning, BOM) and recalculate, or exclude the item with a reason.
             <ul className="list-disc pl-5">{p.approvalBlockers.slice(0, 5).map((m) => <li key={m}>{m}</li>)}</ul>
+          </div>
+        )}
+        {(p.planOverlaps?.length ?? 0) > 0 && (
+          <div role="alert" className="rounded-lg px-3 py-2 text-sm bg-warning-bg text-warning" data-section="plan-overlaps">
+            <b>Already on a production plan.</b> The same sales order demand must not be planned twice: cancel the production plan line or exclude the item here before approval.
+            <ul className="list-disc pl-5">{p.planOverlaps!.map((m) => <li key={m}>{m}</li>)}</ul>
           </div>
         )}
         {current && version.status === 'PendingReview' && !mayApprove && <p className="text-xs text-ink-tertiary">Only users with the MRP approve permission can approve, return or reject. They have been notified.</p>}
@@ -198,6 +209,21 @@ export default function PpcMrpPreview() {
             <div>MRP status <MrpStatusPill status={doc.status} /> · current v{doc.currentVersionNo}{doc.approvedVersionNo ? ` · approved v${doc.approvedVersionNo}` : ''}</div>
             <div>Planner {doc.planner ?? '—'} · last changed by {doc.updatedBy}</div>
           </div>
+          <div className="card text-sm space-y-3 lg:col-span-2" data-section="item-groups">
+            <h2 className="font-semibold text-ink-primary">Items by group</h2>
+            <div className="grid gap-4 md:grid-cols-3">
+              {groupByCategory(p.requirements, (r) => r.category).map((g) => (
+                <div key={g.category} className="space-y-1">
+                  <CategoryHeading category={g.category} count={g.rows.length} />
+                  <ul className="space-y-0.5">{g.rows.map((r) => (
+                    <li key={r.id} className="flex justify-between gap-2" data-group-item={r.itemCode}>
+                      <span><span className="font-medium">{r.itemCode}</span>{r.usedIn && <span className="text-xs text-ink-tertiary"> · for {r.usedIn}</span>}</span>
+                      <span className="tabular-nums text-ink-secondary">{qty.format(r.proposed)} {r.uom ?? ''} <span className="text-xs text-ink-tertiary">{mrpWord(r.action)}</span></span>
+                    </li>))}</ul>
+                </div>
+              ))}
+            </div>
+          </div>
           <div className="card text-sm">
             <h2 className="font-semibold text-ink-primary mb-1">Exceptions</h2>
             {p.exceptions.length === 0 ? 'None.' : <ul className="space-y-1">{p.exceptions.slice(0, 6).map((e) => <li key={e.id}><span className={e.severity === 'Blocking' ? 'badge-danger' : 'badge-warning'}>{e.severity}</span> {e.message}</li>)}</ul>}
@@ -214,31 +240,33 @@ export default function PpcMrpPreview() {
 
       {tab === 'Production Requirements' && (
         <div className="card p-0 overflow-x-auto"><table className="sheet" data-table="production"><thead><tr><th>Item</th><th>Action</th><th>Level</th><th>Required</th><th>Available stock</th><th>Committed elsewhere</th><th>Existing production</th><th>Net</th><th>BOM</th><th>Required by</th><th>Start by</th><th>Proposed</th>{editableReq && <th />}</tr></thead>
-          <tbody>{make.map((r) => reqRow(r, <>
+          <tbody>{groupByCategory(make, (r) => r.category).map((g) => [<CategoryHeadingRow key={g.category} category={g.category} count={g.rows.length} colSpan={editableReq ? 13 : 12} />, ...g.rows.map((r) => reqRow(r, <>
             <td className="px-3">{mrpWord(r.action)}</td><td className="px-3">{r.level}</td><td className="px-3 tabular-nums">{qty.format(r.gross)}</td><td className="px-3 tabular-nums">{qty.format(r.fromStock)}</td>
             <td className="px-3 tabular-nums">{qty.format(r.otherCommitted)}</td><td className="px-3 tabular-nums">{qty.format(r.openProduction)}</td><td className="px-3 tabular-nums" data-cell="net">{qty.format(r.net)}</td>
-            <td className="px-3 text-xs">{r.bomSource} {r.bomRef}{r.bomVersion ? ` v${r.bomVersion}` : ''}</td><td className="px-3">{day(r.requiredDate)}</td><td className={`px-3 ${r.isLate ? 'text-danger' : ''}`}>{day(r.orderDate)}</td></>))}
+            <td className="px-3 text-xs">{r.bomSource} {r.bomRef}{r.bomVersion ? ` v${r.bomVersion}` : ''}</td><td className="px-3">{day(r.requiredDate)}</td><td className={`px-3 ${r.isLate ? 'text-danger' : ''}`}>{day(r.orderDate)}</td></>))])}
             {make.length === 0 && <tr><td colSpan={13} className="px-3 py-6 text-center text-sm text-ink-tertiary">Nothing to manufacture.</td></tr>}</tbody></table></div>
       )}
 
       {tab === 'Purchase Requirements' && (
         <div className="card p-0 overflow-x-auto"><table className="sheet" data-table="purchase"><thead><tr><th>Item</th><th>Gross</th><th>Available stock</th><th>Open purchase orders</th><th>Incoming used</th><th>Net</th><th>Supplier</th><th>Lead time</th><th>Required by</th><th>Order by</th><th>Proposed</th>{editableReq && <th />}</tr></thead>
-          <tbody>{buy.map((r) => reqRow(r, <>
+          <tbody>{groupByCategory(buy, (r) => r.category).map((g) => [<CategoryHeadingRow key={g.category} category={g.category} count={g.rows.length} colSpan={editableReq ? 12 : 11} />, ...g.rows.map((r) => reqRow(r, <>
             <td className="px-3 tabular-nums">{qty.format(r.gross)}</td><td className="px-3 tabular-nums">{qty.format(r.fromStock)}</td><td className="px-3 tabular-nums">{qty.format(r.openPurchase)}</td><td className="px-3 tabular-nums">{qty.format(r.fromSupply)}</td>
-            <td className="px-3 tabular-nums" data-cell="net">{qty.format(r.net)}</td><td className="px-3">{r.vendorName ?? r.vendorCode ?? '—'}</td><td className="px-3">{r.leadTimeDays} d</td><td className="px-3">{day(r.requiredDate)}</td><td className={`px-3 ${r.isLate ? 'text-danger' : ''}`}>{day(r.orderDate)}</td></>))}
+            <td className="px-3 tabular-nums" data-cell="net">{qty.format(r.net)}</td><td className="px-3">{r.vendorName ?? r.vendorCode ?? '—'}</td><td className="px-3">{r.leadTimeDays} d</td><td className="px-3">{day(r.requiredDate)}</td><td className={`px-3 ${r.isLate ? 'text-danger' : ''}`}>{day(r.orderDate)}</td></>))])}
             {buy.length === 0 && <tr><td colSpan={12} className="px-3 py-6 text-center text-sm text-ink-tertiary">Nothing to purchase.</td></tr>}</tbody></table></div>
       )}
 
       {tab === 'Material Requirements' && (
         <div className="card p-0 overflow-x-auto"><table className="sheet" data-table="materials"><thead><tr><th>Component</th><th>Parent</th><th>Type</th><th>Gross</th><th>On hand</th><th>Committed elsewhere</th><th>Incoming</th><th>Net</th><th>Warehouse</th><th>Required by</th><th>Shortage</th></tr></thead>
-          <tbody>{material.map((r) => <tr key={r.id} className="border-b border-border" data-material={r.itemCode}><td className="px-3 py-1.5">{r.itemCode}<div className="text-xs text-ink-tertiary">{r.itemName}</div></td><td className="px-3 text-xs">{r.usedIn}</td><td className="px-3">{r.itemType}</td>
+          <tbody>{groupByCategory(material, (r) => r.category).map((g) => [<CategoryHeadingRow key={g.category} category={g.category} count={g.rows.length} colSpan={11} />, ...g.rows.map((r) => <tr key={r.id} className="border-b border-border" data-material={r.itemCode}><td className="px-3 py-1.5"><span className="inline-flex items-center gap-1.5"><CategoryBadge category={r.category} />{r.itemCode}</span><div className="text-xs text-ink-tertiary">{r.itemName}</div></td><td className="px-3 text-xs">{r.usedIn}</td><td className="px-3">{r.itemType}</td>
             <td className="px-3 tabular-nums">{qty.format(r.gross)}</td><td className="px-3 tabular-nums">{qty.format(r.onHand)}</td><td className="px-3 tabular-nums">{qty.format(r.otherCommitted)}</td><td className="px-3 tabular-nums">{qty.format(r.openPurchase + r.openProduction)}</td>
-            <td className="px-3 tabular-nums">{qty.format(r.net)}</td><td className="px-3">{r.warehouse}</td><td className="px-3">{day(r.requiredDate)}</td><td className="px-3">{r.net > 0 ? <span className="badge-danger">Short</span> : <span className="badge-success">Covered</span>}</td></tr>)}</tbody></table></div>
+            <td className="px-3 tabular-nums">{qty.format(r.net)}</td><td className="px-3">{r.warehouse}</td><td className="px-3">{day(r.requiredDate)}</td><td className="px-3">{r.net > 0 ? <span className="badge-danger">Short</span> : <span className="badge-success">Covered</span>}</td></tr>)])}
+            {material.length === 0 && <tr><td colSpan={11} className="px-3 py-6 text-center text-sm text-ink-tertiary">No components: the sales order items have no BOM below them.</td></tr>}</tbody></table></div>
       )}
 
       {tab === 'BOM Explosion' && (
         <div className="card" data-section="tree">
-          <p className="text-xs text-ink-tertiary mb-2">Each sales order item, and why every component is needed. Quantities are before stock is considered.</p>
+          <p className="text-xs text-ink-tertiary mb-2">Each sales order item, and why every component is needed. Quantities are before stock is considered.
+            <span className="ml-2 inline-flex items-center gap-1.5"><CategoryBadge category="FG" /> finished good <CategoryBadge category="SFG" /> sub-assembly (own BOM) <CategoryBadge category="RM" /> raw material</span></p>
           <ul>{p.tree.map((n, i) => <Tree key={`${n.itemCode}-${i}`} node={n} />)}</ul>
         </div>
       )}

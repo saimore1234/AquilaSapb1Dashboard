@@ -100,6 +100,8 @@ public class MrpSyncCoordinator
             if (await held.ExecuteScalarAsync<int>("DECLARE @r int; EXEC @r = sp_getapplock @Resource = @resource, @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 0; SELECT @r;",
                     new { resource = "mrp-sync:" + company }) < 0)
                 return Busy(trigger);
+            // closing a pooled connection does not end its session, so a session lock would outlive this run: release it explicitly
+            await using var release = new AppLockRelease(held, "mrp-sync:" + company);
             state.Running = true;
             state.LastAttemptAt = Now;
             var runId = await held.ExecuteScalarAsync<int>("INSERT INTO dbo.PpcMrpSyncRuns (CompanyCode, RunTrigger, Outcome, StartedBy) VALUES (@company, @trigger, 'Running', @user); SELECT CAST(SCOPE_IDENTITY() AS INT);",
@@ -133,6 +135,15 @@ public class MrpSyncCoordinator
         {
             state.Running = false;
             gate.Release();
+        }
+    }
+
+    private sealed class AppLockRelease(System.Data.IDbConnection db, string resource) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            try { await db.ExecuteAsync("EXEC sp_releaseapplock @Resource = @resource, @LockOwner = 'Session';", new { resource }); }
+            catch (SqlException) { /* the connection is gone, and its lock with it */ }
         }
     }
 

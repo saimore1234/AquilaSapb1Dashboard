@@ -13,7 +13,7 @@ test('a job card based work order moves material only through its job cards', as
   // TRADE: RM2 (no operation, so step 10) and RM1 (step 20); 2 units
   const draft = await workOrder(a, { mode: 'JobCard', quantity: 2, release: false });
   const set = await a.put(`/api/ppc/work-orders/${draft.id}/manufacturing-settings`, { transferAgainst: 'JobCard', skipTransfer: false, backflush: 'Manual', fgPerOperation: false, outputItems: null, version: draft.version });
-  const order = await a.put(`/api/ppc/work-orders/${draft.id}/status`, { to: 'Released', version: set.version });
+  const order = await a.put(`/api/ppc/work-orders/${draft.id}/status`, { to: 'Released', version: set.version, generateCards: false });
   const made = await a.post(`/api/ppc/work-orders/${order.id}/job-cards/generate`, { version: order.version });
   const first = made.jobCards.sort((x: { sequence: number }, y: { sequence: number }) => x.sequence - y.sequence)[0];
   const assigned = await a.put(`/api/ppc/job-cards/${first.id}`, { workOrderId: order.id, operationRowId: first.operationRowId, quantity: first.quantity, workstationId: null, operatorName: 'ravi', supervisorName: null, version: first.version });
@@ -58,9 +58,12 @@ test('a job card based work order moves material only through its job cards', as
   await page.getByRole('button', { name: 'Start' }).click();
   await expect(page.getByText('In progress').first()).toBeVisible();
 
-  // consume 1 through the card (issued first, then consumed), then return the other 1 with a reason
+  // consume 1 through the card straight from WIP (no issue step), then return the other 1 with a reason
   await page.getByRole('tab', { name: 'Material Balance' }).click();
-  await page.getByRole('button', { name: 'Record consumption' }).click();
+  await expect(page.locator('[data-card-ready="yes"]')).toHaveText('Material transferred — ready for consumption');
+  await expect(balance.locator('[data-item="RM2"] [data-cell="in-wip"]')).toHaveText('2');
+  await expect(page.getByRole('button', { name: /Issue/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Material Consumption' }).click();
   await page.getByLabel('Consume quantity for RM2').fill('3');
   await expect(page.locator('[data-section="card-consume-form"]')).toContainText('RM2: at most 2');
   await page.getByLabel('Consume quantity for RM2').fill('1');
@@ -76,16 +79,15 @@ test('a job card based work order moves material only through its job cards', as
   // refresh: every quantity and document reference is still there, from the database
   await page.reload();
   await page.getByRole('tab', { name: 'Material Balance' }).click();
-  const cells = balance.locator('[data-item="RM2"] td');
-  // Required, Transferred, Issued, Consumed, Returned, In WIP, Consumable, Returnable
-  await expect(cells.nth(2)).toHaveText('2');
-  await expect(cells.nth(3)).toHaveText('2');
-  await expect(cells.nth(4)).toHaveText('1');
-  await expect(cells.nth(5)).toHaveText('1');
-  await expect(cells.nth(6)).toHaveText('1');
-  await expect(cells.nth(7)).toHaveText('0');
+  const cell = (k: string) => balance.locator(`[data-item="RM2"] [data-cell="${k}"]`);
+  await expect(cell('required')).toHaveText('2');
+  await expect(cell('transferred')).toHaveText('2');
+  await expect(cell('consumed')).toHaveText('1');
+  await expect(cell('returned')).toHaveText('1');
+  await expect(cell('in-wip')).toHaveText('0');
+  await expect(cell('remaining')).toHaveText('1');
   const moves = page.locator('[data-table="card-movements"]');
-  await expect(moves.locator('[data-movement]')).toHaveCount(4);   // transfer, issue, consumption, return
+  await expect(moves.locator('[data-movement]')).toHaveCount(4);   // transfer, the card assignment recorded with the consumption, consumption, return
   await expect(moves.locator('[data-movement="Transfer"]').getByRole('link', { name: /^MT-/ })).toBeVisible();
   await expect(moves).toContainText('Portal only');
 

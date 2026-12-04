@@ -64,7 +64,7 @@ public sealed class PpcMrpDecisionTests : IClassFixture<PpcApi>
     private static decimal Num(JsonElement e, string name) => e.GetProperty(name).GetDecimal();
     private static List<JsonElement> List(JsonElement e, string name) => e.GetProperty(name).EnumerateArray().ToList();
 
-    private async Task SetUp()
+    private async Task SetUp(Func<Task>? beforeSync = null)
     {
         var ws1 = Id(await Data(Planner.PostAsJsonAsync("/api/ppc/workstations", new { code = "WS-1", name = "Mixer one", workstationType = "Mixer", workingHours = 8, costRatePerHour = 50 })));
         var mix = Id(await Data(Planner.PostAsJsonAsync("/api/ppc/operations", new { code = "MIX", name = "Mix", setupTime = 10, runTime = 5, timeUnit = "Minutes", defaultWorkstationId = ws1 })));
@@ -77,6 +77,7 @@ public sealed class PpcMrpDecisionTests : IClassFixture<PpcApi>
         await Data(Planner.PutAsJsonAsync($"/api/ppc/bom/portal/{Id(bom)}/status", new { to = "Active", version = Version(bom) }));
         await Data(Admin.PutAsJsonAsync("/api/ppc/item-planning/M-FG", new { method = "Manufacture", planningEnabled = true, version = 0 }));
         await Data(Admin.PutAsJsonAsync("/api/ppc/item-planning/P-BUY", new { method = "Purchase", planningEnabled = true, orderMultiple = 6, version = 0 }));
+        if (beforeSync is not null) await beforeSync();
         await Data(Planner.PostAsync("/api/ppc/mrp-runs/sync?days=1", null));
     }
 
@@ -198,12 +199,22 @@ public sealed class PpcMrpDecisionTests : IClassFixture<PpcApi>
         p = await Recalculate(id, p);
         Assert.DoesNotContain(List(p, "requirements"), r => Text(r, "itemCode") == "M-SUB");   // a bought item is never exploded, though it has a BOM
         p = await Data(Planner.PostAsJsonAsync($"/api/ppc/mrp-runs/{id}/decisions/submit", new { version = DocVersion(p) }));
+        // a buy without a supplier is shown as Missing Supplier and stops the approval: no purchase request is ever made without one
+        Assert.Null(Text(Decision(p, "M-FG"), "supplierCode"));
+        Assert.Contains(List(p, "approvalBlockers"), b => b.GetString()!.Contains("M-FG: Missing Supplier"));
+        await Data(Approver.PutAsJsonAsync($"/api/ppc/mrp-runs/{id}/status?to=Approved", new { version = DocVersion(p) }), HttpStatusCode.Conflict, "Missing Supplier");
+        Assert.Equal(0m, RequestedQty(id, "M-FG"));
+        // the planner chooses a supplier from SAP's supplier master, then approval goes through
+        Assert.Contains((await Data(Planner.GetAsync("/api/ppc/mrp-runs/supplier-master?search=V"))).EnumerateArray(), s => Text(s, "supplierCode") == "V2");
+        p = await Decide(id, p, "M-FG", "Buy", supplier: "V2");
+        Assert.Equal("Chosen by planner", Text(Decision(p, "M-FG"), "supplierSource"));
+        p = await Data(Planner.PostAsJsonAsync($"/api/ppc/mrp-runs/{id}/decisions/submit", new { version = DocVersion(p) }));
         p = await Approve(id, p);
         Assert.Equal(0m, WorkOrderQty(id, "M-FG"));          // no work order for a bought item
         Assert.Equal(8m, RequestedQty(id, "M-FG"));
-        Assert.Contains(List(p, "exceptions"), e => Text(e, "code") == "MissingSupplier" && Text(e, "itemCode") == "M-FG");
+        Assert.DoesNotContain(List(await Data(Admin.GetAsync($"/api/purchase/portal/requests?mrpId={id}")), "items"), r => r.GetProperty("supplierCode").ValueKind == JsonValueKind.Null);
 
-        var request = List(await Data(Admin.GetAsync($"/api/purchase/portal/requests?mrpId={id}")), "items").Single(r => r.GetProperty("supplierCode").ValueKind == JsonValueKind.Null);
+        var request = List(await Data(Admin.GetAsync($"/api/purchase/portal/requests?mrpId={id}")), "items").Single(r => Text(r, "supplierCode") == "V2");
         var rid = Id(request);
         // only a purchase manager decides; a planner may not
         await Data(Planner.PutAsJsonAsync($"/api/purchase/portal/requests/{rid}/status?to=Approved", new { version = Version(request) }), HttpStatusCode.Forbidden);
@@ -211,9 +222,7 @@ public sealed class PpcMrpDecisionTests : IClassFixture<PpcApi>
         await Data(Buyer.PostAsJsonAsync($"/api/purchase/portal/requests/{rid}/convert", new { version = Version(request) }), HttpStatusCode.Conflict, "only an approved request");
         await Data(Buyer.PutAsJsonAsync($"/api/purchase/portal/requests/{rid}/status?to=Rejected", new { version = Version(request) }), HttpStatusCode.BadRequest, "reason");
         var approved = await Data(Buyer.PutAsJsonAsync($"/api/purchase/portal/requests/{rid}/status?to=Approved", new { version = Version(request), comment = "ok" }));
-        // a line without a supplier cannot become a purchase order
-        await Data(Buyer.PostAsJsonAsync($"/api/purchase/portal/requests/{rid}/convert", new { version = Version(approved) }), HttpStatusCode.Conflict, "Choose a supplier");
-        // ...and an approved request is no longer changed: a new request would be needed. Set the supplier on a fresh draft instead.
+        // an approved request is no longer changed: a new request would be needed. Set the supplier on a fresh draft instead.
         await Data(Buyer.PutAsJsonAsync($"/api/purchase/portal/requests/{rid}/lines/{Id(List(approved, "lines")[0])}/supplier", new { supplierCode = "V2", version = Version(approved) }), HttpStatusCode.Conflict, "only a draft");
 
         // the P-BUY request already has its supplier: approve and convert, twice
@@ -271,6 +280,90 @@ public sealed class PpcMrpDecisionTests : IClassFixture<PpcApi>
         p = await Recalculate(so, p);
         Assert.Contains(List(p, "exceptions"), e => Text(e, "itemCode") == "P-BUY" && Text(e, "severity") == "Blocking");
         await Data(Approver.PutAsJsonAsync($"/api/ppc/mrp-runs/{so}/status?to=Approved", new { version = DocVersion(p) }), HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task The_supplier_is_resolved_from_item_planning_then_the_item_supplier_and_a_buy_without_one_is_missing_supplier()
+    {
+        // 1. P-RAW: Item Planning prefers V2 (SAP's preferred vendor is V1).  2. P-BUY: its default item supplier is V2 (SAP says V1).
+        await SetUp(async () =>
+        {
+            await Data(Admin.PutAsJsonAsync("/api/ppc/item-planning/P-RAW", new { method = "Purchase", planningEnabled = true, preferredSupplier = "V2", version = 0 }));
+            await Data(Planner.PutAsJsonAsync("/api/ppc/item-planning/P-BUY/suppliers/V2", new { isDefault = true }));
+        });
+        var id = Id(await Doc(9000));
+        var p = await Preview(id);
+        var raw = Decision(p, "P-RAW");
+        Assert.Equal(("V2", "Vendor Two", "Item Planning"), (Text(raw, "supplierCode"), Text(raw, "supplierName"), Text(raw, "supplierSource")));
+        var buy = Decision(p, "P-BUY");
+        Assert.Equal(("V2", "Item supplier"), (Text(buy, "supplierCode"), Text(buy, "supplierSource")));
+        // 4. a made item needs no supplier: M-FG has none and nothing is missing
+        var fg = Decision(p, "M-FG");
+        Assert.Equal("Make", Text(fg, "decision"));
+        Assert.Equal(JsonValueKind.Null, fg.GetProperty("supplierCode").ValueKind);
+        Assert.DoesNotContain(List(fg, "problems"), x => x.GetString()!.Contains("Missing Supplier"));
+        Assert.DoesNotContain(List(p, "approvalBlockers"), b => b.GetString()!.Contains("Missing Supplier"));
+
+        // 6. approval makes the purchase requests with the resolved suppliers, never without one; the MRP quantities are unchanged
+        p = await Data(Planner.PostAsJsonAsync($"/api/ppc/mrp-runs/{id}/decisions/submit", new { version = DocVersion(p) }));
+        await Approve(id, p);
+        Assert.Equal((26m, 6m), (RequestedQty(id, "P-RAW"), RequestedQty(id, "P-BUY")));
+        Assert.All(List(await Data(Admin.GetAsync($"/api/purchase/portal/requests?mrpId={id}")), "items"), r => Assert.Equal("V2", Text(r, "supplierCode")));
+
+        // 3 + 5. U-ITEM has no supplier anywhere: bought, it shows Missing Supplier and blocks approval until one is chosen from the supplier master
+        var unknown = Id(await Doc(9002));
+        p = await Preview(unknown);
+        p = await Decide(unknown, p, "U-ITEM", "Buy");
+        p = await Recalculate(unknown, p);
+        var u = Decision(p, "U-ITEM");
+        Assert.Equal(JsonValueKind.Null, u.GetProperty("supplierCode").ValueKind);
+        Assert.Contains(List(u, "problems"), x => x.GetString()!.StartsWith("U-ITEM: Missing Supplier"));
+        p = await Data(Planner.PostAsJsonAsync($"/api/ppc/mrp-runs/{unknown}/decisions/submit", new { version = DocVersion(p) }));
+        await Data(Approver.PutAsJsonAsync($"/api/ppc/mrp-runs/{unknown}/status?to=Approved", new { version = DocVersion(p) }), HttpStatusCode.Conflict, "Missing Supplier");
+        Assert.Equal(0m, RequestedQty(unknown, "U-ITEM"));
+        // a code that is not a supplier in SAP is refused; one from the supplier master is taken
+        await Decide(unknown, p, "U-ITEM", "Buy", supplier: "NOPE", expected: HttpStatusCode.BadRequest, says: "does not exist in SAP");
+        var master = (await Data(Planner.GetAsync("/api/ppc/mrp-runs/supplier-master?search=Two"))).EnumerateArray().ToList();
+        Assert.Contains(master, s => Text(s, "supplierCode") == "V2");
+        p = await Decide(unknown, p, "U-ITEM", "Buy", supplier: "V2");
+        Assert.Equal(("V2", "Chosen by planner"), (Text(Decision(p, "U-ITEM"), "supplierCode"), Text(Decision(p, "U-ITEM"), "supplierSource")));
+        Assert.DoesNotContain(List(p, "approvalBlockers"), b => b.GetString()!.Contains("Missing Supplier"));
+    }
+
+    [Fact]
+    public async Task Items_are_grouped_as_finished_goods_sub_assemblies_and_raw_materials_from_the_bom()
+    {
+        await SetUp();
+        var p = await Preview(Id(await Doc(9000)));
+        var reqs = List(p, "requirements");
+        string Cat(string item) => Text(reqs.First(r => Text(r, "itemCode") == item), "category")!;
+        // 1 + 7. the sold, made item is the finished good (level 0)
+        Assert.Equal(("FG", 0), (Cat("M-FG"), reqs.First(r => Text(r, "itemCode") == "M-FG").GetProperty("level").GetInt32()));
+        // 2 + 3. M-SUB is made from its own BOM under M-FG: a sub-assembly
+        Assert.Equal("SFG", Cat("M-SUB"));
+        // 4. P-RAW is used by both M-FG and M-SUB: a raw material under each parent, with the quantities of each
+        var raw = reqs.Where(r => Text(r, "itemCode") == "P-RAW").ToList();
+        Assert.All(raw, r => Assert.Equal("RM", Text(r, "category")));
+        var usedIn = string.Join(",", raw.Select(r => Text(r, "usedIn")));
+        Assert.Contains("M-FG", usedIn);
+        Assert.Contains("M-SUB", usedIn);
+        Assert.Equal(56m, raw.Sum(r => Num(r, "gross")));   // 8 for M-FG + 3 x 16 for M-SUB
+        // 6. P-BUY is bought and sold as is: it is what the customer ordered, so a finished good with nothing below it
+        Assert.Equal("FG", Cat("P-BUY"));
+        // the decisions carry the same groups
+        Assert.Equal(("FG", "SFG", "RM", "FG"), (Text(Decision(p, "M-FG"), "category"), Text(Decision(p, "M-SUB"), "category"), Text(Decision(p, "P-RAW"), "category"), Text(Decision(p, "P-BUY"), "category")));
+
+        // 5. M-NOBOM has no BOM: a finished good and nothing else
+        var nobom = List(await Preview(Id(await Doc(9001))), "requirements");
+        Assert.Equal("FG", Text(Assert.Single(nobom), "category"));
+
+        // 8. Both: M-FG made 5 and bought 3 stays a finished good; only the 5 made are exploded into the sub-assembly
+        var id = Id(await Doc(9000));
+        p = await Decide(id, p, "M-FG", "Both", 5, supplier: "V2");
+        p = await Recalculate(id, p);
+        Assert.Equal("FG", Text(Decision(p, "M-FG"), "category"));
+        var sub = List(p, "requirements").First(r => Text(r, "itemCode") == "M-SUB");
+        Assert.Equal(("SFG", 10m), (Text(sub, "category"), Num(sub, "gross")));
     }
 
     [Fact]
