@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ErrorState, LoadingState } from '../../../components/StateViews';
 import { useToast } from '../../../context/ToastContext';
@@ -23,6 +23,7 @@ import { BomComponents, Connections, CostingPlannedActual } from '../execution/W
 import { WorkOrderOverview } from '../execution/WorkOrderOverview';
 import { JobCardMaterialSummary, JobCardModeGuard, MaterialModeBadge, jobCardMode } from '../execution/JobCardMaterialMode';
 import { CardConsumptionDialog, FinishDialog } from '../execution/WorkOrderFinish';
+import { ClosureHistoryDialog, ClosureReviewDialog, ReopenDialog } from '../execution/WorkOrderClosure';
 
 const TABS = ['Overview', 'BOM Components', 'Operations & Routing', 'Job Cards', 'Material Transfer', 'Material Consumption', 'Production Entries', 'Quality Inspection', 'Scrap & Rework', 'Costing', 'Connections', 'Audit History'] as const;
 type Tab = (typeof TABS)[number];
@@ -32,7 +33,7 @@ const ACTIONS: Record<string, [string, string][]> = {
   Released: [['Hold', 'OnHold'], ['Complete', 'Completed'], ['Cancel order', 'Cancelled']],
   InProgress: [['Hold', 'OnHold'], ['Complete', 'Completed'], ['Cancel order', 'Cancelled']],
   OnHold: [['Resume', 'Released'], ['Cancel order', 'Cancelled']],
-  Completed: [['Close', 'Closed']]
+  // Completed -> Closed only through the closure review (reconciliation, approval, snapshot)
 };
 
 function NewCard({ order, onSaved }: { order: WorkOrder; onSaved: () => void }) {
@@ -137,6 +138,11 @@ export default function PpcWorkOrderDetail() {
   const consuming = params.get('consume') === '1';
   const setConsuming = (on: boolean) => setParams((p) => { if (on) p.set('consume', '1'); else p.delete('consume'); return p; }, { replace: true });
   const [finishing, setFinishing] = useState(false);
+  const [closure, setClosure] = useState<'review' | 'history' | 'reopen' | null>(params.get('closure') === '1' ? 'review' : null);
+  // a blocker link of the closure review opens a tab of this page: the dialog steps aside
+  const search = params.toString();
+  const seen = useRef(search);
+  useEffect(() => { if (seen.current !== search) { seen.current = search; setClosure(null); } }, [search]);
   const current = order?.id === id && loaded.data && order.version >= loaded.data.version ? order : loaded.data;
   const history = useLoad(() => execution.orderHistory(id), `wo-history:${id}:${current?.version ?? 0}:${current?.reports.length ?? 0}:${current?.jobCards.length ?? 0}`);
 
@@ -272,12 +278,19 @@ export default function PpcWorkOrderDetail() {
           <button className="btn-primary" data-action="material-consumption" onClick={() => setConsuming(true)}>Material Consumption</button>}
         {jobCardMode(current) && executable && canEdit && <button className="btn-primary" data-action="finish" disabled={busy} onClick={() => setFinishing(true)}>Finish</button>}
         {canEdit && (ACTIONS[current.status] ?? []).filter(([, to]) => !(cardRelease && to === 'Released') && !(jobCardMode(current) && to === 'Completed')).map(([label, to]) => <button key={to} className="btn-secondary" disabled={busy} onClick={() => move(label, to)}>{label}</button>)}
+        {current.status === 'Completed' && <button className="btn-primary" data-action="closure-review" onClick={() => setClosure('review')}>{canEdit ? 'Closure Review / Close' : 'Closure Review'}</button>}
+        {(current.status === 'Closed' || current.status === 'Completed') && <button className="btn-secondary" data-action="closure-history" onClick={() => setClosure('history')}>Closure History</button>}
+        {canEdit && current.status === 'Closed' && <button className="btn-secondary" data-action="reopen" onClick={() => setClosure('reopen')}>Reopen</button>}
         {canCreate && !jobCardMode(current) && (current.status === 'Released' || current.status === 'InProgress') && current.materials.length > 0 && <Link className="btn-primary" to={`/ppc/work-orders/${current.id}/transfer`}>Material Transfer</Link>}
         {canCreate && !current.mrpId && !current.planId && <button className="btn-secondary" onClick={duplicate}>Duplicate</button>}
         {canDelete && current.status === 'Draft' && current.jobCards.length === 0 && <button className="btn-secondary text-danger" onClick={remove}>Delete</button>}
       </PageHeader>
 
       {consuming && jobCardMode(current) && <CardConsumptionDialog order={current} canConsume={canCreate && executable} canReturn={mayReturn} onClose={() => setConsuming(false)} onChanged={() => void refresh()} />}
+      {closure === 'review' && <ClosureReviewDialog order={current} canEdit={canEdit} canApprove={canApprove} onClose={() => setClosure(null)} onClosed={(o) => { setOrder(o); setClosure(null); }} />}
+      {closure === 'history' && <ClosureHistoryDialog order={current} onClose={() => setClosure(null)} />}
+      {closure === 'reopen' && <ReopenDialog order={current} onClose={() => setClosure(null)} onDone={(o) => { if (o) setOrder(o); else void refresh(); setClosure(null); }} />}
+      {current.status === 'Closed' && <Note>Closed: the reconciliation is frozen (Closure History). Consumption, transfers, job card work, production entries and receipt changes are refused until the work order is reopened.</Note>}
       {finishing && <FinishDialog order={current} canApprove={canApprove} onClose={() => setFinishing(false)} onFinished={(o) => { setOrder(o); setFinishing(false); }} />}
 
       <Note>{direct ? 'Direct execution: production is reported against this work order. It has no job cards.' : 'Job card execution: production is reported only on job cards.'} Nothing is written to SAP.</Note>
@@ -371,10 +384,10 @@ export default function PpcWorkOrderDetail() {
         <div className="card p-0 overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
             <h2 className="font-semibold text-ink-primary">Job cards</h2>
-            {canCreate && current.status !== 'Completed' && current.status !== 'Cancelled' && current.operations.some((o) => !current.jobCards.some((c) => c.operationRowId === o.id && c.status !== 'Cancelled'))
+            {canCreate && current.status !== 'Completed' && current.status !== 'Cancelled' && current.status !== 'Closed' && current.operations.some((o) => !current.jobCards.some((c) => c.operationRowId === o.id && c.status !== 'Cancelled'))
               && <button className="btn-secondary" disabled={busy} onClick={generate}>Generate job cards for all operations</button>}
           </div>
-          {canCreate && current.status !== 'Completed' && current.status !== 'Cancelled' && <NewCard order={current} onSaved={refresh} />}
+          {canCreate && current.status !== 'Completed' && current.status !== 'Cancelled' && current.status !== 'Closed' && <NewCard order={current} onSaved={refresh} />}
           {current.jobCards.length ? <JobCardTable cards={current.jobCards} canEdit={canEdit} canCreate={canCreate} onChanged={refresh} /> : <p className="px-4 pb-4 text-sm text-ink-tertiary">No job cards yet.</p>}
         </div>
       )}
@@ -391,7 +404,7 @@ export default function PpcWorkOrderDetail() {
                   <td className="px-3 py-1.5">{day(r.productionDate)}</td><td className="px-3">{current.operations.find((o) => o.id === r.operationRowId)?.operationName ?? '—'}</td>
                   <td className="px-3">{current.jobCards.find((c) => c.id === r.jobCardId)?.number ?? '—'}</td><td className="px-3 tabular-nums">{qty.format(r.goodQty)}</td><td className="px-3 tabular-nums">{qty.format(r.rejectedQty)}</td>
                   <td className="px-3">{r.operatorName}</td><td className="px-3">{r.remarks ?? '—'}</td><td className="px-3">{r.reportedBy}</td>
-                  <td className="px-3">{r.reversedAt ? `Reversed by ${r.reversedBy}: ${r.reversalReason}` : canApprove && current.status !== 'Completed' && current.status !== 'Cancelled'
+                  <td className="px-3">{r.reversedAt ? `Reversed by ${r.reversedBy}: ${r.reversalReason}` : canApprove && current.status !== 'Completed' && current.status !== 'Cancelled' && current.status !== 'Closed'
                     ? <button className="btn-ghost !py-1 text-danger" onClick={() => reverse(r.id)}>Reverse</button> : '—'}</td>
                 </tr>
               ))}</tbody>

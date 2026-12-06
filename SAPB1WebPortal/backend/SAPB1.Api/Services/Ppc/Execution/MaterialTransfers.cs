@@ -311,7 +311,7 @@ public partial class MaterialService
             if (doc.Status == "Reversed") throw new PpcConflictException($"{doc.Number} was already reversed.");
             if (doc.DocSapStatus == "Pending") throw new PpcConflictException($"{doc.Number} is still pending in SAP. Use Retry SAP posting first, so that SAP and the portal agree before it is reversed.");
             var order = await ExecutionService.LoadAsync(db, tx, company, workOrderId);
-            if (order.Status == "Cancelled") throw new PpcConflictException($"Work order {order.Number} is cancelled.");
+            if (order.Status is "Cancelled" or "Closed") throw new PpcConflictException($"Work order {order.Number} is {order.Status}; its transfers are not changed{(order.Status == "Closed" ? " (reopen it first)" : "")}.");
             await db.ExecuteAsync("UPDATE dbo.PpcMaterialMovements SET Status = 'Reversed', ReversedAt = SYSUTCDATETIME(), ReversedBy = @user, ReversalReason = @why WHERE CompanyCode = @company AND TransferId = @transferId AND Status = 'Posted'",
                 new { user, why = $"{doc.Number} reversed: {why}", company, transferId }, tx);
             try { Verify(await ProgressAsync(db, tx, company, order)); }

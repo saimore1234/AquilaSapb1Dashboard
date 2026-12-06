@@ -90,8 +90,8 @@ export interface Receipt { id: number; workOrderNumber: string; reportId: number
 export interface QualityParam { position: number; name: string; paramType: 'Numeric' | 'PassFail'; targetValue: number | null; minValue: number | null; maxValue: number | null; unit: string | null }
 export interface QualityTemplate { id: number; code: string; name: string; inspectionType: 'Incoming' | 'InProcess' | 'Final'; status: string; version: number; parameters: number; params: QualityParam[] }
 export interface Inspection { id: number; number: string; templateName: string; inspectionType: string; workOrderNumber: string; jobCardId: number | null; operationRowId: number | null; itemCode: string; sampleQty: number; status: string; inspectorName: string; inspectedAt: string; results: { paramName: string; actualValue: number | null; passed: boolean; unit: string | null }[] }
-export interface ScrapEntry { id: number; kind: string; itemCode: string; quantity: number; reason: string; warehouse: string | null; amount: number; scrapDate: string; status: string; sapStatus: string; createdBy: string }
-export interface ReworkOrder { id: number; number: string; itemCode: string; quantity: number; reason: string; instructions: string | null; status: string; goodQty: number; scrapQty: number; version: number }
+export interface ScrapEntry { batchNo?: string | null; batchAllocation?: string; id: number; kind: string; itemCode: string; quantity: number; reason: string; warehouse: string | null; amount: number; scrapDate: string; status: string; sapStatus: string; createdBy: string }
+export interface ReworkOrder { batchNo?: string | null; resultBatchNo?: string | null; id: number; number: string; itemCode: string; quantity: number; reason: string; instructions: string | null; status: string; goodQty: number; scrapQty: number; version: number }
 export interface QualityOverview { pool: { rejected: number; scrapped: number; inRework: number; open: number }; scrap: ScrapEntry[]; rework: ReworkOrder[] }
 export interface MachineCandidate {
   workstationId: number; code: string; name: string; sources: string[]; hoursPerDay: number; utilization: number; start: string | null; end: string | null; costEstimate: number | null;
@@ -146,7 +146,68 @@ export interface CardReturnRecord {
   movementId: number; jobCardId: number; jobCard: string; operationSeq: number | null; itemCode: string; itemName: string | null; batchNo: string | null; quantity: number;
   fromWarehouse: string | null; toWarehouse: string | null; movementDate: string; status: string; reason: string | null; createdBy: string; createdAt: string;
 }
-export interface ManufacturingConfig { requireFgReceiptBeforeFinish: boolean; version: number; updatedBy: string | null; updatedAt: string | null }
+export interface ClosureControls {
+  requireZeroWipBeforeClose: boolean; allowProductionVariance: boolean; productionVarianceTolerancePct: number; allowMaterialVariance: boolean; materialVarianceTolerancePct: number;
+  approveProductionVariance: boolean; approveMaterialVariance: boolean; approveCostVariance: boolean; costVarianceTolerancePct: number; allowReopen: boolean; approveReopen: boolean;
+}
+export interface ManufacturingConfig extends ClosureControls { requireFgReceiptBeforeFinish: boolean; version: number; updatedBy: string | null; updatedAt: string | null }
+export type ManufacturingConfigInput = Partial<ClosureControls> & { requireFgReceiptBeforeFinish?: boolean; version: number };
+
+// ---- work order closure (server-calculated; nothing sent from the screen is trusted)
+export type ClosureStateName = 'Ready' | 'Blocked' | 'ApprovalRequired' | 'PendingApproval' | 'ApprovedWithVariance' | 'Closed';
+export interface ClosureHeader {
+  workOrderId: number; number: string; itemCode: string; itemName: string | null; bomCode: string; bomSource: string | null; bomRef: string | null; bomVersion: number | null;
+  plannedQty: number; completedQty: number; executionMode: string; transferMode: string; backflush: string; status: string; warehouse: string; sourceWarehouse: string | null; wipWarehouse: string | null;
+  createdBy: string; createdAt: string; releasedAt: string | null; startedAt: string | null; finishedAt: string | null; closedAt: string | null; closedBy: string | null;
+}
+export interface ProductionRecon {
+  planned: number; good: number; recoveredByRework: number; grossRejected: number; rejected: number; productScrapped: number; reworkScrapped: number; inRework: number; openRejected: number;
+  remaining: number; overProduced: number; received: number; processLoss: number; pendingReceipt: number; accepted: number; varianceQty: number; variancePct: number; reportsCounted: number; reportsReversed: number;
+  formula: string; receiptFormula: string; acceptedFormula: string;
+}
+export interface MaterialReconLine {
+  itemCode: string; itemName: string | null; uom: string | null; sourceWarehouse: string | null; bomRequired: number; plannedRequired: number; amended: boolean; scrapAllowance: number;
+  transferred: number; issued: number; consumed: number; returned: number; scrapped: number; wip: number; actualUse: number; varianceQty: number; variancePct: number | null; rate: number;
+}
+export interface MaterialBatchLine {
+  jobCardId: number | null; jobCard: string | null; operationSeq: number | null; itemCode: string; batchNo: string | null; fromWarehouse: string | null; wipWarehouse: string | null;
+  transferred: number; issued: number; consumed: number; returned: number; wip: number;
+}
+export interface WipLine { itemCode: string; jobCardId: number | null; jobCard: string | null; batchNo: string | null; warehouse: string | null; quantity: number; origin: string; link: string }
+export interface QualityRecon {
+  inspections: number; passed: number; failed: number; qcSteps: number; qcStepsPassed: number; latestFinal: string | null; rejectedQty: number; openRejected: number; openRework: number;
+  qualityHolds: number; pending: FinishItem[];
+}
+export interface CostCategory { name: string; planned: number | null; actual: number | null; variance: number | null; missing: string[] }
+export interface CostRecon {
+  categories: CostCategory[]; plannedTotal: number | null; actualTotal: number | null; variance: number | null; variancePct: number | null; plannedUnitCost: number | null; actualUnitCost: number | null;
+  complete: boolean; unknown: string[]; scrapCost: number; reworkCost: number | null; notes: string[];
+}
+export type VarianceOutcome = 'None' | 'WithinTolerance' | 'NeedsApproval' | 'Blocked' | 'Noted';
+export interface VarianceCheck { kind: 'Production' | 'Material' | 'Cost'; label: string; pct: number | null; tolerancePct: number; outcome: VarianceOutcome; message: string }
+export interface ClosureRequest {
+  id: number; number: string; workOrderId: number; workOrderNumber: string; kind: 'Close' | 'Reopen'; status: string; stale: boolean; fingerprint: string | null; closureId: number | null;
+  productionVariancePct: number | null; materialVariancePct: number | null; costVariancePct: number | null; wipQty: number; approvalReasons: string | null; explanation: string;
+  requestedBy: string; requestedAt: string; decidedBy: string | null; decidedAt: string | null; decisionComment: string | null; version: number; itemCode: string | null;
+}
+export interface ClosureReview {
+  calculationVersion: string; state: ClosureStateName; canClose: boolean; canRequestApproval: boolean; needsApproval: boolean; remarksRequired: boolean; fingerprint: string; version: number;
+  header: ClosureHeader; production: ProductionRecon; materials: MaterialReconLine[]; batches: MaterialBatchLine[]; wip: WipLine[]; wipQty: number; quality: QualityRecon; cost: CostRecon;
+  variances: VarianceCheck[]; blocking: FinishItem[]; approvalReasons: string[]; notes: FinishItem[]; request: ClosureRequest | null; settings: ManufacturingConfig;
+  sources: Record<string, number[]>;
+}
+export interface ClosureRecord {
+  id: number; workOrderId: number; closureNo: number; status: 'Active' | 'Reopened'; readiness: string; calculationVersion: string; productionVariancePct: number | null; materialVariancePct: number | null;
+  costVariancePct: number | null; remarks: string | null; closedBy: string; closedAt: string; closeRequestId: number | null; reopenedFromRequestId: number | null; reopenRequestId: number | null;
+  reopenedBy: string | null; reopenedAt: string | null; reopenReason: string | null; approvalStatus: string;
+}
+export interface ClosureHistory { workOrderId: number; number: string; status: string; closures: ClosureRecord[]; requests: ClosureRequest[] }
+export interface ClosureSnapshot {
+  closureNo: number; readiness: string; calculationVersion: string; fingerprint: string; closedBy: string; closedAt: string; remarks: string | null; closeRequestId: number | null;
+  reopenedFromRequestId: number | null; reconciliation: ClosureReview; approvals: ClosureRequest[];
+}
+export interface ClosureSnapshotView { closure: ClosureRecord; snapshot: ClosureSnapshot; intact: boolean }
+export interface ReopenResult { outcome: 'PendingApproval' | 'Reopened'; request: ClosureRequest; order: WorkOrder }
 export interface WorkOrderMoveBody { requestKey: string; lines: { jobCardId: number; itemCode: string; batchNo: string | null; quantity: number }[]; reason: string | null }
 export interface FinishItem { kind: string; message: string; link: string | null; linkLabel: string | null }
 export interface WorkOrderFinishCheck {
@@ -193,7 +254,16 @@ export const execution = {
   /** Under the stores' page (material-transfers): store managers may return unused job card material without any work order permission. */
   returnCards: (id: number, body: WorkOrderMoveBody) => unwrap<WorkOrderConsumptionView>(apiClient.post(`/ppc/material-transfers/work-orders/${id}/card-returns`, body)),
   manufacturingConfig: () => unwrap<ManufacturingConfig>(apiClient.get('/ppc/manufacturing-settings')),
-  saveManufacturingConfig: (body: { requireFgReceiptBeforeFinish: boolean; version: number }) => unwrap<ManufacturingConfig>(apiClient.put('/ppc/manufacturing-settings', body)),
+  saveManufacturingConfig: (body: ManufacturingConfigInput) => unwrap<ManufacturingConfig>(apiClient.put('/ppc/manufacturing-settings', body)),
+  closureReview: (id: number) => unwrap<ClosureReview>(apiClient.get(`/ppc/work-orders/${id}/closure`)),
+  requestClosure: (id: number, body: { requestKey: string; fingerprint: string; explanation: string }) => unwrap<ClosureRequest>(apiClient.post(`/ppc/work-orders/${id}/closure/requests`, body)),
+  decideClosure: (id: number, requestId: number, action: 'approve' | 'reject' | 'cancel', body: { comment: string; version: number }) =>
+    unwrap<ClosureRequest>(apiClient.post(`/ppc/work-orders/${id}/closure/requests/${requestId}/${action}`, body)),
+  close: (id: number, body: { requestKey: string; fingerprint: string; remarks: string | null; version: number }) => unwrap<WorkOrder>(apiClient.post(`/ppc/work-orders/${id}/close`, body)),
+  closureHistory: (id: number) => unwrap<ClosureHistory>(apiClient.get(`/ppc/work-orders/${id}/closures`)),
+  closureSnapshot: (id: number, closureNo: number) => unwrap<ClosureSnapshotView>(apiClient.get(`/ppc/work-orders/${id}/closures/${closureNo}`)),
+  reopen: (id: number, body: { requestKey: string; reason: string; explanation: string }) => unwrap<ReopenResult>(apiClient.post(`/ppc/work-orders/${id}/reopen`, body)),
+  closureApprovals: (status: string | null, kind: string | null) => unwrap<ClosureRequest[]>(apiClient.get('/ppc/work-orders/closure-approvals', { params: clean({ status, kind }) })),
   finishCheck: (id: number) => unwrap<WorkOrderFinishCheck>(apiClient.get(`/ppc/work-orders/${id}/finish-check`)),
   finish: (id: number, version: number, reason: string | null) => unwrap<WorkOrder>(apiClient.post(`/ppc/work-orders/${id}/finish`, { version, reason })),
   costing: (id: number) => unwrap<WorkOrderCosting>(apiClient.get(`/ppc/work-orders/${id}/costing`)),
@@ -218,9 +288,9 @@ export const execution = {
   receive: (id: number, body: { requestKey: string; reportId: number | null; reworkId: number | null; warehouse: string | null; batchNo: string | null; processLossQty?: number; batchMode?: 'New' | 'Existing' | null; batchManufacturingDate?: string | null; batchExpiryDate?: string | null }) => unwrap<Receipt[]>(apiClient.post(`/ppc/work-orders/${id}/receipts`, body)),
   reverseReceipt: (id: number, receiptId: number, reason: string) => unwrap<Receipt[]>(apiClient.post(`/ppc/work-orders/${id}/receipts/${receiptId}/reverse`, { reason })),
   quality: (id: number) => unwrap<QualityOverview>(apiClient.get(`/ppc/work-orders/${id}/quality`)),
-  scrap: (id: number, body: { requestKey: string; kind: string; itemCode: string | null; quantity: number; reason: string }) => unwrap<QualityOverview>(apiClient.post(`/ppc/work-orders/${id}/scrap`, body)),
+  scrap: (id: number, body: { requestKey: string; kind: string; itemCode: string | null; quantity: number; reason: string; batchNo?: string | null }) => unwrap<QualityOverview>(apiClient.post(`/ppc/work-orders/${id}/scrap`, body)),
   reverseScrap: (id: number, scrapId: number, reason: string) => unwrap<QualityOverview>(apiClient.post(`/ppc/work-orders/${id}/scrap/${scrapId}/reverse`, { reason })),
-  rework: (id: number, body: { quantity: number; reason: string; instructions: string | null }) => unwrap<QualityOverview>(apiClient.post(`/ppc/work-orders/${id}/rework`, body)),
+  rework: (id: number, body: { quantity: number; reason: string; instructions: string | null; batchNo?: string | null }) => unwrap<QualityOverview>(apiClient.post(`/ppc/work-orders/${id}/rework`, body)),
   moveRework: (id: number, reworkId: number, body: { to: string; version: number; goodQty: number; scrapQty: number; reason: string | null }) => unwrap<QualityOverview>(apiClient.put(`/ppc/work-orders/${id}/rework/${reworkId}/status`, body)),
   templates: (q: Record<string, unknown>) => unwrap<Paged<QualityTemplate>>(apiClient.get('/ppc/quality/templates', { params: clean(q) })),
   template: (id: number) => unwrap<QualityTemplate>(apiClient.get(`/ppc/quality/templates/${id}`)),

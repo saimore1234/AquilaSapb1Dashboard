@@ -343,20 +343,24 @@ public partial class MaterialService
 
     /// <summary>Planned (from the BOM copy) against actual (consumption, machine time from job card time logs, posted scrap).</summary>
     public Task<WorkOrderCosting> CostingAsync(string company, int workOrderId) => Run(async db =>
+        await CostingCoreAsync(db, null, company, await ExecutionService.LoadAsync(db, null, company, workOrderId)));
+
+    /// <summary>The costing of a loaded work order, inside the caller's transaction when there is one (the work order closure uses it unchanged).</summary>
+    internal static async Task<WorkOrderCosting> CostingCoreAsync(IDbConnection db, IDbTransaction? tx, string company, WorkOrder order)
     {
-        var order = await ExecutionService.LoadAsync(db, null, company, workOrderId);
-        var progress = await ProgressAsync(db, null, company, order);
+        var workOrderId = order.Id;
+        var progress = await ProgressAsync(db, tx, company, order);
         var materials = progress.Where(p => p.Required > 0).Select(p => new CostLine(p.ItemCode, p.ItemName ?? p.ItemCode, p.Required, p.Consumed + p.Scrapped, p.Rate,
             Math.Round(p.Required * p.Rate, 2), Math.Round((p.Consumed + p.Scrapped) * p.Rate, 2))).ToList();
         var worked = (await db.QueryAsync<(int OperationRowId, decimal Minutes)>(@"SELECT c.OperationRowId, SUM(DATEDIFF(SECOND, t.StartedAt, t.EndedAt)) / 60.0 FROM dbo.PpcJobCardTimeLogs t
-            JOIN dbo.PpcJobCards c ON c.Id = t.JobCardId WHERE c.WorkOrderId = @workOrderId AND t.Kind = 'Work' AND t.EndedAt IS NOT NULL GROUP BY c.OperationRowId", new { workOrderId }))
+            JOIN dbo.PpcJobCards c ON c.Id = t.JobCardId WHERE c.WorkOrderId = @workOrderId AND t.Kind = 'Work' AND t.EndedAt IS NOT NULL GROUP BY c.OperationRowId", new { workOrderId }, tx))
             .ToDictionary(r => r.OperationRowId, r => r.Minutes);
         var direct = order.ExecutionMode == Mode.Direct;
         var operations = order.Operations.Select(o => new CostLine($"{o.Sequence}", $"{o.Sequence} {o.OperationName} · {o.WorkstationName}", o.PlannedMinutes, worked.GetValueOrDefault(o.Id), o.HourRate,
             Math.Round(o.PlannedMinutes / 60m * o.HourRate, 2), direct ? null : Math.Round(worked.GetValueOrDefault(o.Id) / 60m * o.HourRate, 2))).ToList();
-        var scrapCost = await db.ExecuteScalarAsync<decimal>("SELECT ISNULL(SUM(Amount), 0) FROM dbo.PpcScrapEntries WHERE CompanyCode = @company AND WorkOrderId = @workOrderId AND Status = 'Posted'", new { company, workOrderId });
+        var scrapCost = await db.ExecuteScalarAsync<decimal>("SELECT ISNULL(SUM(Amount), 0) FROM dbo.PpcScrapEntries WHERE CompanyCode = @company AND WorkOrderId = @workOrderId AND Status = 'Posted'", new { company, workOrderId }, tx);
         var rates = (await db.QueryAsync<(int Id, decimal? Labour, decimal? Overhead)>("SELECT Id, LabourRatePerHour, OverheadRatePerHour FROM dbo.PpcWorkstations WHERE CompanyCode = @company",
-            new { company })).ToDictionary(r => r.Id);
+            new { company }, tx)).ToDictionary(r => r.Id);
         var plannedMaterial = materials.Sum(m => m.Planned);
         var plannedScrap = Math.Round(progress.Sum(p => p.ScrapAllowance * p.Rate), 2);
         var plannedMachine = operations.Sum(o => o.Planned);
@@ -382,7 +386,7 @@ public partial class MaterialService
         return new WorkOrderCosting(plannedMaterial, actualMaterial, plannedScrap, labour.Planned, labour.Actual, plannedMachine, actualMachine, scrapCost, null, plannedTotal, actualTotal,
             actualTotal - plannedTotal, order.Quantity > 0 ? Math.Round(plannedTotal / order.Quantity, 4) : 0, good > 0 ? Math.Round(actualTotal / good, 4) : null, notes, materials, operations,
             overhead.Planned, overhead.Actual, engine.Categories, engine.PlannedTotal, engine.ActualTotal, engine.ActualUnitCost, engine.Calculation);
-    });
+    }
 
     // ================================================================ movements
 
@@ -603,7 +607,7 @@ public partial class MaterialService
                     ?? throw new KeyNotFoundException("Movement not found.");
             if (m.Status == "Reversed") throw new PpcConflictException("This movement was already reversed.");
             if (m.TransferId is int t) throw new PpcConflictException($"This line belongs to transfer MT-{t:D6}; reverse the whole transfer document.");
-            if (order.Status == "Cancelled") throw new PpcConflictException($"Work order {order.Number} is cancelled.");
+            if (order.Status is "Cancelled" or "Closed") throw new PpcConflictException($"Work order {order.Number} is {order.Status}; its movements are not changed{(order.Status == "Closed" ? " (reopen it first)" : "")}.");
             await db.ExecuteAsync("UPDATE dbo.PpcMaterialMovements SET Status = 'Reversed', ReversedAt = SYSUTCDATETIME(), ReversedBy = @user, ReversalReason = @why WHERE Id = @movementId", new { user, why, movementId }, tx);
             try { Verify(await ProgressAsync(db, tx, company, order), order.SkipTransfer); }
             catch (PpcConflictException ex) { throw new PpcConflictException($"This movement cannot be reversed because later movements depend on it ({ex.Message}) Reverse those first."); }
@@ -708,6 +712,7 @@ public partial class MaterialService
                       serials, quality, unit, total = decimal.Round(unit * quantity, 2), date, user, loss }, tx);
             var posted = await PostAsync(new StockPosting(company, "Receipt", $"{order.Number}/R{id}", order.ItemCode, quantity, null, warehouse, fgBatch?.BatchNo, false));
             if (posted.Posted) await db.ExecuteAsync("UPDATE dbo.PpcFinishedGoodsReceipts SET SapStatus = 'Posted', SapDocRef = @doc WHERE Id = @id", new { id, doc = posted.DocumentRef }, tx);
+            if (input.ReworkId is int rwOrder) await RecordReworkLineageAsync(db, tx, company, order, id, rwOrder, fgBatch?.BatchNo, quantity, user);
             await db.ExecuteAsync("UPDATE dbo.PpcWorkOrders SET Version = Version + 1, UpdatedBy = @user, UpdatedAt = SYSUTCDATETIME() WHERE Id = @workOrderId", new { user, workOrderId }, tx);
             await MasterDb.LogAsync(db, tx, company, "workorders", workOrderId, "Receipt", $"{Q(quantity)} {order.ItemCode} to {warehouse} for {(input.ReportId is int rp ? "report " + rp : "rework " + input.ReworkId)}"
                 + (fgBatch is null ? "" : $"; {(fgBatch.IsNew ? "new " : "")}batch {fgBatch.BatchNo}"), user);
@@ -724,10 +729,13 @@ public partial class MaterialService
         return Write(company, async (db, tx) =>
         {
             var order = await ExecutionService.LoadAsync(db, tx, company, workOrderId);
+            if (order.Status == "Closed") throw new PpcConflictException($"Work order {order.Number} is closed; its finished goods receipts are not changed (reopen it first).");
             var r = await db.QuerySingleOrDefaultAsync<FinishedGoodsReceipt>($"SELECT {ReceiptColumns} FROM dbo.PpcFinishedGoodsReceipts WHERE CompanyCode = @company AND WorkOrderId = @workOrderId AND Id = @receiptId", new { company, workOrderId, receiptId }, tx)
                     ?? throw new KeyNotFoundException("Receipt not found.");
             if (r.Status == "Reversed") throw new PpcConflictException("This receipt was already reversed.");
             await db.ExecuteAsync("UPDATE dbo.PpcFinishedGoodsReceipts SET Status = 'Reversed', ReversedAt = SYSUTCDATETIME(), ReversedBy = @user, ReversalReason = @why WHERE Id = @receiptId", new { user, why, receiptId }, tx);
+            await ReverseLinksOfReceiptAsync(db, tx, company, receiptId, why, user);   // the batch genealogy recorded for this receipt is reversed with it (the rows stay)
+            if (r.ReworkId is int rwId) await db.ExecuteAsync("UPDATE dbo.PpcReworkOrders SET ResultBatchNo = NULL WHERE CompanyCode = @company AND Id = @rwId", new { company, rwId }, tx);
             if (r.SapStatus == "Posted") await PostAsync(new StockPosting(company, "Receipt", $"{order.Number}/R{r.Id}", r.ItemCode, r.Quantity, r.Warehouse, null, r.BatchNo, true));
             await db.ExecuteAsync("UPDATE dbo.PpcWorkOrders SET Version = Version + 1, UpdatedBy = @user, UpdatedAt = SYSUTCDATETIME() WHERE Id = @workOrderId", new { user, workOrderId }, tx);
             await MasterDb.LogAsync(db, tx, company, "workorders", workOrderId, "ReceiptReversal", $"receipt {receiptId}; reason: {why}", user);

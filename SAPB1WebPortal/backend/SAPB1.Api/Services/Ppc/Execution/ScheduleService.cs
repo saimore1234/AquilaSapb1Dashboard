@@ -174,7 +174,7 @@ public class ScheduleService
     {
         var order = await ExecutionService.LoadAsync(db, tx, company, workOrderId);
         if (order.Version != input.Version) throw new PpcConflictException("This work order was changed by someone else. Reload it.");
-        if (order.Status is "Completed" or "Cancelled") throw new PpcConflictException($"Work order {order.Number} is {order.Status}; it cannot be rescheduled.");
+        if (order.Status is "Completed" or "Closed" or "Cancelled") throw new PpcConflictException($"Work order {order.Number} is {order.Status}; it cannot be rescheduled.");
         var op = order.Operations.FirstOrDefault(o => o.Id == operationRowId) ?? throw new KeyNotFoundException("That operation does not belong to this work order.");
         if (op.PendingQty <= 0 && op.GoodQty + op.RejectedQty > 0) throw new PpcConflictException($"Step {op.Sequence} is finished; it cannot be rescheduled.");
         var today = _clock.GetLocalNow().Date;

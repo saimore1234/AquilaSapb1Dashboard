@@ -103,6 +103,6 @@ In the UI, the Material Consumption button appears for job card mode orders when
 - **Pending receipt quantity** = good units of the last step's production reports (not reversed) with no posted receipt, plus recovered units of completed rework orders with no posted receipt. A receipt clears its whole report; any process loss on it counts as accounted for.
 - **OFF (default):** behaviour is unchanged. Finish lists the pending quantity as a note.
 - **ON:**
-  - Finish lists a blocking item: "{n} good units are not yet received into {warehouse}…", with a "Receive finished goods" link to the Production Entries tab.
+  - Finish lists a blocking item: "{n} good units are not yet received into {warehouse}…", with a "Receive finished goods" link that opens **Finished Goods Receipt** (`/ppc/finished-goods?workOrder={id}`) with the work order already chosen.
   - `POST …/finish` and `PUT …/status` to Completed both return 409 until nothing is pending. This applies in every execution mode (job card, work order transfer, no transfer).
   - With a partial receipt, the remaining quantity is shown and Finish stays blocked until it is received.

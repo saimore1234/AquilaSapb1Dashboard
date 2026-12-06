@@ -99,7 +99,12 @@ public class ReportService
         new("material-movement", "Material Movement Report", "Materials", "Every transfer, issue, consumption and return."),
         new("quality", "Quality Report", "Quality", "Inspections by template: how many passed and failed."),
         new("scrap", "Scrap Report", "Quality", "Scrap entries with value."),
-        new("rework", "Rework Report", "Quality", "Rework orders and how many units were recovered.")
+        new("rework", "Rework Report", "Quality", "Rework orders and how many units were recovered."),
+        new("batch-genealogy", "Batch Genealogy Report", "Traceability", "Which input batch went into which output batch, per recorded allocation, with reversals."),
+        new("batch-consumption", "Batch Consumption Report", "Traceability", "Material consumed by batch: work order, job card, warehouse and quantity."),
+        new("fg-batch-origin", "Finished Goods Batch Origin Report", "Traceability", "Each finished goods receipt batch and the input batches recorded against it."),
+        new("quality-batch-history", "Quality Batch History", "Traceability", "Inspections by batch, and hold / release / reject events."),
+        new("batch-scrap-rework", "Batch Scrap and Rework Report", "Traceability", "Scrap and rework by batch; scrap with no batch is marked Unallocated.")
     };
 
     private static string Num(string column, string alias) => $"'{alias}-'+RIGHT('000000'+CAST({column} AS VARCHAR(10)),6)";
@@ -268,6 +273,53 @@ public class ReportService
             $@"SELECT r.Id AS ReworkId, {Num("r.Id", "RW")} AS Number, r.WorkOrderId, {Num("r.WorkOrderId", "WO")} AS WorkOrder, r.ItemCode, r.Quantity, r.GoodQty, r.ScrapQty, r.Reason, r.Status
               FROM dbo.PpcReworkOrders r WHERE r.CompanyCode = @company AND (@from IS NULL OR r.CreatedAt >= @from) AND (@to IS NULL OR r.CreatedAt < DATEADD(day, 1, @to)) AND (@search IS NULL OR r.ItemCode LIKE @search OR r.Reason LIKE @search)",
             "ReworkId DESC"),
+        "batch-genealogy" => new(new() { new("OutputBatch", "Output batch"), new("OutputItem", "Output item"), new("InputBatch", "Input batch"), new("InputItem", "Input item"), new("Quantity", "Quantity", "number"), new("Uom", "UOM"),
+            new("WorkOrder", "Work order", "text", "/ppc/work-orders/{WorkOrderId}"), new("EventType", "Type"), new("Status", "Status", "status"), new("CreatedBy", "Recorded by"), new("CreatedAt", "Recorded", "date"), new("Reason", "Reason") },
+            $@"SELECT g.Id AS LinkId, g.OutputBatch, g.OutputItem, g.InputBatch, g.InputItem, g.Quantity, g.Uom, g.WorkOrderId, {Num("g.WorkOrderId", "WO")} AS WorkOrder, g.EventType, g.Status, g.CreatedBy, g.CreatedAt, g.Reason
+              FROM dbo.PpcBatchGenealogy g
+              WHERE g.CompanyCode = @company AND (@from IS NULL OR g.CreatedAt >= @from) AND (@to IS NULL OR g.CreatedAt < DATEADD(day, 1, @to))
+                AND (@search IS NULL OR g.OutputBatch LIKE @search OR g.InputBatch LIKE @search OR g.OutputItem LIKE @search OR g.InputItem LIKE @search)",
+            "LinkId DESC"),
+        "batch-consumption" => new(new() { new("BatchNo", "Batch"), new("ItemCode", "Item"), new("WorkOrder", "Work order", "text", "/ppc/work-orders/{WorkOrderId}"), new("JobCard", "Job card"), new("Warehouse", "From warehouse"),
+            new("Consumed", "Consumed", "number"), new("Returned", "Returned", "number"), new("Net", "Net consumed", "number") },
+            $@"SELECT m.WorkOrderId, {Num("m.WorkOrderId", "WO")} AS WorkOrder, m.BatchNo, m.ItemCode, CASE WHEN m.JobCardId IS NULL THEN NULL ELSE {Num("m.JobCardId", "JC")} END AS JobCard, m.FromWarehouse AS Warehouse,
+                SUM(CASE WHEN m.MovementType = 'Consumption' THEN m.Quantity ELSE 0 END) AS Consumed, SUM(CASE WHEN m.MovementType = 'Return' THEN m.Quantity ELSE 0 END) AS Returned,
+                SUM(CASE WHEN m.MovementType = 'Consumption' THEN m.Quantity WHEN m.MovementType = 'Return' THEN -m.Quantity ELSE 0 END) AS Net
+              FROM dbo.PpcMaterialMovements m
+              WHERE m.CompanyCode = @company AND m.BatchNo IS NOT NULL AND m.Status <> 'Reversed' AND m.MovementType IN ('Consumption', 'Return') AND (@from IS NULL OR m.MovementDate >= @from) AND (@to IS NULL OR m.MovementDate <= @to)
+                AND (@search IS NULL OR m.BatchNo LIKE @search OR m.ItemCode LIKE @search)
+              GROUP BY m.WorkOrderId, m.BatchNo, m.ItemCode, m.JobCardId, m.FromWarehouse",
+            "WorkOrderId DESC, BatchNo"),
+        "fg-batch-origin" => new(new() { new("BatchNo", "FG batch"), new("ItemCode", "Item"), new("WorkOrder", "Work order", "text", "/ppc/work-orders/{WorkOrderId}"), new("ReceiptQty", "Received", "number"), new("InputBatch", "Input batch"), new("InputItem", "Input item"),
+            new("InputQty", "Input qty", "number"), new("Origin", "Origin") },
+            $@"SELECT r.Id AS ReceiptId, r.WorkOrderId, {Num("r.WorkOrderId", "WO")} AS WorkOrder, r.BatchNo, r.ItemCode, r.Quantity AS ReceiptQty, g.InputBatch, g.InputItem, g.Quantity AS InputQty,
+                CASE WHEN g.Id IS NULL THEN 'No input batch recorded' ELSE 'Recorded allocation' END AS Origin
+              FROM dbo.PpcFinishedGoodsReceipts r
+              LEFT JOIN dbo.PpcBatchGenealogy g ON g.ReceiptId = r.Id AND g.Status = 'Active' AND g.EventType <> 'Reversal'
+              WHERE r.CompanyCode = @company AND r.BatchNo IS NOT NULL AND r.Status <> 'Reversed' AND (@from IS NULL OR r.ReceiptDate >= @from) AND (@to IS NULL OR r.ReceiptDate <= @to)
+                AND (@search IS NULL OR r.BatchNo LIKE @search OR r.ItemCode LIKE @search OR g.InputBatch LIKE @search)",
+            "ReceiptId DESC, InputBatch"),
+        "quality-batch-history" => new(new() { new("BatchNo", "Batch"), new("ItemCode", "Item"), new("Source", "Source"), new("Reference", "Reference"), new("Result", "Result", "status"), new("Detail", "Detail"), new("By", "By"), new("At", "When", "date") },
+            $@"SELECT i.Id * 2 AS SortId, b.BatchNo, b.ItemCode, 'Inspection' AS Source, {Num("i.Id", "QI")} AS Reference, i.Status AS Result, CONCAT(i.TemplateName, ' - inspected ', b.InspectedQty, ', rejected ', b.RejectedQty) AS Detail, i.InspectorName AS [By], i.InspectedAt AS [At]
+              FROM dbo.PpcQualityInspectionBatches b JOIN dbo.PpcQualityInspections i ON i.Id = b.InspectionId
+              WHERE b.CompanyCode = @company AND (@from IS NULL OR i.InspectedAt >= @from) AND (@to IS NULL OR i.InspectedAt < DATEADD(day, 1, @to)) AND (@search IS NULL OR b.BatchNo LIKE @search OR b.ItemCode LIKE @search)
+              UNION ALL
+              SELECT e.Id * 2 + 1, e.BatchNo, e.ItemCode, 'Batch event', CONCAT('BQ-', e.Id), e.EventType, e.Reason, e.CreatedBy, e.CreatedAt
+              FROM dbo.PpcBatchQualityEvents e
+              WHERE e.CompanyCode = @company AND (@from IS NULL OR e.CreatedAt >= @from) AND (@to IS NULL OR e.CreatedAt < DATEADD(day, 1, @to)) AND (@search IS NULL OR e.BatchNo LIKE @search OR e.ItemCode LIKE @search)",
+            "SortId DESC"),
+        "batch-scrap-rework" => new(new() { new("Type", "Type"), new("Number", "Document"), new("WorkOrder", "Work order", "text", "/ppc/work-orders/{WorkOrderId}"), new("ItemCode", "Item"), new("BatchNo", "Batch"), new("Quantity", "Quantity", "number"),
+            new("Allocation", "Batch allocation"), new("Status", "Status", "status"), new("Reason", "Reason") },
+            $@"SELECT s.Id * 2 AS SortId, 'Scrap' AS Type, {Num("s.Id", "SE")} AS Number, s.WorkOrderId, {Num("s.WorkOrderId", "WO")} AS WorkOrder, s.ItemCode, s.BatchNo, s.Quantity,
+                CASE WHEN s.BatchNo IS NOT NULL THEN 'Batch recorded' WHEN s.BatchAllocation = 'Unallocated' THEN 'Unallocated (exception)' ELSE 'Not applicable' END AS Allocation, s.Status, s.Reason
+              FROM dbo.PpcScrapEntries s
+              WHERE s.CompanyCode = @company AND (@from IS NULL OR s.ScrapDate >= @from) AND (@to IS NULL OR s.ScrapDate <= @to) AND (@search IS NULL OR s.BatchNo LIKE @search OR s.ItemCode LIKE @search)
+              UNION ALL
+              SELECT w.Id * 2 + 1, 'Rework', {Num("w.Id", "RW")}, w.WorkOrderId, {Num("w.WorkOrderId", "WO")}, w.ItemCode, ISNULL(w.ResultBatchNo, w.BatchNo), w.Quantity,
+                CASE WHEN w.BatchNo IS NULL THEN 'No batch recorded' WHEN w.ResultBatchNo IS NULL THEN 'Same batch' ELSE CONCAT('New batch from ', w.BatchNo) END, w.Status, w.Reason
+              FROM dbo.PpcReworkOrders w
+              WHERE w.CompanyCode = @company AND (@from IS NULL OR w.CreatedAt >= @from) AND (@to IS NULL OR w.CreatedAt < DATEADD(day, 1, @to)) AND (@search IS NULL OR w.BatchNo LIKE @search OR w.ResultBatchNo LIKE @search OR w.ItemCode LIKE @search)",
+            "SortId DESC"),
         _ => null
     };
 

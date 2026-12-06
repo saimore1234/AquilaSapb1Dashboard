@@ -11,6 +11,13 @@ namespace SAPB1.Api.Services.Ppc.Execution;
 public class ScrapEntry
 {
     public int Id { get; set; }
+    public string Number => $"SE-{Id:D6}";
+    /// <summary>The batch the scrapped material came from, when it was recorded (never guessed).</summary>
+    public string? BatchNo { get; set; }
+    public int? JobCardId { get; set; }
+    public string? JobCardNumber => JobCardId is int j ? $"JC-{j:D6}" : null;
+    /// <summary>Allocated (a batch was chosen and checked), Unallocated (batch-managed material scrapped without a batch: an exception), NotApplicable.</summary>
+    public string BatchAllocation { get; set; } = "NotApplicable";
     public int WorkOrderId { get; set; }
     public string WorkOrderNumber => $"WO-{WorkOrderId:D6}";
     /// <summary>"Product" (rejected finished units) or "Material" (material lost at an operation).</summary>
@@ -34,6 +41,10 @@ public class ScrapEntry
 public class ReworkOrder
 {
     public int Id { get; set; }
+    /// <summary>The batch the units came from, when the rework is of units that were in a batch.</summary>
+    public string? BatchNo { get; set; }
+    /// <summary>The batch the recovered units were received into.</summary>
+    public string? ResultBatchNo { get; set; }
     public string Number => $"RW-{Id:D6}";
     public int WorkOrderId { get; set; }
     public string WorkOrderNumber => $"WO-{WorkOrderId:D6}";
@@ -66,8 +77,8 @@ public class QualityOverview
     public List<ReworkOrder> Rework { get; set; } = new();
 }
 
-public record ScrapInput(string? RequestKey, string? Kind, string? ItemCode, decimal Quantity, string? Reason, string? Warehouse, DateTime? ScrapDate);
-public record ReworkInput(decimal Quantity, string? Reason, string? Instructions);
+public record ScrapInput(string? RequestKey, string? Kind, string? ItemCode, decimal Quantity, string? Reason, string? Warehouse, DateTime? ScrapDate, string? BatchNo = null, int? JobCardId = null);
+public record ReworkInput(decimal Quantity, string? Reason, string? Instructions, string? BatchNo = null);
 public record ReworkMove(string? To, int Version, decimal GoodQty, decimal ScrapQty, string? Reason);
 
 /// <summary>
@@ -119,8 +130,8 @@ public class ScrapReworkService
         return text is null || text.Length <= max ? text : throw new ArgumentException($"{field} can be at most {max} characters.");
     }
 
-    private const string ScrapColumns = "Id, WorkOrderId, Kind, ItemCode, Quantity, Reason, Warehouse, Amount, ScrapDate, Status, SapStatus, SapDocRef, CreatedBy, CreatedAt, ReversedAt, ReversedBy, ReversalReason";
-    private const string ReworkColumns = "Id, WorkOrderId, ItemCode, Quantity, Reason, Instructions, Status, GoodQty, ScrapQty, CreatedBy, CreatedAt, CompletedAt, Version";
+    private const string ScrapColumns = "Id, WorkOrderId, Kind, ItemCode, Quantity, Reason, Warehouse, Amount, ScrapDate, Status, SapStatus, SapDocRef, CreatedBy, CreatedAt, ReversedAt, ReversedBy, ReversalReason, BatchNo, JobCardId, BatchAllocation";
+    private const string ReworkColumns = "Id, WorkOrderId, ItemCode, Quantity, Reason, Instructions, Status, GoodQty, ScrapQty, CreatedBy, CreatedAt, CompletedAt, Version, BatchNo, ResultBatchNo";
 
     public static async Task<RejectedPool> PoolAsync(IDbConnection db, IDbTransaction? tx, string company, WorkOrder order)
     {
@@ -192,7 +203,7 @@ public class ScrapReworkService
                 if (s.WorkOrderId == workOrderId && s.Kind == kind && s.Quantity == input.Quantity) return await OverviewInAsync(db, tx, company, order);
                 throw new PpcConflictException("This request key was already used for a different scrap entry.");
             }
-            if (order.Status is "Draft" or "Cancelled") throw new PpcConflictException($"Work order {order.Number} is {order.Status}; nothing can be scrapped.");
+            if (order.Status is "Draft" or "Closed" or "Cancelled") throw new PpcConflictException($"Work order {order.Number} is {order.Status}; nothing can be scrapped.");
             var warehouse = Text(input.Warehouse, "Warehouse", 20) ?? order.ScrapWarehouse;
             if (warehouse is not null)
             {
@@ -202,12 +213,23 @@ public class ScrapReworkService
 
             string item;
             decimal amount;
+            string? batch = Text(input.BatchNo, "Batch", 36);
+            var allocation = "NotApplicable";
+            int? card = input.JobCardId;
+            if (card is int cid && order.JobCards.All(x => x.Id != cid)) throw new ArgumentException("That job card does not belong to this work order.");
             if (kind == "Product")
             {
                 item = order.ItemCode;
                 var pool = await PoolAsync(db, tx, company, order);
                 if (input.Quantity > pool.Open) throw new PpcConflictException($"Only {Q(Math.Max(0, pool.Open))} rejected units are open: {Q(pool.Rejected)} rejected, {Q(pool.Scrapped)} already scrapped, {Q(pool.InRework)} in rework.");
                 amount = decimal.Round(input.Quantity * MaterialService.UnitCost(order), 2);
+                // rejected units never reached a batch; a batch is recorded only when it is one this work order received into
+                if (batch is not null)
+                {
+                    var received = await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.PpcFinishedGoodsReceipts WHERE CompanyCode = @company AND WorkOrderId = @workOrderId AND BatchNo = @batch AND Status = 'Posted'", new { company, workOrderId, batch }, tx);
+                    if (received == 0) throw new ArgumentException($"{order.Number} has not received into batch {batch}: rejected units have no batch of their own. Leave the batch empty.");
+                    allocation = "Allocated";
+                }
             }
             else
             {
@@ -217,18 +239,36 @@ public class ScrapReworkService
                 if (input.Quantity > progress.AtOperation) throw new PpcConflictException($"Only {Q(Math.Max(0, progress.AtOperation))} of {progress.ItemCode} is at an operation to scrap: issue it first.");
                 amount = decimal.Round(input.Quantity * progress.Rate, 2);
                 item = progress.ItemCode;
+                bool managed;
+                using (var sap = _sap.CreateConnection())
+                    managed = await sap.ExecuteScalarAsync<string?>("SELECT ManBtchNum FROM OITM WHERE ItemCode = @item", new { item }) == "Y";
+                if (!managed)
+                {
+                    if (batch is not null) throw new ArgumentException($"{item} is not batch managed in SAP; leave the batch empty.");
+                }
+                else if (batch is null) allocation = "Unallocated";   // an explicit exception: the batch is unknown, so no batch is touched
+                else
+                {
+                    if (JobCardExecution.CardMode(order) && card is null) throw new ArgumentException("Choose the job card the material was issued to: in job card mode each card holds its own batches.");
+                    var buckets = await MaterialService.WipBucketsAsync(db, tx, company, order, card, item, "Issued");
+                    var bucket = buckets.FirstOrDefault(b => string.Equals(b.BatchNo, batch, StringComparison.OrdinalIgnoreCase));
+                    if (bucket is null || input.Quantity > bucket.Room)
+                        throw new PpcConflictException($"Only {Q(Math.Max(0, bucket?.Room ?? 0))} of {item} batch {batch} is at an operation to scrap{(bucket is null ? ": it is not held there" : "")}.");
+                    batch = bucket.BatchNo;
+                    allocation = "Allocated";
+                }
             }
 
-            var id = await db.ExecuteScalarAsync<int>(@"INSERT INTO dbo.PpcScrapEntries (CompanyCode, RequestKey, WorkOrderId, Kind, ItemCode, Quantity, Reason, Warehouse, Amount, ScrapDate, Status, SapStatus, CreatedBy)
-                VALUES (@company, @key, @workOrderId, @kind, @item, @quantity, @reason, @warehouse, @amount, @date, 'Posted', 'NotPosted', @user); SELECT CAST(SCOPE_IDENTITY() AS INT);",
-                new { company, key, workOrderId, kind, item, quantity = input.Quantity, reason, warehouse, amount, date, user }, tx);
+            var id = await db.ExecuteScalarAsync<int>(@"INSERT INTO dbo.PpcScrapEntries (CompanyCode, RequestKey, WorkOrderId, Kind, ItemCode, Quantity, Reason, Warehouse, Amount, ScrapDate, Status, SapStatus, CreatedBy, BatchNo, JobCardId, OperationRowId, BatchAllocation)
+                VALUES (@company, @key, @workOrderId, @kind, @item, @quantity, @reason, @warehouse, @amount, @date, 'Posted', 'NotPosted', @user, @batch, @card, @op, @allocation); SELECT CAST(SCOPE_IDENTITY() AS INT);",
+                new { company, key, workOrderId, kind, item, quantity = input.Quantity, reason, warehouse, amount, date, user, batch, card, op = card is int c2 ? order.JobCards.First(x => x.Id == c2).OperationRowId : (int?)null, allocation }, tx);
             if (warehouse is not null)
             {
-                var posted = await PostAsync(new StockPosting(company, "Scrap", $"{order.Number}/S{id}", item, input.Quantity, kind == "Material" ? order.WipWarehouse : null, warehouse, null, false));
+                var posted = await PostAsync(new StockPosting(company, "Scrap", $"{order.Number}/S{id}", item, input.Quantity, kind == "Material" ? order.WipWarehouse : null, warehouse, batch, false));
                 if (posted.Posted) await db.ExecuteAsync("UPDATE dbo.PpcScrapEntries SET SapStatus = 'Posted', SapDocRef = @doc WHERE Id = @id", new { id, doc = posted.DocumentRef }, tx);
             }
             await db.ExecuteAsync("UPDATE dbo.PpcWorkOrders SET Version = Version + 1, UpdatedBy = @user, UpdatedAt = SYSUTCDATETIME() WHERE Id = @workOrderId", new { user, workOrderId }, tx);
-            await MasterDb.LogAsync(db, tx, company, "workorders", workOrderId, "Scrap", $"{kind} {Q(input.Quantity)} {item}: {reason}", user);
+            await MasterDb.LogAsync(db, tx, company, "workorders", workOrderId, "Scrap", $"{kind} {Q(input.Quantity)} {item}{(batch is null ? "" : " batch " + batch)}: {reason}", user);
             return await OverviewInAsync(db, tx, company, order);
         });
     }
@@ -239,11 +279,12 @@ public class ScrapReworkService
         return Write(company, async (db, tx) =>
         {
             var order = await ExecutionService.LoadAsync(db, tx, company, workOrderId);
+            if (order.Status == "Closed") throw new PpcConflictException($"Work order {order.Number} is closed; its scrap is not changed (reopen it first).");
             var e = await db.QuerySingleOrDefaultAsync<ScrapEntry>($"SELECT {ScrapColumns} FROM dbo.PpcScrapEntries WHERE CompanyCode = @company AND WorkOrderId = @workOrderId AND Id = @scrapId", new { company, workOrderId, scrapId }, tx)
                     ?? throw new KeyNotFoundException("Scrap entry not found.");
             if (e.Status == "Reversed") throw new PpcConflictException("This scrap entry was already reversed.");
             await db.ExecuteAsync("UPDATE dbo.PpcScrapEntries SET Status = 'Reversed', ReversedAt = SYSUTCDATETIME(), ReversedBy = @user, ReversalReason = @why WHERE Id = @scrapId", new { user, why, scrapId }, tx);
-            if (e.SapStatus == "Posted") await PostAsync(new StockPosting(company, "Scrap", $"{order.Number}/S{e.Id}", e.ItemCode, e.Quantity, e.Warehouse, e.Kind == "Material" ? order.WipWarehouse : null, null, true));
+            if (e.SapStatus == "Posted") await PostAsync(new StockPosting(company, "Scrap", $"{order.Number}/S{e.Id}", e.ItemCode, e.Quantity, e.Warehouse, e.Kind == "Material" ? order.WipWarehouse : null, e.BatchNo, true));
             await db.ExecuteAsync("UPDATE dbo.PpcWorkOrders SET Version = Version + 1, UpdatedBy = @user, UpdatedAt = SYSUTCDATETIME() WHERE Id = @workOrderId", new { user, workOrderId }, tx);
             await MasterDb.LogAsync(db, tx, company, "workorders", workOrderId, "ScrapReversal", $"scrap {scrapId}; reason: {why}", user);
             return await OverviewInAsync(db, tx, company, order);
@@ -260,11 +301,24 @@ public class ScrapReworkService
         return Write(company, async (db, tx) =>
         {
             var order = await ExecutionService.LoadAsync(db, tx, company, workOrderId);
-            if (order.Status is "Draft" or "Cancelled") throw new PpcConflictException($"Work order {order.Number} is {order.Status}; it cannot be reworked.");
+            if (order.Status is "Draft" or "Closed" or "Cancelled") throw new PpcConflictException($"Work order {order.Number} is {order.Status}; it cannot be reworked.");
             var pool = await PoolAsync(db, tx, company, order);
             if (input.Quantity > pool.Open) throw new PpcConflictException($"Only {Q(Math.Max(0, pool.Open))} rejected units are open: {Q(pool.Rejected)} rejected, {Q(pool.Scrapped)} scrapped, {Q(pool.InRework)} already in rework.");
-            var id = await db.ExecuteScalarAsync<int>(@"INSERT INTO dbo.PpcReworkOrders (CompanyCode, WorkOrderId, ItemCode, Quantity, Reason, Instructions, Status, CreatedBy, UpdatedBy)
-                VALUES (@company, @workOrderId, @ItemCode, @Quantity, @reason, @instructions, 'Draft', @user, @user); SELECT CAST(SCOPE_IDENTITY() AS INT);", new { company, workOrderId, order.ItemCode, input.Quantity, reason, instructions, user }, tx);
+            var batch = Text(input.BatchNo, "Batch", 36);
+            if (batch is not null)
+            {
+                bool managed, inSap;
+                using (var sap = _sap.CreateConnection())
+                {
+                    managed = await sap.ExecuteScalarAsync<string?>("SELECT ManBtchNum FROM OITM WHERE ItemCode = @item", new { item = order.ItemCode }) == "Y";
+                    inSap = await sap.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM OBTN WHERE ItemCode = @item AND DistNumber = @batch", new { item = order.ItemCode, batch }) > 0;
+                }
+                if (!managed) throw new ArgumentException($"{order.ItemCode} is not batch managed in SAP; leave the batch empty.");
+                var received = await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.PpcFinishedGoodsReceipts WHERE CompanyCode = @company AND ItemCode = @item AND BatchNo = @batch AND Status = 'Posted'", new { company, item = order.ItemCode, batch }, tx);
+                if (!inSap && received == 0) throw new ArgumentException($"There is no batch {batch} of {order.ItemCode} in SAP or in the portal.");
+            }
+            var id = await db.ExecuteScalarAsync<int>(@"INSERT INTO dbo.PpcReworkOrders (CompanyCode, WorkOrderId, ItemCode, Quantity, Reason, Instructions, Status, CreatedBy, UpdatedBy, BatchNo)
+                VALUES (@company, @workOrderId, @ItemCode, @Quantity, @reason, @instructions, 'Draft', @user, @user, @batch); SELECT CAST(SCOPE_IDENTITY() AS INT);", new { company, workOrderId, order.ItemCode, input.Quantity, reason, instructions, user, batch }, tx);
             await db.ExecuteAsync("UPDATE dbo.PpcWorkOrders SET Version = Version + 1, UpdatedBy = @user, UpdatedAt = SYSUTCDATETIME() WHERE Id = @workOrderId", new { user, workOrderId }, tx);
             await MasterDb.LogAsync(db, tx, company, "workorders", workOrderId, "Rework", $"RW-{id:D6} {Q(input.Quantity)} units: {reason}", user);
             return await OverviewInAsync(db, tx, company, order);
@@ -282,7 +336,7 @@ public class ScrapReworkService
         var to = move.To ?? "";
         if (r.Version != move.Version) throw new PpcConflictException("This rework order was changed by someone else. Reload it.");
         if (!ReworkMoves.Contains((r.Status, to))) throw new PpcConflictException($"A rework order cannot move from {r.Status} to {move.To}.");
-        if (order.Status is "Cancelled") throw new PpcConflictException($"Work order {order.Number} is cancelled.");
+        if (order.Status is "Cancelled" or "Closed") throw new PpcConflictException($"Work order {order.Number} is {order.Status}.");
         decimal good = 0, scrap = 0;
         if (to == "Completed")
         {

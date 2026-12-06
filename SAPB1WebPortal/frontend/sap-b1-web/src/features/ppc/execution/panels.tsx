@@ -7,6 +7,7 @@ import { day, Field, Note, qty, useLoad } from '../shared';
 import { newKey, execution, type QualityTemplate, type WorkOrder } from './api';
 import { insight } from '../insight/api';
 import { DocLink, docNumber } from '../kit/links';
+import BatchOrigin from './BatchAllocation';
 import { BatchCell, NO_RECEIPT_BATCH, ReceiptBatchFields, type BatchAllocation, type BatchSource, type ReceiptBatchValue } from '../kit/BatchSelection';
 
 const TABS = ['Materials', 'Finished goods', 'Quality', 'Scrap & rework', 'Costing'] as const;
@@ -168,6 +169,7 @@ export function FinishedGoods({ order, live, perms, onChanged }: { order: WorkOr
   const { act, busy, error } = useAct(() => { setRound((r) => r + 1); onChanged(); });
   const [loss, setLoss] = useState<Record<string, string>>({});
   const [rb, setRb] = useState<ReceiptBatchValue>(NO_RECEIPT_BATCH);
+  const [originOf, setOriginOf] = useState<number | null>(null);
   if (receipts.loading) return <LoadingState />;
   if (receipts.error) return <ErrorState message={receipts.error} onRetry={receipts.reload} />;
   const lossInput = (key: string, max: number) => (
@@ -205,12 +207,13 @@ export function FinishedGoods({ order, live, perms, onChanged }: { order: WorkOr
               <tr key={r.id} className={`border-b border-border ${r.status === 'Reversed' ? 'line-through text-ink-tertiary' : ''}`}>
                 <td className="px-3 py-1.5"><DocLink value={docNumber('FG', r.id)} /></td><td className="px-3">{day(r.receiptDate)}</td><td className="px-3">{r.reportId ? <DocLink value={docNumber('PE', r.reportId)} /> : <DocLink value={docNumber('RW', r.reworkId ?? 0)} />}</td><td className="px-3 tabular-nums">{qty.format(r.quantity)}</td><td className="px-3 tabular-nums" data-cell="process-loss">{qty.format(r.processLossQty ?? 0)}</td><td className="px-3">{r.warehouse}</td><td className="px-3" data-cell="batch">{r.batchNo ? <Link className="text-brand-600 hover:underline" to={`/ppc/batch-trace?batch=${encodeURIComponent(r.batchNo)}&item=${encodeURIComponent(r.itemCode)}`}>{r.batchNo}</Link> : '—'}{r.batchIsNew && <span className="badge-neutral ml-1">new</span>}{r.batchExpiryDate && <div className="text-[11px] text-ink-tertiary">expires {day(r.batchExpiryDate)}</div>}</td>
                 <td className="px-3 tabular-nums">{qty.format(r.unitCost)}</td><td className="px-3 tabular-nums">{qty.format(r.totalCost)}</td><td className="px-3">{r.qualityStatus}</td><td className="px-3">{r.sapStatus === 'Posted' ? 'Posted' : 'Not posted'}</td>
-                <td className="px-3">{r.status === 'Reversed' ? `Reversed: ${r.reversalReason}` : perms.canApprove ? <button className="btn-ghost !py-1 text-danger" disabled={busy} onClick={() => { const why = window.prompt('Why is this receipt reversed?'); if (why?.trim()) void act(() => execution.reverseReceipt(order.id, r.id, why), 'Receipt reversed'); }}>Reverse</button> : '—'}</td>
+                <td className="px-3 whitespace-nowrap">{r.batchNo && <button className="btn-ghost !py-1" type="button" data-action="batch-origin" onClick={() => setOriginOf(originOf === r.id ? null : r.id)}>Batch origin</button>}{r.status === 'Reversed' ? `Reversed: ${r.reversalReason}` : perms.canApprove ? <button className="btn-ghost !py-1 text-danger" disabled={busy} onClick={() => { const why = window.prompt('Why is this receipt reversed?'); if (why?.trim()) void act(() => execution.reverseReceipt(order.id, r.id, why), 'Receipt reversed'); }}>Reverse</button> : '—'}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {originOf !== null && <BatchOrigin workOrderId={order.id} receiptId={originOf} canCreate={perms.canCreate} canApprove={perms.canApprove} onClose={() => setOriginOf(null)} />}
     </div>
   );
 }
@@ -305,6 +308,8 @@ export function ScrapRework({ order, live, perms, onChanged }: { order: WorkOrde
   const [reason, setReason] = useState('');
   const [rwQuantity, setRwQuantity] = useState('');
   const [rwReason, setRwReason] = useState('');
+  const [batch, setBatch] = useState('');
+  const [rwBatch, setRwBatch] = useState('');
   if (overview.loading) return <LoadingState />;
   if (overview.error || !overview.data) return <ErrorState message={overview.error ?? 'Could not load.'} onRetry={overview.reload} />;
   const o = overview.data;
@@ -316,15 +321,17 @@ export function ScrapRework({ order, live, perms, onChanged }: { order: WorkOrde
       <Note>Every rejected unit is scrapped or sent to rework once. Recovered units count as good output of this work order.</Note>
       {live && perms.canCreate && (
         <div className="grid gap-3 lg:grid-cols-2">
-          <form className="panel p-3 grid gap-3 sm:grid-cols-2 items-end" aria-label="New scrap entry" onSubmit={(e) => { e.preventDefault(); void act(() => execution.scrap(order.id, { requestKey: newKey(), kind, itemCode: kind === 'Material' ? item : null, quantity: Number(quantity), reason }), 'Scrap saved', () => { setQuantity(''); setReason(''); }); }}>
+          <form className="panel p-3 grid gap-3 sm:grid-cols-2 items-end" aria-label="New scrap entry" onSubmit={(e) => { e.preventDefault(); void act(() => execution.scrap(order.id, { requestKey: newKey(), kind, itemCode: kind === 'Material' ? item : null, quantity: Number(quantity), reason, batchNo: kind === 'Material' && batch.trim() ? batch.trim() : null }), 'Scrap saved', () => { setQuantity(''); setReason(''); setBatch(''); }); }}>
             <Field label="Scrap"><select className="ctl w-full" aria-label="Scrap kind" value={kind} onChange={(e) => setKind(e.target.value)}><option value="Product">Rejected finished units</option><option value="Material">Material lost at an operation</option></select></Field>
             {kind === 'Material' && <Field label="Material"><select className="ctl w-full" aria-label="Scrap material" value={item} onChange={(e) => setItem(e.target.value)}><option value="">Choose…</option>{order.materials.map((m) => <option key={m.itemCode}>{m.itemCode}</option>)}</select></Field>}
+            {kind === 'Material' && <Field label="Batch (leave empty if not tracked)"><input className="ctl w-full" aria-label="Scrap batch" maxLength={36} value={batch} onChange={(e) => setBatch(e.target.value)} /></Field>}
             <Field label="Quantity"><input className="ctl w-full" aria-label="Scrap quantity" type="number" min={0} step="any" value={quantity} onChange={(e) => setQuantity(e.target.value)} /></Field>
             <Field label="Reason"><input className="ctl w-full" aria-label="Scrap reason" maxLength={400} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
             <button className="btn-primary" disabled={busy || !(Number(quantity) > 0) || !reason.trim() || (kind === 'Material' && !item)}>Save scrap</button>
           </form>
-          <form className="panel p-3 grid gap-3 sm:grid-cols-2 items-end" aria-label="New rework order" onSubmit={(e) => { e.preventDefault(); void act(() => execution.rework(order.id, { quantity: Number(rwQuantity), reason: rwReason, instructions: null }), 'Rework order created', () => { setRwQuantity(''); setRwReason(''); }); }}>
+          <form className="panel p-3 grid gap-3 sm:grid-cols-2 items-end" aria-label="New rework order" onSubmit={(e) => { e.preventDefault(); void act(() => execution.rework(order.id, { quantity: Number(rwQuantity), reason: rwReason, instructions: null, batchNo: rwBatch.trim() || null }), 'Rework order created', () => { setRwQuantity(''); setRwReason(''); setRwBatch(''); }); }}>
             <Field label="Send to rework (units)"><input className="ctl w-full" aria-label="Rework quantity" type="number" min={0} step="any" value={rwQuantity} onChange={(e) => setRwQuantity(e.target.value)} /></Field>
+            <Field label="Batch (optional)"><input className="ctl w-full" aria-label="Rework batch" maxLength={36} value={rwBatch} onChange={(e) => setRwBatch(e.target.value)} /></Field>
             <Field label="Reason"><input className="ctl w-full" aria-label="Rework reason" maxLength={400} value={rwReason} onChange={(e) => setRwReason(e.target.value)} /></Field>
             <button className="btn-primary" disabled={busy || !(Number(rwQuantity) > 0) || !rwReason.trim()}>Create rework order</button>
           </form>
@@ -333,12 +340,12 @@ export function ScrapRework({ order, live, perms, onChanged }: { order: WorkOrde
       {error && <div role="alert" className="rounded-lg px-3 py-2 text-sm bg-danger-bg text-danger">{error}</div>}
       <div className="overflow-x-auto" data-table="rework">
         <table className="sheet">
-          <thead><tr><th>Rework</th><th>Units</th><th>Reason</th><th>Status</th><th>Recovered</th><th>Scrapped</th><th /></tr></thead>
+          <thead><tr><th>Rework</th><th>Units</th><th>Batch</th><th>Reason</th><th>Status</th><th>Recovered</th><th>Scrapped</th><th /></tr></thead>
           <tbody>
-            {o.rework.length === 0 && <tr><td colSpan={7} className="px-3 py-4 text-center text-sm text-ink-tertiary">No rework orders.</td></tr>}
+            {o.rework.length === 0 && <tr><td colSpan={8} className="px-3 py-4 text-center text-sm text-ink-tertiary">No rework orders.</td></tr>}
             {o.rework.map((w) => (
               <tr key={w.id} className="border-b border-border" data-rework={w.id}>
-                <td className="px-3 py-1.5">{w.number}</td><td className="px-3 tabular-nums">{qty.format(w.quantity)}</td><td className="px-3">{w.reason}</td><td className="px-3">{w.status}</td>
+                <td className="px-3 py-1.5">{w.number}</td><td className="px-3 tabular-nums">{qty.format(w.quantity)}</td><td className="px-3" data-cell="rework-batch">{w.batchNo ?? '—'}{w.resultBatchNo && <div className="text-[11px] text-ink-tertiary">result {w.resultBatchNo}</div>}</td><td className="px-3">{w.reason}</td><td className="px-3">{w.status}</td>
                 <td className="px-3 tabular-nums">{qty.format(w.goodQty)}</td><td className="px-3 tabular-nums">{qty.format(w.scrapQty)}</td>
                 <td className="px-3 space-x-1 whitespace-nowrap">{perms.canEdit && w.status === 'Draft' && <button className="btn-ghost !py-1" disabled={busy} onClick={() => void act(() => execution.moveRework(order.id, w.id, { to: 'InProgress', version: w.version, goodQty: 0, scrapQty: 0, reason: null }), 'Rework started')}>Start</button>}
                   {perms.canEdit && w.status === 'InProgress' && <button className="btn-ghost !py-1" disabled={busy} onClick={() => { const good = window.prompt(`How many of the ${qty.format(w.quantity)} units were recovered?`); if (good === null) return; const g = Number(good); if (!(g >= 0 && g <= w.quantity)) return; void act(() => execution.moveRework(order.id, w.id, { to: 'Completed', version: w.version, goodQty: g, scrapQty: w.quantity - g, reason: null }), 'Rework completed'); }}>Complete</button>}
@@ -350,12 +357,12 @@ export function ScrapRework({ order, live, perms, onChanged }: { order: WorkOrde
       </div>
       <div className="overflow-x-auto" data-table="scrap">
         <table className="sheet">
-          <thead><tr><th>Date</th><th>Kind</th><th>Item</th><th>Quantity</th><th>Reason</th><th>Value</th><th>SAP</th><th /></tr></thead>
+          <thead><tr><th>Date</th><th>Kind</th><th>Item</th><th>Batch</th><th>Quantity</th><th>Reason</th><th>Value</th><th>SAP</th><th /></tr></thead>
           <tbody>
-            {o.scrap.length === 0 && <tr><td colSpan={8} className="px-3 py-4 text-center text-sm text-ink-tertiary">No scrap entries.</td></tr>}
+            {o.scrap.length === 0 && <tr><td colSpan={9} className="px-3 py-4 text-center text-sm text-ink-tertiary">No scrap entries.</td></tr>}
             {o.scrap.map((s) => (
               <tr key={s.id} className={`border-b border-border ${s.status === 'Reversed' ? 'line-through text-ink-tertiary' : ''}`}>
-                <td className="px-3 py-1.5">{day(s.scrapDate)}</td><td className="px-3">{s.kind}</td><td className="px-3">{s.itemCode}</td><td className="px-3 tabular-nums">{qty.format(s.quantity)}</td><td className="px-3">{s.reason}</td>
+                <td className="px-3 py-1.5">{day(s.scrapDate)}</td><td className="px-3">{s.kind}</td><td className="px-3">{s.itemCode}</td><td className="px-3" data-cell="scrap-batch">{s.batchNo ? <Link className="text-brand-600 hover:underline" to={`/ppc/batch-trace?batch=${encodeURIComponent(s.batchNo)}&item=${encodeURIComponent(s.itemCode)}`}>{s.batchNo}</Link> : s.batchAllocation === 'Unallocated' ? <span className="badge-warning" title="Material scrap with no batch recorded: never assigned to a batch automatically">Unallocated</span> : '—'}</td><td className="px-3 tabular-nums">{qty.format(s.quantity)}</td><td className="px-3">{s.reason}</td>
                 <td className="px-3 tabular-nums">{qty.format(s.amount)}</td><td className="px-3">{s.sapStatus === 'Posted' ? 'Posted' : 'Not posted'}</td>
                 <td className="px-3">{s.status === 'Posted' && perms.canApprove ? <button className="btn-ghost !py-1 text-danger" disabled={busy} onClick={() => { const why = window.prompt('Why is this scrap entry reversed?'); if (why?.trim()) void act(() => execution.reverseScrap(order.id, s.id, why), 'Scrap reversed'); }}>Reverse</button> : s.status === 'Reversed' ? 'Reversed' : '—'}</td>
               </tr>

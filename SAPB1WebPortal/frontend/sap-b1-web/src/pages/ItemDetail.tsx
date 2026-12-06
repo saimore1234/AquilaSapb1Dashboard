@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ItemStatusButton } from '../components/create/MasterActions';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Package, Boxes, PackageCheck } from 'lucide-react';
 import { getItemByCode } from '../api/items';
@@ -88,6 +89,7 @@ export default function ItemDetailPage() {
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-xl font-semibold text-ink-primary truncate">{item.itemName || item.itemCode}</h1>
               <StatusBadge active={item.active} />
+              <ItemStatusButton itemCode={item.itemCode} active={item.active} onChanged={load} />
             </div>
             <p className="text-ink-tertiary text-sm mt-0.5">{item.itemCode}</p>
           </div>

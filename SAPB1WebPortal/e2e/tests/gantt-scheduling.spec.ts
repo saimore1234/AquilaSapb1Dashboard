@@ -7,8 +7,17 @@ import { api, retireBoms, signIn, unique, workOrder, type Api } from './helpers'
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const day = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-/** Next Monday (never today), so every time used is in the future and on a working day. */
-const nextMonday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + (((8 - d.getDay()) % 7) || 7)); return d; };
+/**
+ * The Monday every time in this test is on: a working day, at least a week ahead of the base date, whatever weekday the base date is (the server
+ * refuses a start in the past, and the made-up shift calendar works Monday to Friday). The base date is the machine's date unless E2E_TEST_DATE
+ * (YYYY-MM-DD) fixes it, so a run can be repeated on any day.
+ */
+const nextMonday = () => {
+  const base = process.env.E2E_TEST_DATE ? new Date(`${process.env.E2E_TEST_DATE}T00:00:00`) : new Date();
+  const d = new Date(base.getFullYear(), base.getMonth(), base.getDate());
+  d.setDate(d.getDate() + (((8 - d.getDay()) % 7) || 7) + 7);
+  return d;
+};
 const PX = 64;   // pixels per hour in the day view
 
 type Floor = { dept: { id: number }; cnc1: { id: number; name: string }; cnc2: { id: number; name: string }; pack: { id: number; name: string } };
@@ -113,6 +122,9 @@ test('the planner drags an operation from CNC-01 to CNC-02, moves and stretches 
 
   // ---------------------------------------------------------------- drag step 10 from the CNC-01 row to the CNC-02 row
   await expect(lane(page, f.cnc1.id).locator(barOf(page, first.number, 10))).toBeVisible();
+  // the board reloads after the confirm: until it has, the bar on screen is the old day-wide plan bar (00:00 to 24:00), and dragging that one
+  // asks for 00:00. Wait for the scheduled bar, 08:00 to 10:00, before taking hold of it.
+  await expect(barOf(page, first.number, 10)).toHaveAttribute('aria-label', /08:00 to .*10:00/);
   await to7(page);
   const bar = barOf(page, first.number, 10);
   const start = await centre(bar);

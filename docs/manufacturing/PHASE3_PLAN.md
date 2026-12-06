@@ -1,6 +1,6 @@
 # Phase 3 plan: production completion, quality, cost and closure
 
-Status: **plan only. Nothing in this document is implemented yet.** It was written from the code on branch `feature/production-masters` (migrations up to 036) on 2026-12-04.
+Status: **P1 is implemented** (migration 037, 2026-12-04); see `WORK_ORDER_CLOSURE_RECONCILIATION.md`. **P2 is implemented** (migration 038, 2026-12-06); see `BATCH_GENEALOGY_TRACEABILITY.md`. P3 to P9 are still a plan only. The plan was written from the code on branch `feature/production-masters` (migrations up to 036) on 2026-12-04.
 
 Rules that apply to every item:
 - SAP posting stays disabled. The stock posting adapter keeps returning "not posted", and nothing writes to SAP transaction tables.
@@ -36,7 +36,7 @@ Rules that apply to every item:
 
 | # | Feature | Why this order |
 |---|---|---|
-| P1 | Work order closure and reconciliation | Closed is currently an unchecked status flip. This is the main financial-control gap, and every later item feeds the closure summary. |
+| P1 ✅ | Work order closure and reconciliation (**implemented**) | Closed was an unchecked status flip. This is the main financial-control gap, and every later item feeds the closure summary. |
 | P2 | Batch traceability across the lifecycle | Inspections, scrap and rework lose batch identity today. That breaks recall tracing, and it is a prerequisite for batch-level quality. |
 | P3 | Quality Inspection gaps | Batch, sample-size rules, and quality holds on received FG |
 | P4 | Scrap and Rework gaps | Rework material and time, rework cost, batch on scrap |
@@ -48,7 +48,33 @@ Rules that apply to every item:
 
 ---
 
-## P1. Work order closure and reconciliation
+## P1. Work order closure and reconciliation — IMPLEMENTED
+
+Implemented on 2026-12-04 with migration 037. The full description is in **`WORK_ORDER_CLOSURE_RECONCILIATION.md`**.
+
+**What was built**
+- A server-side reconciliation of the work order:
+  - production: `Planned = Good + Rejected + Remaining − OverProduced`, with finished goods receipt reconciled separately;
+  - material by item, job card, batch and warehouse, for all three transfer modes;
+  - WIP with its origin;
+  - quality;
+  - operations;
+  - cost from the existing costing engine, with UNKNOWN never shown as zero.
+- Blockers, each with a link to the screen that resolves it.
+- Eleven closure settings, with strict defaults, validated and audited. The finished goods receipt setting is unchanged.
+- An approval workflow (`PpcWorkOrderClosureRequests`):
+  - an explanation and comments are required;
+  - nobody can approve their own request;
+  - a request is bound to the reconciliation fingerprint and becomes stale when anything changes.
+- Close, which is idempotent and concurrency-safe, freezes an immutable, hash-checked snapshot (`PpcWorkOrderClosures`) and blocks ordinary activity on Closed orders. The status route to Closed goes through the same checks.
+- Reopening with a reason, an explanation and an approval if enabled. It has an SAP guard, keeps every earlier snapshot, and each new closing is a new version linked to its reopening.
+- Screens: Closure Review (eight sections), Closure History with read-only snapshots, Reopen, Closure Approvals, and the closure settings.
+
+**Differences from the original sketch below:** the closure check is `GET …/closure/readiness` and `GET …/closure`, not `close-check`. Reopening needs Edit, plus Approve from another user when approval is on, and it keeps the snapshot instead of clearing it. Closures are versioned (`ClosureNo`), not one row per work order. `ActualUnitCost` on receipts was not added: the actual unit cost is frozen in the snapshot.
+
+<details><summary>Original plan (kept for reference)</summary>
+
+
 
 **Current status**
 - `Completed → Closed` is allowed with no checks (`OrderMoves` in `ExecutionService.MoveAsync`).
@@ -92,9 +118,13 @@ Rules that apply to every item:
 - Backend: close blocked by WIP; close blocked by unreceived good units; close blocked by an unbalanced rejected pool; close with variance needs Approve (403 without); a Store Manager gets 403; status PUT to Closed is blocked too; the snapshot survives a BOM or rate change; re-open needs Approve.
 - Browser: the Close dialog shows blockers and links; after closing, the Closure tab shows the snapshot.
 
+</details>
+
 ---
 
 ## P2. Batch traceability across the lifecycle
+
+> **Implemented (2026-12-06).** What was built, and where it differs from this plan, is in `BATCH_GENEALOGY_TRACEABILITY.md`. Notably: the genealogy is recorded explicitly (input batch → output batch rows chosen by the operator), not derived; inspections carry one line per batch; material scrap and rework carry an optional batch, and material scrap with no batch is stored as an explicit *Unallocated* exception. The text below is the original plan.
 
 **Current status**
 - Movements and FG receipts carry `BatchNo`.
@@ -354,11 +384,11 @@ Each scenario runs on synthetic data in the isolated test database, from sales o
 
 ---
 
-## Proposed migrations (all with rollback; none written yet)
+## Proposed migrations (all with rollback; 037 written and applied, the rest not written)
 
 | No. | Content |
 |---|---|
-| 037 | `PpcWorkOrderClosures`; closure tolerance on `PpcManufacturingSettings`; `ActualUnitCost` on receipts |
-| 038 | `BatchNo` on inspections, scrap and rework |
+| 037 ✅ | **Done:** `PpcWorkOrderClosureRequests`, `PpcWorkOrderClosures`, and 11 closure settings on `PpcManufacturingSettings`, with `037_PpcWorkOrderClosure_rollback.sql` |
+| 038 | **Done:** batch genealogy, inspection batch lines, batch quality events, `BatchNo` on scrap and rework |
 | 039 | Quality template sampling and hold columns; `RejectedQty` on inspections |
 | 040 | Rework material and time, scrap reasons, `VarianceReason` |

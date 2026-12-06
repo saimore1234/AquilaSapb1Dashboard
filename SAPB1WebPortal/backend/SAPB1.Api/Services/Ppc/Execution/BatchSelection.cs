@@ -13,7 +13,7 @@ public record BatchAllocation(string? BatchNo, decimal Quantity);
 /// Work-in-progress batches: <c>OnHand</c> is what the work order or job card holds of the batch for the movement in hand, and equals <c>Available</c>.
 /// </summary>
 public record BatchRow(string? BatchNo, string ItemCode, string? ItemName, string Warehouse, decimal OnHand, decimal Reserved, decimal PortalMoved, decimal Available,
-    DateTime? ExpiryDate, DateTime? ManufacturingDate, DateTime? AdmissionDate, string Status, bool Selectable, string? Reason);
+    DateTime? ExpiryDate, DateTime? ManufacturingDate, DateTime? AdmissionDate, string Status, bool Selectable, string? Reason, string? Quality = null);
 
 /// <param name="Source">Store: the batch stock of a warehouse. WIP: what a work order or job card holds of each batch (issue, consumption and return use only these).</param>
 public record BatchList(string ItemCode, string? ItemName, string Warehouse, bool BatchManaged, string Source, List<BatchRow> Batches, string Rule);
@@ -69,7 +69,7 @@ public partial class MaterialService
     private async Task<BatchList> StoreBatchesAsync(IDbConnection db, IDbTransaction? tx, string company, string item, string whs)
     {
         var (managed, name) = await BatchItemAsync(item);
-        const string rule = "Available = SAP quantity − reserved in SAP − moved by portal documents not yet posted to SAP. Only Released, unexpired batches can be selected.";
+        const string rule = "Available = SAP quantity − reserved in SAP − moved by portal documents not yet posted to SAP. Only Released, unexpired batches that are not on quality hold, failed or rejected can be selected.";
         if (!managed) return new BatchList(item, name, whs, false, "Store", new(), "Not batch managed in SAP: no batch is selected.");
         List<SapBatch> sapRows;
         using (var sap = _sap.CreateConnection())
@@ -78,17 +78,20 @@ public partial class MaterialService
                 FROM OBTQ q JOIN OBTN n ON n.ItemCode = q.ItemCode AND n.SysNumber = q.SysNumber
                 WHERE q.ItemCode = @item AND q.WhsCode = @whs GROUP BY n.DistNumber HAVING SUM(q.Quantity) > 0", new { item, whs })).ToList();
         var moved = await PortalMovedAsync(db, tx, company, item, whs);
+        var quality = await QualityMapAsync(db, tx, company, item);
         var today = Today;
         var rows = sapRows.Select(b =>
         {
             var portal = moved.GetValueOrDefault(b.BatchNo.ToUpperInvariant());
             var available = b.Quantity - b.Committed - portal;
             var expired = b.ExpiryDate is DateTime e && e.Date < today;
+            var q = quality.GetValueOrDefault(b.BatchNo.ToUpperInvariant());
             var reason = b.Status is not (null or "0") ? $"{StatusText(b.Status)} in SAP"
                 : expired ? $"Expired on {b.ExpiryDate:dd-MM-yyyy}"
+                : Blocks(q?.Status) ? $"Quality: {QualityText(q!.Status)}"
                 : available <= 0 ? "Nothing available" : null;
             return new BatchRow(b.BatchNo, item, name, whs, b.Quantity, b.Committed, portal, available, b.ExpiryDate, b.ManufacturingDate, b.AdmissionDate,
-                expired ? "Expired" : StatusText(b.Status), reason is null, reason);
+                expired ? "Expired" : StatusText(b.Status), reason is null, reason, q?.Status ?? "NotInspected");
         }).OrderBy(b => b.ExpiryDate ?? DateTime.MaxValue).ThenBy(b => b.AdmissionDate ?? DateTime.MaxValue).ThenBy(b => b.BatchNo, StringComparer.OrdinalIgnoreCase).ToList();
         return new BatchList(item, name, whs, true, "Store", rows, rule);
     }
@@ -113,18 +116,22 @@ public partial class MaterialService
         var card = cardId is int && JobCardExecution.CardMode(order);
         var rows = (await db.QueryAsync<WipRow>(@"SELECT BatchNo, MovementType, SUM(Quantity) AS Quantity, MIN(Id) AS FirstId FROM dbo.PpcMaterialMovements
             WHERE CompanyCode = @company AND WorkOrderId = @wo AND ItemCode = @item AND Status = 'Posted' AND (@card = 0 OR JobCardId = @cardId)
-            GROUP BY BatchNo, MovementType", new { company, wo = order.Id, item, card = card ? 1 : 0, cardId }, tx)).ToList();
+            GROUP BY BatchNo, MovementType
+            UNION ALL
+            SELECT BatchNo, 'Scrap', SUM(Quantity), MIN(Id) + 2000000000 FROM dbo.PpcScrapEntries
+            WHERE CompanyCode = @company AND WorkOrderId = @wo AND ItemCode = @item AND Kind = 'Material' AND Status = 'Posted' AND BatchNo IS NOT NULL AND (@card = 0 OR JobCardId = @cardId)
+            GROUP BY BatchNo", new { company, wo = order.Id, item, card = card ? 1 : 0, cardId }, tx)).ToList();
         return rows.GroupBy(r => r.BatchNo?.ToUpperInvariant()).Select(g =>
         {
             decimal S(string t) => g.Where(r => r.MovementType == t).Sum(r => r.Quantity);
-            decimal t = S("Transfer"), i = S("Issue"), c = S("Consumption"), r = S("Return");
+            decimal t = S("Transfer"), i = S("Issue"), c = S("Consumption"), r = S("Return"), sc = S("Scrap");   // sc: material scrapped from this batch (never counted for a batch the scrap was not recorded against)
             var room = kind switch
             {
                 "Issue" => t - r - i,
-                "Return" => card ? t - r - i : t - r - c,
-                "Usable" => t - r - c,
-                "Issued" => i - c,
-                _ => !card && order.SkipTransfer ? i - c : t - r - c
+                "Return" => (card ? t - r - i : t - r - c) - (card ? 0 : sc),
+                "Usable" => t - r - c - sc,
+                "Issued" => i - c - sc,
+                _ => (!card && order.SkipTransfer ? i - c : t - r - c) - sc
             };
             var arrived = g.Where(x => x.MovementType is "Transfer" or "Issue").Select(x => x.FirstId).DefaultIfEmpty(int.MaxValue).Min();
             return new WipBucket(g.First().BatchNo, room, arrived);
@@ -144,14 +151,16 @@ public partial class MaterialService
         var listKind = movement == "Consumption" && cardId is int && JobCardExecution.CardMode(order) ? "Usable" : movement;
         var buckets = await WipBucketsAsync(db, null, company, order, cardId, item, listKind);
         var dates = await BatchDatesAsync(item, buckets.Where(b => b.BatchNo is not null).Select(b => b.BatchNo!));
+        var quality = await QualityMapAsync(db, null, company, item);
         var today = Today;
         var holder = cardId is int id && JobCardExecution.CardMode(order) ? $"JC-{id:D6}" : order.Number;
         var rows = buckets.Select(b =>
         {
             var d = b.BatchNo is null ? default : dates.GetValueOrDefault(b.BatchNo.ToUpperInvariant());
             var expired = d.Expiry is DateTime e && e.Date < today;
-            var reason = expired && source.RefuseExpired ? $"Expired on {d.Expiry:dd-MM-yyyy}" : null;
-            return new BatchRow(b.BatchNo, item, name, source.Warehouse ?? "", b.Room, 0, 0, b.Room, d.Expiry, d.Made, d.Admitted, expired ? "Expired" : "In WIP", reason is null, reason);
+            var q = b.BatchNo is null ? null : quality.GetValueOrDefault(b.BatchNo.ToUpperInvariant());
+            var reason = expired && source.RefuseExpired ? $"Expired on {d.Expiry:dd-MM-yyyy}" : source.RefuseExpired && Blocks(q?.Status) ? $"Quality: {QualityText(q!.Status)}" : null;
+            return new BatchRow(b.BatchNo, item, name, source.Warehouse ?? "", b.Room, 0, 0, b.Room, d.Expiry, d.Made, d.Admitted, expired ? "Expired" : "In WIP", reason is null, reason, q?.Status ?? "NotInspected");
         }).ToList();
         return new BatchList(item, name, source.Warehouse ?? "", managed, "WIP", rows,
             $"Only the batches transferred to {holder}, with what is left of each for this {movement.ToLowerInvariant()}.");
@@ -211,6 +220,7 @@ public partial class MaterialService
             if (row is null) { problems.Add(await WhyMissingAsync(item, p.BatchNo, source.Warehouse!)); continue; }
             if (row.Status is not ("Released" or "Expired")) { problems.Add($"{item}: batch {row.BatchNo} is {row.Status.ToLowerInvariant()} in SAP and cannot be used."); continue; }
             if (row.Status == "Expired" && source.RefuseExpired) { problems.Add($"{item}: batch {row.BatchNo} expired on {row.ExpiryDate:dd-MM-yyyy} and cannot be used."); continue; }
+            if (source.RefuseExpired && Blocks(row.Quality)) { problems.Add(QualityRefusal(item, row.BatchNo!, await QualityOfAsync(db, tx, company, item, row.BatchNo!))!); continue; }
             if (p.Quantity > row.Available)
                 problems.Add($"{item}: batch {row.BatchNo} has only {Q(Math.Max(0, row.Available))} available in {source.Warehouse} (SAP {Q(row.OnHand)}, reserved {Q(row.Reserved)}, moved in the portal {Q(row.PortalMoved)}).");
         }
@@ -223,13 +233,15 @@ public partial class MaterialService
         var buckets = await WipBucketsAsync(db, tx, company, source.Order!, source.CardId, item, source.WipKind!);
         var holder = source.CardId is int id && JobCardExecution.CardMode(source.Order!) ? $"JC-{id:D6}" : source.Order!.Number;
         var dates = source.RefuseExpired ? await BatchDatesAsync(item, buckets.Where(b => b.BatchNo is not null).Select(b => b.BatchNo!)) : new();
+        var quality = source.RefuseExpired ? await QualityMapAsync(db, tx, company, item) : new();
+        bool Held(string? batch) => batch is not null && Blocks(quality.GetValueOrDefault(batch.ToUpperInvariant())?.Status);
         bool Expired(string? batch) => batch is not null && dates.GetValueOrDefault(batch.ToUpperInvariant()).Expiry is DateTime e && e.Date < Today;
         if (picks.Count == 0)
         {
             // nothing chosen: material moved without a batch (before batches were kept) is used as it is; otherwise the batch must be chosen, unless the caller allocates
             if (buckets.All(b => b.BatchNo is null) && buckets.Sum(b => b.Room) >= quantity) return new() { new BatchAllocation(null, quantity) };
             if (!auto) throw new ArgumentException($"{item} is batch managed in SAP: choose the batch.");
-            return TakeInOrder(item, quantity, buckets.Where(b => !Expired(b.BatchNo)).Select(b => (b.BatchNo, b.Room)), $"held by {holder}");
+            return TakeInOrder(item, quantity, buckets.Where(b => !Expired(b.BatchNo) && !Held(b.BatchNo)).Select(b => (b.BatchNo, b.Room)), $"held by {holder}");
         }
         Exact(item, quantity, picks);
         var problems = new List<string>();
@@ -238,6 +250,7 @@ public partial class MaterialService
             var bucket = buckets.FirstOrDefault(b => string.Equals(b.BatchNo, p.BatchNo, StringComparison.OrdinalIgnoreCase));
             if (bucket is null) { problems.Add($"{item}: batch {p.BatchNo ?? "(none)"} is not held by {holder} for this {source.WipKind!.ToLowerInvariant()}."); continue; }
             if (Expired(p.BatchNo)) { problems.Add($"{item}: batch {p.BatchNo} has expired and cannot be {(source.WipKind == "Issue" ? "issued" : "consumed")}."); continue; }
+            if (Held(p.BatchNo)) { problems.Add(QualityRefusal(item, p.BatchNo!, quality[p.BatchNo!.ToUpperInvariant()])!); continue; }
             if (p.Quantity > bucket.Room) problems.Add($"{item}: only {Q(bucket.Room)} of batch {p.BatchNo ?? "(none)"} is held by {holder} for this {source.WipKind!.ToLowerInvariant()}.");
         }
         if (problems.Count > 0) throw new PpcConflictException(string.Join(" ", problems));

@@ -293,7 +293,7 @@ public class FiniteScheduler
         {
             var order = await ExecutionService.LoadAsync(db, tx, company, workOrderId);
             if (order.Version != input.Version) throw new PpcConflictException("This work order was changed by someone else. Reload it.");
-            if (order.Status is "Completed" or "Cancelled") throw new PpcConflictException($"Work order {order.Number} is {order.Status}; it is not scheduled.");
+            if (order.Status is "Completed" or "Closed" or "Cancelled") throw new PpcConflictException($"Work order {order.Number} is {order.Status}; it is not scheduled.");
             var plan = await PlanAsync(db, tx, company, order, null);
             var unplaced = plan.Operations.Where(o => o.State == "Unplaced").ToList();
             if (unplaced.Count > 0) throw new PpcConflictException("The schedule cannot be confirmed. " + string.Join(" ", plan.Warnings));

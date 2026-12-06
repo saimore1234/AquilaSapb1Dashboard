@@ -16,10 +16,13 @@ public sealed class PpcErrorsAttribute : ExceptionFilterAttribute
         {
             PpcConflictException => StatusCodes.Status409Conflict,
             PpcNotSetUpException => StatusCodes.Status503ServiceUnavailable,
+            SAPB1.Api.Services.Ppc.Execution.PpcForbiddenException => StatusCodes.Status403Forbidden,
             _ => 0
         };
         if (status == 0) return;
-        context.Result = new ObjectResult(ApiResponse<object>.Fail(context.Exception.Message)) { StatusCode = status };
+        // a blocking rule answers with each of its reasons as well, so a screen can list them
+        var details = context.Exception is SAPB1.Api.Services.Ppc.Execution.PpcBlockedException blocked ? blocked.Details : null;
+        context.Result = new ObjectResult(ApiResponse<object>.Fail(context.Exception.Message, details)) { StatusCode = status };
         context.ExceptionHandled = true;
     }
 }

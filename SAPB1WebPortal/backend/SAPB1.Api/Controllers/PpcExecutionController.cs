@@ -167,6 +167,35 @@ public class PpcMaterialsController : PpcMasterControllerBase
     [HttpGet("~/api/ppc/batch-trace")]
     public async Task<ActionResult<ApiResponse<BatchTraceResult>>> BatchTrace([FromQuery] string? batchNo, [FromQuery] string? itemCode) => Done(await _materials.TraceAsync(Company, batchNo, itemCode));
 
+    /// <summary>Genealogy graph of one batch: forward (where it went), backward (what it came from) or both; bounded by depth and node count.</summary>
+    [HttpGet("~/api/ppc/batch-genealogy")]
+    public async Task<ActionResult<ApiResponse<GenealogyGraph>>> BatchGenealogy([FromQuery] string? batchNo, [FromQuery] string? itemCode, [FromQuery] string? direction, [FromQuery] int? depth, [FromQuery] int? maxNodes) =>
+        Done(await _materials.GenealogyAsync(Company, batchNo, itemCode, direction, depth, maxNodes));
+
+    /// <summary>Batch Movement Register: every portal batch movement (originals and reversals), filtered, sorted and paged on the server.</summary>
+    [HttpGet("~/api/ppc/batch-movements")]
+    public async Task<ActionResult<ApiResponse<RegisterPage>>> BatchMovements([FromQuery] string? search, [FromQuery] string? batchNo, [FromQuery] string? itemCode, [FromQuery] string? warehouse,
+        [FromQuery] int? workOrderId, [FromQuery] string? movementType, [FromQuery] string? status, [FromQuery] DateTime? from, [FromQuery] DateTime? to,
+        [FromQuery] string? sort, [FromQuery] bool desc = true, [FromQuery] int page = 1, [FromQuery] int pageSize = 50) =>
+        Done(await _materials.BatchRegisterAsync(Company, search, batchNo, itemCode, warehouse, workOrderId, movementType, status, from, to, sort, desc, page, pageSize));
+
+    [HttpGet("~/api/ppc/batch-quality")]
+    public async Task<ActionResult<ApiResponse<BatchQuality>>> BatchQualityStatus([FromQuery] string? itemCode, [FromQuery] string? batchNo) => Done(await _materials.BatchQualityAsync(Company, itemCode, batchNo));
+
+    [HttpGet("~/api/ppc/batch-quality/events")]
+    public async Task<ActionResult<ApiResponse<List<BatchQualityEvent>>>> BatchQualityHistory([FromQuery] string? itemCode, [FromQuery] string? batchNo) =>
+        Done(await _materials.BatchQualityEventsAsync(Company, itemCode ?? "", batchNo ?? ""));
+
+    /// <summary>Hold needs PPC Edit; releasing or rejecting a batch needs PPC Approve on work orders.</summary>
+    [HttpPost("~/api/ppc/batch-quality")]
+    [RequirePermission("PPC.Edit")]
+    public async Task<ActionResult<ApiResponse<BatchQuality>>> SetBatchQuality([FromBody] BatchQualityInput input)
+    {
+        if (input.Event is "Release" or "Reject" && (await RoleAccessResolver.ResolveAsync(HttpContext))?.Allows("PPC", "work-orders", "Approve") != true)
+            return RoleAccessResolver.Forbidden();
+        return Done(await _materials.SetBatchQualityAsync(Company, input, Me));
+    }
+
     /// <summary>Batch selection list inside work in progress: the batches this work order (or job card) holds for an issue, consumption or return.</summary>
     [HttpGet("wip-batches")]
     public async Task<ActionResult<ApiResponse<BatchList>>> WipBatches(int id, [FromQuery] string? itemCode, [FromQuery] string? kind, [FromQuery] int? jobCardId) =>
@@ -218,6 +247,18 @@ public class PpcMaterialsController : PpcMasterControllerBase
     [HttpPost("receipts")]
     [RequirePermission("PPC.Create")]
     public async Task<ActionResult<ApiResponse<List<FinishedGoodsReceipt>>>> Receive(int id, [FromBody] ReceiptInput input) => Done(await _materials.ReceiveAsync(Company, id, input, Me));
+
+    /// <summary>Which input batches went into the batches of one receipt, and what can still be allocated.</summary>
+    [HttpGet("receipts/{receiptId:int}/genealogy")]
+    public async Task<ActionResult<ApiResponse<GenealogyView>>> ReceiptGenealogy(int id, int receiptId) => Done(await _materials.GenealogyOfReceiptAsync(Company, id, receiptId));
+
+    [HttpPost("receipts/{receiptId:int}/genealogy")]
+    [RequirePermission("PPC.Create")]
+    public async Task<ActionResult<ApiResponse<GenealogyView>>> AllocateReceipt(int id, int receiptId, [FromBody] GenealogyInput input) => Done(await _materials.AllocateOutputAsync(Company, id, receiptId, input, Me));
+
+    [HttpPost("genealogy/{linkId:int}/reverse")]
+    [RequirePermission("PPC", "work-orders", "Approve")]
+    public async Task<ActionResult<ApiResponse<GenealogyView>>> ReverseGenealogy(int id, int linkId, [FromBody] ReverseInput input) => Done(await _materials.ReverseGenealogyAsync(Company, id, linkId, input.Reason, Me));
 
     [HttpPost("receipts/{receiptId:int}/reverse")]
     [RequirePermission("PPC", "work-orders", "Approve")]

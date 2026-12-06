@@ -212,6 +212,7 @@ export const shellModules: ShellModule[] = [
         title: 'Production Execution',
         links: [
           { label: 'Work Orders', to: '/ppc/work-orders' },
+          { label: 'Closure Approvals', to: '/ppc/work-orders/closure-approvals' },
           { label: 'Job Cards', to: '/ppc/job-cards' },
           { label: 'My Job Cards', to: '/ppc/my-job-cards' },
           { label: 'Shop Floor', to: '/ppc/shop-floor' },

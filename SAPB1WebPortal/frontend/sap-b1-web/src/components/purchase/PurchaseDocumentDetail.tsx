@@ -64,6 +64,7 @@ function formatMoney(value: number, currency: string | null) {
 }
 
 import PrintButton from '../PrintButton';
+import { CopyToMenu } from '../create/DocumentActions';
 import type { PrintDocumentType } from '../../api/print';
 
 export default function PurchaseDocumentDetail<T extends DetailBase>({
@@ -118,6 +119,7 @@ export default function PurchaseDocumentDetail<T extends DetailBase>({
             {subtitle?.(doc) && <p className="text-ink-tertiary text-sm mt-0.5">{subtitle(doc)}</p>}
           </div>
           <div className="flex items-center gap-2">
+            <CopyToMenu backRoute={backRoute} docEntry={doc.docEntry} status={doc.status} />
             {printType && <PrintButton documentType={printType} docEntry={doc.docEntry} />}
             <span className={statusBadgeClass}>{doc.status}</span>
           </div>

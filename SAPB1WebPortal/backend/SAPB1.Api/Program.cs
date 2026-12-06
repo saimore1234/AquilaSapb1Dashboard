@@ -223,6 +223,13 @@ builder.Services.AddHttpClient("SapServiceLayerWrite", client =>
 });
 builder.Services.AddSingleton<ISapServiceLayerSessionManager, SapServiceLayerSessionManager>();
 builder.Services.AddScoped<IPurchaseRequestWriteService, SapServiceLayerPurchaseWriteService>();
+// Generic SAP write path (masters + purchase/sales documents). OFF unless SapWrites:Enabled=true.
+builder.Services.AddSingleton(new SAPB1.Api.Services.SapWrites.SapWriteOptions { Enabled = builder.Configuration.GetValue<bool>("SapWrites:Enabled") });
+builder.Services.AddSingleton<SAPB1.Api.Services.SapWrites.IIdempotencyStore, SAPB1.Api.Services.SapWrites.IdempotencyStore>();
+builder.Services.AddScoped<SAPB1.Api.Services.SapWrites.ISapWriter, SAPB1.Api.Services.SapWrites.SapServiceLayerWriter>();
+builder.Services.AddScoped<SAPB1.Api.Services.SapWrites.IWriteLookupReader, SAPB1.Api.Services.SapWrites.SqlWriteLookupReader>();
+builder.Services.AddScoped<SAPB1.Api.Services.SapWrites.IMasterCreateService, SAPB1.Api.Services.SapWrites.MasterCreateService>();
+builder.Services.AddScoped<SAPB1.Api.Services.SapWrites.IDocumentCreateService, SAPB1.Api.Services.SapWrites.DocumentCreateService>();
 
 builder.Services.AddSingleton<ITokenRevocationStore, TokenRevocationStore>();
 builder.Services.AddScoped<IAuthService, AuthService>();

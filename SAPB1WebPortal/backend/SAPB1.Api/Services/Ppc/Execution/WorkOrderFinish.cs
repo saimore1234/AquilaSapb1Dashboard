@@ -17,9 +17,21 @@ public record WorkOrderFinishCheck(int WorkOrderId, string Number, string Status
 
 public record WorkOrderFinishInput(int Version, string? Reason);
 
-/// <summary>Manufacturing settings of a company (ERPNext "Manufacturing Settings"). Without a saved row every setting has its default.</summary>
-public record ManufacturingConfig(bool RequireFgReceiptBeforeFinish, int Version, string? UpdatedBy, DateTime? UpdatedAt);
-public record ManufacturingConfigInput(bool RequireFgReceiptBeforeFinish, int Version);
+/// <summary>
+/// Manufacturing settings of a company (ERPNext "Manufacturing Settings"). Without a saved row every setting has its default.
+/// Closure controls (037): zero WIP before closing, whether a production or material variance within its tolerance is allowed, which variances need
+/// approval beyond tolerance, the cost tolerance, and whether (and with what approval) a closed work order may be reopened. Tolerances are percentages, 0 to 100.
+/// </summary>
+public record ManufacturingConfig(bool RequireFgReceiptBeforeFinish, int Version, string? UpdatedBy, DateTime? UpdatedAt,
+    bool RequireZeroWipBeforeClose = true, bool AllowProductionVariance = false, decimal ProductionVarianceTolerancePct = 0, bool AllowMaterialVariance = false,
+    decimal MaterialVarianceTolerancePct = 0, bool ApproveProductionVariance = true, bool ApproveMaterialVariance = true, bool ApproveCostVariance = true,
+    decimal CostVarianceTolerancePct = 0, bool AllowReopen = true, bool ApproveReopen = true);
+
+/// <summary>A setting left out (null) keeps its saved value, so a screen that changes one setting does not reset the others.</summary>
+public record ManufacturingConfigInput(bool? RequireFgReceiptBeforeFinish, int Version,
+    bool? RequireZeroWipBeforeClose = null, bool? AllowProductionVariance = null, decimal? ProductionVarianceTolerancePct = null, bool? AllowMaterialVariance = null,
+    decimal? MaterialVarianceTolerancePct = null, bool? ApproveProductionVariance = null, bool? ApproveMaterialVariance = null, bool? ApproveCostVariance = null,
+    decimal? CostVarianceTolerancePct = null, bool? AllowReopen = null, bool? ApproveReopen = null);
 
 /// <summary>
 /// Finish (ERPNext's Work Order "Finish") for work orders that transfer material against job cards: one check lists everything still open, with links,
@@ -47,25 +59,76 @@ public partial class ExecutionService
     /// <summary>Saves the company's manufacturing settings; the version guards against two people saving at once. The change is in the audit trail.</summary>
     public async Task<ManufacturingConfig> SaveConfigAsync(string company, ManufacturingConfigInput input, string user)
     {
+        static decimal Tolerance(decimal? value, decimal current, string label)
+        {
+            var v = value ?? current;
+            if (v < 0 || v > 100) throw new ArgumentException($"{label} must be between 0 and 100 percent.");
+            if (decimal.Round(v, 4) != v) throw new ArgumentException($"{label} can have at most four decimals.");
+            return v;
+        }
         await Write(company, async (db, tx) =>
         {
             var now = await ConfigCoreAsync(db, tx, company);
             if (now.Version != input.Version) throw new PpcConflictException("The manufacturing settings were changed by someone else. Reload them.");
+            var next = now with
+            {
+                RequireFgReceiptBeforeFinish = input.RequireFgReceiptBeforeFinish ?? now.RequireFgReceiptBeforeFinish,
+                RequireZeroWipBeforeClose = input.RequireZeroWipBeforeClose ?? now.RequireZeroWipBeforeClose,
+                AllowProductionVariance = input.AllowProductionVariance ?? now.AllowProductionVariance,
+                ProductionVarianceTolerancePct = Tolerance(input.ProductionVarianceTolerancePct, now.ProductionVarianceTolerancePct, "Production variance tolerance"),
+                AllowMaterialVariance = input.AllowMaterialVariance ?? now.AllowMaterialVariance,
+                MaterialVarianceTolerancePct = Tolerance(input.MaterialVarianceTolerancePct, now.MaterialVarianceTolerancePct, "Material variance tolerance"),
+                ApproveProductionVariance = input.ApproveProductionVariance ?? now.ApproveProductionVariance,
+                ApproveMaterialVariance = input.ApproveMaterialVariance ?? now.ApproveMaterialVariance,
+                ApproveCostVariance = input.ApproveCostVariance ?? now.ApproveCostVariance,
+                CostVarianceTolerancePct = Tolerance(input.CostVarianceTolerancePct, now.CostVarianceTolerancePct, "Cost variance tolerance"),
+                AllowReopen = input.AllowReopen ?? now.AllowReopen,
+                ApproveReopen = input.ApproveReopen ?? now.ApproveReopen
+            };
             await db.ExecuteAsync(@"MERGE dbo.PpcManufacturingSettings AS t USING (SELECT @company AS CompanyCode) AS s ON t.CompanyCode = s.CompanyCode
-                WHEN MATCHED THEN UPDATE SET RequireFgReceiptBeforeFinish = @on, Version = t.Version + 1, UpdatedBy = @user, UpdatedAt = SYSUTCDATETIME()
-                WHEN NOT MATCHED THEN INSERT (CompanyCode, RequireFgReceiptBeforeFinish, Version, UpdatedBy, UpdatedAt) VALUES (@company, @on, 2, @user, SYSUTCDATETIME());",
-                new { company, on = input.RequireFgReceiptBeforeFinish, user }, tx);
-            if (now.RequireFgReceiptBeforeFinish != input.RequireFgReceiptBeforeFinish)
-                await MasterDb.LogAsync(db, tx, company, "manufacturing-settings", 0, "Setting",
-                    $"Require finished goods receipt before work order finish: {(now.RequireFgReceiptBeforeFinish ? "On" : "Off")} -> {(input.RequireFgReceiptBeforeFinish ? "On" : "Off")}", user);
+                WHEN MATCHED THEN UPDATE SET RequireFgReceiptBeforeFinish = @RequireFgReceiptBeforeFinish, RequireZeroWipBeforeClose = @RequireZeroWipBeforeClose,
+                    AllowProductionVariance = @AllowProductionVariance, ProductionVarianceTolerancePct = @ProductionVarianceTolerancePct, AllowMaterialVariance = @AllowMaterialVariance,
+                    MaterialVarianceTolerancePct = @MaterialVarianceTolerancePct, ApproveProductionVariance = @ApproveProductionVariance, ApproveMaterialVariance = @ApproveMaterialVariance,
+                    ApproveCostVariance = @ApproveCostVariance, CostVarianceTolerancePct = @CostVarianceTolerancePct, AllowReopen = @AllowReopen, ApproveReopen = @ApproveReopen,
+                    Version = t.Version + 1, UpdatedBy = @user, UpdatedAt = SYSUTCDATETIME()
+                WHEN NOT MATCHED THEN INSERT (CompanyCode, RequireFgReceiptBeforeFinish, RequireZeroWipBeforeClose, AllowProductionVariance, ProductionVarianceTolerancePct, AllowMaterialVariance,
+                    MaterialVarianceTolerancePct, ApproveProductionVariance, ApproveMaterialVariance, ApproveCostVariance, CostVarianceTolerancePct, AllowReopen, ApproveReopen, Version, UpdatedBy, UpdatedAt)
+                    VALUES (@company, @RequireFgReceiptBeforeFinish, @RequireZeroWipBeforeClose, @AllowProductionVariance, @ProductionVarianceTolerancePct, @AllowMaterialVariance,
+                    @MaterialVarianceTolerancePct, @ApproveProductionVariance, @ApproveMaterialVariance, @ApproveCostVariance, @CostVarianceTolerancePct, @AllowReopen, @ApproveReopen, 2, @user, SYSUTCDATETIME());",
+                new
+                {
+                    company, user, next.RequireFgReceiptBeforeFinish, next.RequireZeroWipBeforeClose, next.AllowProductionVariance, next.ProductionVarianceTolerancePct, next.AllowMaterialVariance,
+                    next.MaterialVarianceTolerancePct, next.ApproveProductionVariance, next.ApproveMaterialVariance, next.ApproveCostVariance, next.CostVarianceTolerancePct, next.AllowReopen, next.ApproveReopen
+                }, tx);
+            // every changed setting is in the audit trail, old value and new
+            string On(bool v) => v ? "On" : "Off";
+            var changes = new List<string>();
+            void Flag(string label, bool before, bool after) { if (before != after) changes.Add($"{label}: {On(before)} -> {On(after)}"); }
+            void Pct(string label, decimal before, decimal after) { if (before != after) changes.Add($"{label}: {Q(before)}% -> {Q(after)}%"); }
+            Flag("Require finished goods receipt before work order finish", now.RequireFgReceiptBeforeFinish, next.RequireFgReceiptBeforeFinish);
+            Flag("Require zero unexplained WIP before closure", now.RequireZeroWipBeforeClose, next.RequireZeroWipBeforeClose);
+            Flag("Allow closure with production quantity variance", now.AllowProductionVariance, next.AllowProductionVariance);
+            Pct("Production quantity variance tolerance", now.ProductionVarianceTolerancePct, next.ProductionVarianceTolerancePct);
+            Flag("Allow closure with material consumption variance", now.AllowMaterialVariance, next.AllowMaterialVariance);
+            Pct("Material consumption variance tolerance", now.MaterialVarianceTolerancePct, next.MaterialVarianceTolerancePct);
+            Flag("Require approval when production variance exceeds tolerance", now.ApproveProductionVariance, next.ApproveProductionVariance);
+            Flag("Require approval when material variance exceeds tolerance", now.ApproveMaterialVariance, next.ApproveMaterialVariance);
+            Flag("Require approval when cost variance exceeds tolerance", now.ApproveCostVariance, next.ApproveCostVariance);
+            Pct("Cost variance approval tolerance", now.CostVarianceTolerancePct, next.CostVarianceTolerancePct);
+            Flag("Allow authorized reopening", now.AllowReopen, next.AllowReopen);
+            Flag("Require approval for reopening", now.ApproveReopen, next.ApproveReopen);
+            foreach (var change in changes) await MasterDb.LogAsync(db, tx, company, "manufacturing-settings", 0, "Setting", change, user);
             return true;
         });
         return await ConfigAsync(company);
     }
 
+    private const string ConfigColumns = @"RequireFgReceiptBeforeFinish, Version, UpdatedBy, UpdatedAt, RequireZeroWipBeforeClose, AllowProductionVariance, ProductionVarianceTolerancePct,
+        AllowMaterialVariance, MaterialVarianceTolerancePct, ApproveProductionVariance, ApproveMaterialVariance, ApproveCostVariance, CostVarianceTolerancePct, AllowReopen, ApproveReopen";
+
     /// <summary>The saved settings, or the defaults (version 1) when the company has never saved any.</summary>
     internal static async Task<ManufacturingConfig> ConfigCoreAsync(IDbConnection db, IDbTransaction? tx, string company) =>
-        await db.QuerySingleOrDefaultAsync<ManufacturingConfig>("SELECT RequireFgReceiptBeforeFinish, Version, UpdatedBy, UpdatedAt FROM dbo.PpcManufacturingSettings WHERE CompanyCode = @company", new { company }, tx)
+        await db.QuerySingleOrDefaultAsync<ManufacturingConfig>($"SELECT {ConfigColumns} FROM dbo.PpcManufacturingSettings WHERE CompanyCode = @company", new { company }, tx)
         ?? new ManufacturingConfig(false, 1, null, null);
 
     /// <summary>Good units still to be received as finished goods: last-step production reports and completed rework orders without a posted receipt.</summary>

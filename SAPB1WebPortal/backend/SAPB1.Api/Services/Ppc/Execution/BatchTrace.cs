@@ -5,16 +5,18 @@ namespace SAPB1.Api.Services.Ppc.Execution;
 
 public record TraceStock(string Warehouse, decimal Quantity);
 /// <summary>A SAP document that moved the batch (read from SAP's batch log OITL/ITL1). Quantity is + into stock, − out of it.</summary>
-public record TraceSapDocument(string DocumentType, int DocType, int DocEntry, int DocNum, DateTime? DocDate, string? Warehouse, decimal Quantity);
+public record TraceSapDocument(string DocumentType, int DocType, int DocEntry, int DocNum, DateTime? DocDate, string? Warehouse, decimal Quantity, string? Counterparty = null);
 public record TraceMovement(int Id, string MovementType, DateTime MovementDate, decimal Quantity, string? FromWarehouse, string? ToWarehouse, int WorkOrderId, string WorkOrderNumber,
     int? JobCardId, string? JobCardNumber, int? TransferId, string? TransferNumber, string Status, string SapStatus);
 /// <summary>Finished goods received into a batch by a work order.</summary>
 public record TraceReceipt(int Id, int WorkOrderId, string WorkOrderNumber, string ItemCode, string? BatchNo, decimal Quantity, string Warehouse, DateTime ReceiptDate, bool? NewBatch, string Status);
 /// <summary>A component batch a work order consumed (backward) for the finished goods it received.</summary>
 public record TraceComponent(int WorkOrderId, string WorkOrderNumber, string ItemCode, string? BatchNo, decimal Consumed);
-public record TraceTotals(decimal Received, decimal Transferred, decimal Consumed, decimal Returned, decimal FinishedGoodsProduced);
+public record TraceTotals(decimal Received, decimal Transferred, decimal Consumed, decimal Returned, decimal FinishedGoodsProduced, decimal Scrapped = 0);
 public record TraceItem(string ItemCode, string? ItemName, List<TraceStock> Stock, TraceTotals Totals, List<TraceSapDocument> SapDocuments, List<TraceMovement> Movements,
-    List<TraceReceipt> ReceivedInto, List<TraceReceipt> Forward, List<TraceComponent> Backward, List<string> WorkOrders, List<string> JobCards);
+    List<TraceReceipt> ReceivedInto, List<TraceReceipt> Forward, List<TraceComponent> Backward, List<string> WorkOrders, List<string> JobCards,
+    BatchQuality? Quality = null, List<BatchQualityEvent>? QualityEvents = null, List<BatchInspectionRow>? Inspections = null, List<BatchScrapRow>? Scrap = null, List<BatchReworkRow>? Rework = null,
+    List<GenealogyLink>? Genealogy = null, string? Origin = null, DateTime? LastMovement = null, List<string>? Warnings = null);
 public record BatchTraceResult(string BatchNo, List<TraceItem> Items, string Note);
 
 /// <summary>
@@ -91,12 +93,43 @@ public partial class MaterialService
             WHERE m.CompanyCode = @company AND m.WorkOrderId IN @makers AND m.MovementType = 'Consumption' AND m.Status = 'Posted'
             GROUP BY m.WorkOrderId, m.ItemCode, m.BatchNo ORDER BY m.WorkOrderId, m.ItemCode, m.BatchNo", new { company, makers })).ToList();
 
+        var h = await HistoryAsync(db, company, item, batch);
+        docs = await WithCounterpartiesAsync(docs);
         var sapIn = docs.Where(d => d.Quantity > 0 && d.DocType is not (67 or 1250000001)).Sum(d => d.Quantity);
         var totals = new TraceTotals(sapIn + receivedInto.Where(r => r.Status == "Posted").Sum(r => r.Quantity), Moved("Transfer"), Moved("Consumption"), Moved("Return"),
-            forward.Sum(r => r.Quantity));
+            forward.Sum(r => r.Quantity), h.Scrap.Where(x => x.Status == "Posted").Sum(x => x.Quantity));
+        string origin;
+        var madeBy = receivedInto.FirstOrDefault(r => r.Status == "Posted");
+        var firstIn = docs.FirstOrDefault(d => d.Quantity > 0 && d.DocType is not (67 or 1250000001));
+        if (madeBy is not null) origin = $"Produced by {madeBy.WorkOrderNumber} (receipt FG-{madeBy.Id:D6}, {madeBy.ReceiptDate:dd-MM-yyyy})";
+        else if (firstIn is not null) origin = $"{firstIn.DocumentType} {firstIn.DocNum}{(firstIn.DocDate is DateTime d ? $" on {d:dd-MM-yyyy}" : "")}{(firstIn.Counterparty is null ? "" : $" from {firstIn.Counterparty}")} (SAP, read only)";
+        else origin = "No originating document is available for this batch.";
+        var last = new[] { movements.Select(m => (DateTime?)m.MovementDate).DefaultIfEmpty(null).Max(), docs.Select(d => d.DocDate).DefaultIfEmpty(null).Max(), receivedInto.Select(r => (DateTime?)r.ReceiptDate).DefaultIfEmpty(null).Max() }.Max();
+        var warnings = await GapsAsync(db, company, "Backward", item, batch, h.Links.Where(l => l.EventType != "Reversal" && l.OutputBatch == batch).Select(l => new GenealogyEdge(l.Id, "", "", l.EventType, l.WorkOrderId, l.WorkOrderNumber, l.JobCardId, l.JobCardNumber, l.Operation, l.ReportId, l.EntryNumber, l.ReceiptId, l.ReceiptNumber, l.ReworkId, l.ReworkNumber, l.Quantity, l.Uom, l.Status == "Reversed")).ToList());
+        warnings.AddRange(await GapsAsync(db, company, "Forward", item, batch, new()));
         return new TraceItem(item, name, stock, totals, docs, movements, receivedInto, forward, backward,
             orders.Union(makers).OrderBy(x => x).Select(x => $"WO-{x:D6}").ToList(),
-            posted.Where(m => m.JobCardNumber is not null).Select(m => m.JobCardNumber!).Distinct().OrderBy(x => x).ToList());
+            posted.Where(m => m.JobCardNumber is not null).Select(m => m.JobCardNumber!).Distinct().OrderBy(x => x).ToList(),
+            h.Quality, h.Events, h.Inspections, h.Scrap, h.Rework, h.Links, origin, last, warnings);
+    }
+
+    /// <summary>The supplier or customer of SAP documents that name one (goods receipt PO, delivery, A/R invoice). Read only; a SAP without these tables simply shows none.</summary>
+    private async Task<List<TraceSapDocument>> WithCounterpartiesAsync(List<TraceSapDocument> docs)
+    {
+        if (docs.Count == 0) return docs;
+        var names = new Dictionary<(int, int), string?>();
+        foreach (var (type, table) in new[] { (20, "OPDN"), (15, "ODLN"), (13, "OINV") })
+        {
+            var entries = docs.Where(d => d.DocType == type).Select(d => d.DocEntry).Distinct().ToArray();
+            if (entries.Length == 0) continue;
+            try
+            {
+                using var sap = _sap.CreateConnection();
+                foreach (var r in await sap.QueryAsync<(int DocEntry, string? CardName)>($"SELECT DocEntry, CardName FROM {table} WHERE DocEntry IN @entries", new { entries })) names[(type, r.DocEntry)] = r.CardName;
+            }
+            catch (Microsoft.Data.SqlClient.SqlException) { /* the document table is not readable here: no counterparty is shown */ }
+        }
+        return docs.Select(d => names.TryGetValue((d.DocType, d.DocEntry), out var n) ? d with { Counterparty = n } : d).ToList();
     }
 
     private static async Task<List<TraceReceipt>> ReceiptsOfAsync(IDbConnection db, string company, string where, object args) =>

@@ -215,9 +215,18 @@ test('a store manager returns unused job card material; Finish waits for the fin
     const finish = page.getByRole('dialog', { name: 'Finish work order' });
     const blocking = finish.locator('[data-section="finish-blocking"]');
     await expect(blocking.locator('[data-kind="FinishedGoods"]')).toContainText('2 good units are not yet received into W1');
-    await expect(blocking.getByRole('link', { name: 'Receive finished goods' })).toHaveAttribute('href', `/ppc/work-orders/${order.id}?tab=Production%20Entries`);
+    await expect(blocking.getByRole('link', { name: 'Receive finished goods' })).toHaveAttribute('href', `/ppc/finished-goods?workOrder=${order.id}`);
     await expect(finish.locator('[data-action="confirm-finish"]')).toBeDisabled();
     await shot(page, 'mc-08-finish-waits-for-receipt');
+
+    // the link leaves the dialog for the Finished Goods Receipt screen with this work order already chosen (nothing is submitted)
+    await blocking.getByRole('link', { name: 'Receive finished goods' }).click();
+    await expect(page).toHaveURL(`/ppc/finished-goods?workOrder=${order.id}`);
+    await expect(page.getByRole('heading', { name: 'Finished Goods Receipt' })).toBeVisible();
+    await expect(page.getByLabel('Work order')).toHaveValue(String(order.id));
+    await expect(page.locator('[data-section="to-receive"]')).toContainText('Ready to receive into W1');
+    await shot(page, 'mc-08b-receive-finished-goods-opened');
+    await page.goto(`/ppc/work-orders/${order.id}`);
 
     // one painting report received: exactly 1 left; both received: Finish completes it
     const reports = (await a.get(`/api/ppc/work-orders/${order.id}`)).reports.filter((r: { jobCardId: number | null }) => r.jobCardId === cards[2].id);

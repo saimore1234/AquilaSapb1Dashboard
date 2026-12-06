@@ -324,8 +324,8 @@ static void Seed(PpcApi world)
         INSERT INTO POR1 VALUES (31,'DEMO-OIL','W1',{D(9)},150,'O'), (31,'DEMO-ETHANOL','W1',{D(9)},500,'O');
         -- batch selection: a batch-managed resin with three batches in W1 (one of them expired) and a product made from it
         INSERT INTO OITM (ItemCode, ItemName, InvntryUom, PrcrmntMtd, PrchseItem, InvntItem, Phantom, LeadTime, CardCode, ManBtchNum) VALUES
-            ('DEMO-RESIN','Demo resin (batch managed)','Kg','B','Y','Y','N',12,'V2','Y'), ('DEMO-AMBER','Demo amber accord','Kg','M','N','Y','N',4,NULL,'N');
-        INSERT INTO OITW (ItemCode, WhsCode, OnHand, IsCommited, MinStock) VALUES ('DEMO-RESIN','W1',500,0,0), ('DEMO-AMBER','W1',0,0,0);
+            ('DEMO-RESIN','Demo resin (batch managed)','Kg','B','Y','Y','N',12,'V2','Y'), ('DEMO-AMBER','Demo amber accord','Kg','M','N','Y','N',4,NULL,'N'), ('DEMO-GEL','Demo gel (batch managed)','Kg','M','N','Y','N',4,NULL,'Y');
+        INSERT INTO OITW (ItemCode, WhsCode, OnHand, IsCommited, MinStock) VALUES ('DEMO-RESIN','W1',500,0,0), ('DEMO-AMBER','W1',0,0,0), ('DEMO-GEL','W1',0,0,0);
         INSERT INTO OBTN (ItemCode, SysNumber, DistNumber, ExpDate, InDate, MnfDate, Status) VALUES
             ('DEMO-RESIN',1,'RES-A',{D(40)},{D(-60)},{D(-70)},'0'), ('DEMO-RESIN',2,'RES-B',{D(120)},{D(-20)},{D(-25)},'0'), ('DEMO-RESIN',3,'RES-OLD',{D(-5)},{D(-200)},{D(-210)},'0');
         INSERT INTO OBTQ (ItemCode, SysNumber, WhsCode, Quantity, CommitQty) VALUES ('DEMO-RESIN',1,'W1',200,0), ('DEMO-RESIN',2,'W1',250,0), ('DEMO-RESIN',3,'W1',50,0);");

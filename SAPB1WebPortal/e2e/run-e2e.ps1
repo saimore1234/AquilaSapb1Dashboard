@@ -9,7 +9,8 @@ param(
     [string]$Sql = 'Server=(localdb)\MSSQLLocalDB;Integrated Security=true;TrustServerCertificate=true',
     [int]$Port = 5098,
     [switch]$KeepRunning,
-    [switch]$NoBuild
+    [switch]$NoBuild,
+    [string[]]$Spec = @()   # optional: only these spec files / filters, e.g. -Spec tests/batch-genealogy.spec.ts
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -49,7 +50,7 @@ $code = 0
 $env:E2E_KEY = $key
 $env:E2E_URL = "http://127.0.0.1:$Port"
 Push-Location $PSScriptRoot
-try { & npx playwright test; $code = $LASTEXITCODE } finally { Pop-Location }
+try { & npx playwright test @Spec; $code = $LASTEXITCODE } finally { Pop-Location }
 
 if ($KeepRunning) { Write-Host "Left running. Open: $url   (stop it with: Get-Process SAPB1.PpcDemoHost | Stop-Process)" }
 else { Stop-Process -Id $host_.Id -Force -ErrorAction SilentlyContinue }

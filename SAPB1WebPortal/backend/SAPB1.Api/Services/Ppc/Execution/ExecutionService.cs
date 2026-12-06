@@ -885,7 +885,7 @@ public partial class ExecutionService
             if (report.ReversedAt is not null) throw new PpcConflictException("This report was already reversed.");
             if (await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.PpcFinishedGoodsReceipts WHERE CompanyCode = @company AND ReportId = @reportId AND Status = 'Posted'", new { company, reportId }, tx) > 0)
                 throw new PpcConflictException("Finished goods were received for this production report. Reverse the receipt first.");
-            if (order.Status is "Completed" or "Cancelled") throw new PpcConflictException($"Work order {order.Number} is {order.Status}; its production cannot be reversed.");
+            if (order.Status is "Completed" or "Closed" or "Cancelled") throw new PpcConflictException($"Work order {order.Number} is {order.Status}; its production cannot be reversed.");
             await db.ExecuteAsync("UPDATE dbo.PpcProductionReports SET ReversedAt = SYSUTCDATETIME(), ReversedBy = @user, ReversalReason = @reason WHERE CompanyCode = @company AND Id = @reportId", new { user, reason, company, reportId }, tx);
             await ManufacturingMethods.ReverseReportAsync(db, tx, company, reportId, reason, user);
 
@@ -947,7 +947,7 @@ public partial class ExecutionService
         {
             var order = await LoadAsync(db, tx, company, id);
             if (order.Version != input.Version) throw new PpcConflictException("This work order was changed by someone else. Reload it.");
-            if (order.Status is "Completed" or "Cancelled") throw new PpcConflictException($"Work order {order.Number} is {order.Status}.");
+            if (order.Status is "Completed" or "Closed" or "Cancelled") throw new PpcConflictException($"Work order {order.Number} is {order.Status}.");
             var step = order.Operations.FirstOrDefault(o => o.Id == operationRowId) ?? throw new KeyNotFoundException("That operation is not on this work order.");
             if (order.JobCards.Any(c => c.OperationRowId == operationRowId && c.Status is "InProgress" or "Paused" or "Completed"))
                 throw new PpcConflictException($"Step {step.Sequence} has started; its machine is not changed.");
@@ -968,6 +968,9 @@ public partial class ExecutionService
 
     public async Task<WorkOrder> MoveAsync(string company, int id, WorkOrderMove move, bool mayApprove, string user)
     {
+        // closing is the closure (reconciliation, approval, snapshot) whatever page asks for it; the reason is the closure remarks
+        if (move.To == "Closed")
+            return await CloseAsync(company, id, new CloseInput($"status:{Guid.NewGuid():N}", null, move.Reason, move.Version), user);
         var reason = Text(move.Reason, "Reason", 400);
         var demand = move.To == "Released" ? await ReleaseDemandAsync(company, id) : null;
         await Write(company, async (db, tx) =>
@@ -1064,7 +1067,7 @@ public partial class ExecutionService
     {
         var order = await LoadAsync(db, tx, company, workOrderId);
         if (order.ExecutionMode != Mode.JobCard) throw new PpcConflictException("This work order is reported directly; it has no job cards.");
-        if (order.Status is "Completed" or "Cancelled") throw new PpcConflictException($"Work order {order.Number} is {order.Status}.");
+        if (order.Status is "Completed" or "Closed" or "Cancelled") throw new PpcConflictException($"Work order {order.Number} is {order.Status}.");
         var step = order.Operations.FirstOrDefault(o => o.Id == input.OperationRowId) ?? throw new ArgumentException("Choose an operation of this work order.");
         var quantity = Quantity(input.Quantity, "Quantity");
         var left = order.Quantity - Allocated(order, step.Id, id);
@@ -1182,7 +1185,7 @@ public partial class ExecutionService
             var order = await LoadAsync(db, tx, company, id);
             if (order.Version != version) throw new PpcConflictException("This work order was changed by someone else. Reload it.");
             if (order.ExecutionMode != Mode.JobCard) throw new PpcConflictException("This work order is reported directly; it has no job cards.");
-            if (order.Status is "Completed" or "Cancelled") throw new PpcConflictException($"Work order {order.Number} is {order.Status}.");
+            if (order.Status is "Completed" or "Closed" or "Cancelled") throw new PpcConflictException($"Work order {order.Number} is {order.Status}.");
             if (order.Operations.Count == 0) throw new PpcConflictException("This work order has no operations to make job cards from.");
             if (await GenerateMissingAsync(db, tx, company, order, user) == 0) throw new PpcConflictException("Every operation already has a job card.");
             return true;

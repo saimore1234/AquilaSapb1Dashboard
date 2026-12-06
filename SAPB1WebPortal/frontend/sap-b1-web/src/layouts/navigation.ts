@@ -163,6 +163,7 @@ export const navItems: NavItem[] = [
       { to: '/ppc/inventory', label: 'Inventory by Warehouse', group: 'Planning' },
       { to: '/ppc/materials/availability', label: 'Material Availability', group: 'Planning' },
       { to: '/ppc/work-orders', label: 'Work Orders', group: 'Production Execution' },
+      { to: '/ppc/work-orders/closure-approvals', label: 'Closure Approvals', group: 'Production Execution' },
       { to: '/ppc/job-cards', label: 'Job Cards', group: 'Production Execution' },
       { to: '/ppc/my-job-cards', label: 'My Job Cards', group: 'Production Execution' },
       { to: '/ppc/shop-floor', label: 'Shop Floor', group: 'Production Execution' },

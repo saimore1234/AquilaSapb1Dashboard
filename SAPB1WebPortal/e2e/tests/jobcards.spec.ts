@@ -88,7 +88,7 @@ test('manual job cards follow the operation sequence and record real time', asyn
   page.once('dialog', (d) => d.accept());
   await page.getByRole('button', { name: 'Complete', exact: true }).first().click();
   await expect(page.getByText('Completed').first()).toBeVisible();
-  expect((await a.get(`/api/ppc/work-orders/${order.id}`)).status).toBe('Completed');
+  await expect.poll(async () => (await a.get(`/api/ppc/work-orders/${order.id}`)).status).toBe('Completed');
 
   // the shop floor and the operator's own list are live pages
   await page.goto('/ppc/my-job-cards');

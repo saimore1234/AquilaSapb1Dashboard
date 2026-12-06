@@ -70,6 +70,7 @@ function formatMoney(value: number, currency: string | null) {
  * lines, which additionally carry Ordered/Delivered quantities on Orders and
  * Deliveries. */
 import PrintButton from '../PrintButton';
+import { CopyToMenu } from '../create/DocumentActions';
 import type { PrintDocumentType } from '../../api/print';
 
 export default function SalesDocumentDetail<T extends DetailBase>({
@@ -130,6 +131,7 @@ export default function SalesDocumentDetail<T extends DetailBase>({
             {subtitle?.(doc) && <p className="text-ink-tertiary text-sm mt-0.5">{subtitle(doc)}</p>}
           </div>
           <div className="flex items-center gap-2">
+            <CopyToMenu backRoute={backRoute} docEntry={doc.docEntry} status={doc.status} />
             {printType && <PrintButton documentType={printType} docEntry={doc.docEntry} />}
             <span className={statusBadgeClass}>{doc.status}</span>
           </div>

@@ -419,7 +419,7 @@ public partial class ProductionScheduler
         var before = new ScheduleSlot(op.WorkstationId, current?.Name ?? op.WorkstationName, cur.Start, cur.End, was?.ScheduledMinutes ?? Standard(op, current), cur.Exact);
 
         // the operation's own status
-        if (order.Status is "Completed" or "Cancelled") conflicts.Add(Block("Status", $"{order.Number} is {order.Status}; its operations are not scheduled."));
+        if (order.Status is "Completed" or "Closed" or "Cancelled") conflicts.Add(Block("Status", $"{order.Number} is {order.Status}; its operations are not scheduled."));
         else if (Finished(op)) conflicts.Add(Block("Status", $"Step {op.Sequence} {op.OperationName} is completed; completed operations are not moved."));
         else if (Started(order, op)) conflicts.Add(Block("Status", $"Step {op.Sequence} {op.OperationName} is running; running operations are not moved or changed to another machine."));
 
@@ -690,7 +690,7 @@ public partial class ProductionScheduler
         var order = await ExecutionService.LoadAsync(db, tx, company, woId);
         if (order.Version != version) throw new PpcConflictException($"{order.Number} was changed by someone else. Reload the schedule and try again.");
         var op = order.Operations.First(o => o.Id == operationRowId);
-        if (order.Status is "Completed" or "Cancelled" || Started(order, op)) throw new PpcConflictException($"Step {op.Sequence} has started or the work order is closed; it stays on the schedule.");
+        if (order.Status is "Completed" or "Closed" or "Cancelled" || Started(order, op)) throw new PpcConflictException($"Step {op.Sequence} has started or the work order is closed; it stays on the schedule.");
         var was = await db.QuerySingleAsync<(int WorkstationId, DateTime? Start, DateTime? End, decimal? Minutes)>("SELECT WorkstationId, ISNULL(ScheduledStart, PlannedStart), ISNULL(ScheduledEnd, PlannedEnd), ScheduledMinutes FROM dbo.PpcWorkOrderOperations WHERE Id = @operationRowId", new { operationRowId }, tx);
         await FiniteScheduler.ReleaseAsync(db, tx, company, woId, operationRowId);
         await db.ExecuteAsync(@"UPDATE dbo.PpcWorkOrderOperations SET OriginalStart = ISNULL(OriginalStart, PlannedStart), OriginalEnd = ISNULL(OriginalEnd, PlannedEnd),

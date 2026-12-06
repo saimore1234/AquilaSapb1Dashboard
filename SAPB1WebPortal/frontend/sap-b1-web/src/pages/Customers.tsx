@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getCustomers } from '../api/customers';
 import type { CustomerListItem, PagedResult } from '../types';
+import { NewMasterButton } from '../components/create/MasterActions';
 import BusinessPartnerExportButton from '../components/BusinessPartnerExportButton';
 import SearchBar from '../components/SearchBar';
 import Pagination from '../components/Pagination';
@@ -81,6 +82,7 @@ export default function Customers() {
           {result && <p className="text-sm text-ink-secondary mt-0.5">{result.totalCount.toLocaleString()} total customers</p>}
         </div>
         <div className="flex gap-2 flex-wrap">
+          <NewMasterButton kind="customer" />
           <SearchBar value={search} onChange={setSearch} placeholder="Card code, name, mobile, GSTIN…" />
           <select className="input-field w-auto" value={activeFilter} onChange={(e) => setActiveFilter(e.target.value)}>
             <option value="all">All</option>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { NewDocumentButton } from '../create/DocumentActions';
 import { useNavigate } from 'react-router-dom';
 import SearchBar from '../SearchBar';
 import Pagination from '../Pagination';
@@ -79,6 +80,7 @@ export default function SalesDocumentList<T>({
           {result && <p className="text-sm text-ink-secondary mt-0.5">{result.totalCount.toLocaleString()} total</p>}
         </div>
         <div className="flex gap-2 flex-wrap items-center">
+          <NewDocumentButton routeBase={routeBase} />
           <SearchBar value={search} onChange={setSearch} placeholder={searchPlaceholder} />
           <SalesFilterBar
             value={filters}

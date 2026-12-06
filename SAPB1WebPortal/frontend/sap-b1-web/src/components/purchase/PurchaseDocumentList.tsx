@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { NewDocumentButton } from '../create/DocumentActions';
 import { useNavigate } from 'react-router-dom';
 import SearchBar from '../SearchBar';
 import Pagination from '../Pagination';
@@ -91,7 +92,7 @@ export default function PurchaseDocumentList<T>({
             }}
             fields={filterFields}
           />
-          {headerAction}
+          {headerAction ?? <NewDocumentButton routeBase={routeBase} />}
         </div>
       </div>
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getSuppliers } from '../api/suppliers';
 import type { SupplierListItem, PagedResult } from '../types';
+import { NewMasterButton } from '../components/create/MasterActions';
 import BusinessPartnerExportButton from '../components/BusinessPartnerExportButton';
 import SearchBar from '../components/SearchBar';
 import Pagination from '../components/Pagination';
@@ -75,6 +76,7 @@ export default function Suppliers() {
           {result && <p className="text-sm text-ink-secondary mt-0.5">{result.totalCount.toLocaleString()} total suppliers</p>}
         </div>
         <div className="flex gap-2 flex-wrap">
+          <NewMasterButton kind="supplier" />
           <SearchBar value={search} onChange={setSearch} placeholder="Vendor code, name, GSTIN…" />
           <select className="input-field w-auto" value={activeFilter} onChange={(e) => setActiveFilter(e.target.value)}>
             <option value="all">All</option>

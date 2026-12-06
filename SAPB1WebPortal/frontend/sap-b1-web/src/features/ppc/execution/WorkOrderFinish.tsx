@@ -5,6 +5,7 @@ import { useToast } from '../../../context/ToastContext';
 import { errorText } from '../api';
 import { day, qty, useLoad } from '../shared';
 import { StatusBadge } from '../kit/status';
+import { itemTarget } from './WorkOrderClosure';
 import { execution, newKey, type CardConsumptionLine, type FinishItem, type WorkOrder } from './api';
 
 type Mode = 'Consumption' | 'Return';
@@ -146,13 +147,13 @@ export function CardConsumptionDialog({ order, canConsume, canReturn, onClose, o
   );
 }
 
-function Items({ items, kind }: { items: FinishItem[]; kind: string }) {
+function Items({ items, kind, orderId }: { items: FinishItem[]; kind: string; orderId: number }) {
   return (
     <ul className="space-y-1" data-section={`finish-${kind}`}>
       {items.map((i, n) => (
         <li key={n} className="text-sm flex flex-wrap items-baseline gap-2" data-kind={i.kind}>
           <span>{i.message}</span>
-          {i.link && <Link className="text-brand-600 hover:underline text-xs font-medium" to={i.link}>{i.linkLabel ?? 'Open'}</Link>}
+          {itemTarget(i, orderId) && <Link className="text-brand-600 hover:underline text-xs font-medium" to={itemTarget(i, orderId)!}>{i.linkLabel ?? 'Open'}</Link>}
         </li>
       ))}
     </ul>
@@ -200,19 +201,19 @@ export function FinishDialog({ order, canApprove, onClose, onFinished }: { order
             {c.blocking.length > 0
               ? <div className="rounded-lg border border-danger/40 bg-danger-bg px-4 py-3 space-y-2" role="alert">
                   <p className="font-medium text-danger" data-finish="blocked">Cannot finish yet: {c.blocking.length} pending item{c.blocking.length === 1 ? '' : 's'}</p>
-                  <Items items={c.blocking} kind="blocking" />
+                  <Items items={c.blocking} kind="blocking" orderId={order.id} />
                 </div>
               : <p className="rounded-lg bg-success-bg text-success px-4 py-2 text-sm font-medium" data-finish="ready">All required steps are done: job cards, consumption, quality and material movements.</p>}
             {needsReason && (
               <div className="rounded-lg border border-warning/40 bg-warning-bg px-4 py-3 space-y-2">
                 <p className="font-medium text-warning">Closing short</p>
-                <Items items={c.needReason} kind="short" />
+                <Items items={c.needReason} kind="short" orderId={order.id} />
                 {canApprove
                   ? <label className="block text-sm">Reason to close short<input className="ctl w-full" aria-label="Reason to close short" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={400} /></label>
                   : <p className="text-sm">Closing short needs the approve permission.</p>}
               </div>
             )}
-            {c.notes.length > 0 && <div className="panel px-4 py-3 space-y-1"><p className="text-sm font-medium">Notes</p><Items items={c.notes} kind="notes" /></div>}
+            {c.notes.length > 0 && <div className="panel px-4 py-3 space-y-1"><p className="text-sm font-medium">Notes</p><Items items={c.notes} kind="notes" orderId={order.id} /></div>}
             <div className="flex gap-2">
               <button className="btn-primary" data-action="confirm-finish" disabled={busy || !c.canFinish || (needsReason && (!canApprove || !reason.trim()))} onClick={() => void finish()}>Finish work order</button>
               <button className="btn-ghost" onClick={onClose}>Close</button>

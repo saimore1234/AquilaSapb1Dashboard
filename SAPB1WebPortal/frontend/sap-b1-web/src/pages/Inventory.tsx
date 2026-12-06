@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { NewMasterButton } from '../components/create/MasterActions';
 import { Package, Boxes, PackageCheck, AlertTriangle, PackageX } from 'lucide-react';
 import { getInventory } from '../api/inventory';
 import type { InventoryListItem, PagedResult } from '../types';
@@ -109,9 +110,12 @@ export default function Inventory() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-xl font-semibold text-ink-primary">Inventory</h1>
-        {result && <p className="text-sm text-ink-secondary mt-0.5">{result.totalCount.toLocaleString()} stock records</p>}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold text-ink-primary">Inventory</h1>
+          {result && <p className="text-sm text-ink-secondary mt-0.5">{result.totalCount.toLocaleString()} stock records</p>}
+        </div>
+        <NewMasterButton kind="warehouse" onCreated={load} />
       </div>
 
       {loading && !result ? (

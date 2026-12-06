@@ -122,7 +122,16 @@ public sealed class PpcWorkOrderLifecycleTests : IClassFixture<PpcApi>
         Assert.True(direct.GetProperty("partiallyCompleted").GetBoolean());
         direct = await Data(As("Planner").PostAsJsonAsync($"/api/ppc/work-orders/{Id(direct)}/reports", new { requestKey = Guid.NewGuid().ToString("N"), operationRowId = step20, goodQty = 2, rejectedQty = 0, operatorName = "ravi" }));
         direct = await Data(As("Planner").PutAsJsonAsync($"/api/ppc/work-orders/{Id(direct)}/status", new { to = "Completed", version = Version(direct) }));
-        direct = await Data(As("Planner").PutAsJsonAsync($"/api/ppc/work-orders/{Id(direct)}/status", new { to = "Closed", version = Version(direct) }));
+        // closing goes through the closure checks: the finished goods are received first; nothing was consumed (a -100% material variance, allowed here
+        // within a 100% tolerance) and no costing rates exist (cost unknown, only noted with cost approval off), so remarks are required
+        await Data(As("Planner").PutAsJsonAsync($"/api/ppc/work-orders/{Id(direct)}/status", new { to = "Closed", version = Version(direct), reason = "x" }), HttpStatusCode.Conflict, "not yet received");
+        foreach (var report in List(direct, "reports").Where(r => r.GetProperty("operationRowId").GetInt32() == step20))
+            await Data(As("Planner").PostAsJsonAsync($"/api/ppc/work-orders/{Id(direct)}/receipts", new { requestKey = Guid.NewGuid().ToString("N"), reportId = Id(report) }));
+        var settings = await Data(As().GetAsync("/api/ppc/manufacturing-settings"));
+        await Data(As("Planner").PutAsJsonAsync("/api/ppc/manufacturing-settings", new { allowMaterialVariance = true, materialVarianceTolerancePct = 100m, approveCostVariance = false, version = Version(settings) }));
+        direct = await Data(As().GetAsync($"/api/ppc/work-orders/{Id(direct)}"));
+        await Data(As("Planner").PutAsJsonAsync($"/api/ppc/work-orders/{Id(direct)}/status", new { to = "Closed", version = Version(direct) }), HttpStatusCode.BadRequest, "remarks are required");
+        direct = await Data(As("Planner").PutAsJsonAsync($"/api/ppc/work-orders/{Id(direct)}/status", new { to = "Closed", version = Version(direct), reason = "Pilot lot: no material issued" }));
         Assert.Equal("Closed", Text(direct, "status"));
         await Data(As("Planner").PutAsJsonAsync($"/api/ppc/work-orders/{Id(direct)}/status", new { to = "Released", version = Version(direct) }), HttpStatusCode.Conflict);
         await Data(As().PostAsJsonAsync($"/api/ppc/work-orders/{Id(direct)}/material-amendments", new { itemCode = "RM1", requiredQty = 1, reason = "x", version = Version(direct) }), HttpStatusCode.Conflict, "Closed");

@@ -64,12 +64,26 @@ public class QualityInspection
     public DateTime InspectedAt { get; set; }
     public string? Remarks { get; set; }
     public List<QualityResult> Results { get; set; } = new();
+    /// <summary>The batches this inspection applies to, one line per batch (empty when the inspected thing is not batch tracked).</summary>
+    public List<InspectionBatch> Batches { get; set; } = new();
 }
+
+public class InspectionBatch
+{
+    public string ItemCode { get; set; } = "";
+    public string BatchNo { get; set; } = "";
+    public string? Warehouse { get; set; }
+    public decimal? InspectedQty { get; set; }
+    public decimal? AcceptedQty { get; set; }
+    public decimal? RejectedQty { get; set; }
+}
+
+public record InspectionBatchInput(string? ItemCode, string? BatchNo, string? Warehouse, decimal? InspectedQty, decimal? AcceptedQty, decimal? RejectedQty);
 
 public record QualityParamInput(string? Name, string? ParamType, decimal? TargetValue, decimal? MinValue, decimal? MaxValue, string? Unit);
 public record QualityTemplateInput(string? Code, string? Name, string? InspectionType, List<QualityParamInput>? Params, int Version);
 public record QualityResultInput(int Position, decimal? ActualValue, bool? Passed, string? Remarks);
-public record InspectionInput(string? RequestKey, int TemplateId, int? JobCardId, int? OperationRowId, string? ItemCode, decimal SampleQty, string? Remarks, List<QualityResultInput>? Results);
+public record InspectionInput(string? RequestKey, int TemplateId, int? JobCardId, int? OperationRowId, string? ItemCode, decimal SampleQty, string? Remarks, List<QualityResultInput>? Results, List<InspectionBatchInput>? Batches = null);
 
 /// <summary>
 /// Quality templates and inspections. A numeric parameter passes when the measured value is inside its minimum and maximum (whichever are given);
@@ -217,6 +231,8 @@ public class QualityService
         var i = await db.QuerySingleOrDefaultAsync<QualityInspection>($"SELECT {InspectionColumns} FROM dbo.PpcQualityInspections i WHERE i.CompanyCode = @company AND i.Id = @id", new { company, id }, tx)
                 ?? throw new KeyNotFoundException("Inspection not found.");
         i.Results = (await db.QueryAsync<QualityResult>("SELECT ParamName, ParamType, TargetValue, MinValue, MaxValue, Unit, ActualValue, Passed, Remarks FROM dbo.PpcQualityResults WHERE InspectionId = @id ORDER BY Id", new { id }, tx)).ToList();
+        try { i.Batches = (await db.QueryAsync<InspectionBatch>("SELECT ItemCode, BatchNo, Warehouse, InspectedQty, AcceptedQty, RejectedQty FROM dbo.PpcQualityInspectionBatches WHERE InspectionId = @id ORDER BY Id", new { id }, tx)).ToList(); }
+        catch (SqlException ex) when (ex.Number == 208) { /* migration 038 is not applied: inspections have no batch lines yet */ }
         return i;
     }
 
@@ -248,7 +264,7 @@ public class QualityService
                 if (s.WorkOrderId == workOrderId && s.TemplateId == input.TemplateId) return await LoadInspectionAsync(db, tx, company, s.Id);
                 throw new PpcConflictException("This request key was already used for a different inspection.");
             }
-            if (order.Status is "Draft" or "Cancelled") throw new PpcConflictException($"Work order {order.Number} is {order.Status}; it cannot be inspected.");
+            if (order.Status is "Draft" or "Closed" or "Cancelled") throw new PpcConflictException($"Work order {order.Number} is {order.Status}; it cannot be inspected.");
             var template = await LoadTemplateAsync(db, tx, company, input.TemplateId);
             if (template.Status != "Active") throw new PpcConflictException($"Template {template.Code} is {template.Status}.");
 
@@ -276,6 +292,36 @@ public class QualityService
                     break;
             }
 
+            // the batches inspected: one line each, every one a batch that exists (SAP, read only, or one this work order moved or received)
+            var batchLines = new List<InspectionBatchInput>();
+            if (input.Batches is { Count: > 0 })
+            {
+                if (input.Batches.Count > 50) throw new ArgumentException("At most 50 batches can be listed on one inspection.");
+                foreach (var b in input.Batches)
+                {
+                    var bItem = Text(b.ItemCode, "Batch item", 50) ?? item;
+                    var bNo = Text(b.BatchNo, "Batch", 36) ?? throw new ArgumentException("Every batch line needs the batch number.");
+                    if (template.InspectionType == "Final" && !string.Equals(bItem, order.ItemCode, StringComparison.OrdinalIgnoreCase)) throw new ArgumentException($"A final inspection is of {order.ItemCode}, not {bItem}.");
+                    if (template.InspectionType == "Incoming" && !string.Equals(bItem, item, StringComparison.OrdinalIgnoreCase)) throw new ArgumentException($"This incoming inspection is of {item}, not {bItem}.");
+                    if (template.InspectionType == "InProcess" && !string.Equals(bItem, order.ItemCode, StringComparison.OrdinalIgnoreCase) && order.Materials.All(m => !string.Equals(m.ItemCode, bItem, StringComparison.OrdinalIgnoreCase)))
+                        throw new ArgumentException($"{bItem} is neither the product nor a material of {order.Number}.");
+                    foreach (var (label, v) in new[] { ("Inspected", b.InspectedQty), ("Accepted", b.AcceptedQty), ("Rejected", b.RejectedQty) })
+                        if (v is decimal d && (d < 0 || d > 1_000_000_000m || decimal.Round(d, 3) != d)) throw new ArgumentException($"{label} quantity of batch {bNo}: not negative, with at most three decimals.");
+                    if (b.InspectedQty is decimal ins && (b.AcceptedQty ?? 0) + (b.RejectedQty ?? 0) > ins) throw new ArgumentException($"Batch {bNo}: accepted plus rejected is more than inspected.");
+                    var known = false;
+                    using (var sap = _sap.CreateConnection())
+                        known = await sap.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM OBTN WHERE ItemCode = @bItem AND DistNumber = @bNo", new { bItem, bNo }) > 0;
+                    if (!known)
+                        known = await db.ExecuteScalarAsync<int>(@"SELECT CASE WHEN EXISTS (SELECT 1 FROM dbo.PpcMaterialMovements WHERE CompanyCode = @company AND WorkOrderId = @workOrderId AND ItemCode = @bItem AND BatchNo = @bNo)
+                            OR EXISTS (SELECT 1 FROM dbo.PpcFinishedGoodsReceipts WHERE CompanyCode = @company AND WorkOrderId = @workOrderId AND ItemCode = @bItem AND BatchNo = @bNo) THEN 1 ELSE 0 END", new { company, workOrderId, bItem, bNo }, tx) == 1;
+                    if (!known) throw new ArgumentException($"There is no batch {bNo} of {bItem} in SAP or on {order.Number}.");
+                    var whs = Text(b.Warehouse, "Batch warehouse", 20);
+                    batchLines.Add(new InspectionBatchInput(bItem, bNo, whs, b.InspectedQty, b.AcceptedQty, b.RejectedQty));
+                }
+                var dup = batchLines.GroupBy(b => $"{b.ItemCode}|{b.BatchNo}".ToUpperInvariant()).FirstOrDefault(g => g.Count() > 1);
+                if (dup is not null) throw new ArgumentException($"Batch {dup.First().BatchNo} is listed twice.");
+            }
+
             var results = new List<QualityResult>();
             foreach (var p in template.Params)
             {
@@ -293,11 +339,13 @@ public class QualityService
             var id = await db.ExecuteScalarAsync<int>(@"INSERT INTO dbo.PpcQualityInspections (CompanyCode, RequestKey, TemplateId, TemplateName, InspectionType, WorkOrderId, JobCardId, OperationRowId, ItemCode, SampleQty, Status, InspectorName, Remarks)
                 VALUES (@company, @key, @TemplateId, @TemplateName, @InspectionType, @workOrderId, @card, @operationRow, @item, @SampleQty, @status, @user, @remarks); SELECT CAST(SCOPE_IDENTITY() AS INT);",
                 new { company, key, template.Id, TemplateName = template.Name, template.InspectionType, workOrderId, card, operationRow, item, input.SampleQty, status, user, remarks, TemplateId = template.Id }, tx);
+            foreach (var b in batchLines)
+                await db.ExecuteAsync("INSERT INTO dbo.PpcQualityInspectionBatches (CompanyCode, InspectionId, ItemCode, BatchNo, Warehouse, InspectedQty, AcceptedQty, RejectedQty) VALUES (@company, @id, @ItemCode, @BatchNo, @Warehouse, @InspectedQty, @AcceptedQty, @RejectedQty)", new { company, id, b.ItemCode, b.BatchNo, b.Warehouse, b.InspectedQty, b.AcceptedQty, b.RejectedQty }, tx);
             foreach (var r in results)
                 await db.ExecuteAsync("INSERT INTO dbo.PpcQualityResults (InspectionId, ParamName, ParamType, TargetValue, MinValue, MaxValue, Unit, ActualValue, Passed, Remarks) VALUES (@id, @ParamName, @ParamType, @TargetValue, @MinValue, @MaxValue, @Unit, @ActualValue, @Passed, @Remarks)",
                     new { id, r.ParamName, r.ParamType, r.TargetValue, r.MinValue, r.MaxValue, r.Unit, r.ActualValue, r.Passed, r.Remarks }, tx);
             await db.ExecuteAsync("UPDATE dbo.PpcWorkOrders SET Version = Version + 1, UpdatedBy = @user, UpdatedAt = SYSUTCDATETIME() WHERE Id = @workOrderId", new { user, workOrderId }, tx);
-            await MasterDb.LogAsync(db, tx, company, "workorders", workOrderId, "Inspection", $"QI-{id:D6} {template.Code} {template.InspectionType}: {status}", user);
+            await MasterDb.LogAsync(db, tx, company, "workorders", workOrderId, "Inspection", $"QI-{id:D6} {template.Code} {template.InspectionType}: {status}{(batchLines.Count == 0 ? "" : "; batch " + string.Join(", ", batchLines.Select(b => b.BatchNo)))}", user);
             return await LoadInspectionAsync(db, tx, company, id);
         });
     }

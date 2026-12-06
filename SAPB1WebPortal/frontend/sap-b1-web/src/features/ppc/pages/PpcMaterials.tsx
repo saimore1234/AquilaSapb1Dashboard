@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import Pagination from '../../../components/Pagination';
 import { EmptyState, ErrorState, LoadingState } from '../../../components/StateViews';
 import { usePermissions } from '../../../permissions/usePermissions';
@@ -112,6 +112,9 @@ export function PpcMaterialAvailability() {
 /** Finished goods receipts of every work order, and the form to receive production against a chosen one. */
 export function PpcFinishedGoods() {
   const perms = usePermissions();
+  // /ppc/finished-goods?workOrder=1093 (the closure review's "Receive finished goods" link) opens with that work order already chosen
+  const [params] = useSearchParams();
+  const linked = Number(params.get('workOrder'));
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [order, setOrder] = useState<WorkOrder | null>(null);
@@ -124,7 +127,7 @@ export function PpcFinishedGoods() {
       {perms.canCreate && (
         <div className="card space-y-3" data-section="new-receipt">
           <h2 className="font-semibold text-ink-primary">Receive production</h2>
-          <WorkOrderPicker onPick={setOrder} statuses={['Released', 'InProgress', 'Completed']} refreshKey={round} />
+          <WorkOrderPicker onPick={setOrder} statuses={['Released', 'InProgress', 'Completed']} refreshKey={round} initialId={Number.isInteger(linked) && linked > 0 ? linked : null} />
           {order && <FinishedGoods key={order.id} order={order} live perms={{ canCreate: perms.canCreate, canEdit: perms.canEdit, canApprove: perms.canApprove }} onChanged={() => { setRound((r) => r + 1); reload(); }} />}
         </div>
       )}

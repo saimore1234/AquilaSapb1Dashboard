@@ -11,6 +11,7 @@ import { TableSkeleton } from '../components/ui/Skeleton';
 import ResponsiveTable, { type ColumnDef } from '../components/ui/ResponsiveTable';
 import { useToast } from '../context/ToastContext';
 import { usePermissions } from '../permissions/usePermissions';
+import { NewMasterButton } from '../components/create/MasterActions';
 import AromaToggle, { useShowAroma } from '../components/sales/AromaToggle';
 
 export default function Items() {
@@ -100,6 +101,7 @@ export default function Items() {
           {result && <p className="text-sm text-ink-secondary mt-0.5">{result.totalCount.toLocaleString()} total items</p>}
         </div>
         <div className="flex gap-2 flex-wrap">
+          <NewMasterButton kind="item" />
           <SearchBar value={search} onChange={setSearch} placeholder="Item code, name, Aroma code, barcode…" />
           <AromaToggle className="self-center" />
           {canExport && (

@@ -22,6 +22,7 @@ const ComingSoon = lazy(() => import('./pages/ComingSoon'));
 // Purchase module — real, API-backed (see backend/SAPB1.Api/Controllers/PurchaseController.cs)
 const PurchaseDashboard = lazy(() => import('./pages/purchase/PurchaseDashboard'));
 const PurchaseRequests = lazy(() => import('./pages/purchase/PurchaseRequests'));
+const DocumentCreate = lazy(() => import('./components/create/DocumentCreate'));
 const CreatePurchaseRequest = lazy(() => import('./pages/purchase/CreatePurchaseRequest'));
 const PurchaseRequestDetail = lazy(() => import('./pages/purchase/PurchaseRequestDetail'));
 const PurchaseQuotations = lazy(() => import('./pages/purchase/PurchaseQuotations'));
@@ -120,6 +121,7 @@ const PpcBomEditor = lazy(() => import('./features/ppc/pages/PpcBomEditor'));
 const PpcWorkOrders = lazy(() => import('./features/ppc/pages/PpcWorkOrders'));
 const PpcWorkOrderWizard = lazy(() => import('./features/ppc/pages/PpcWorkOrderWizard'));
 const PpcWorkOrderDetail = lazy(() => import('./features/ppc/pages/PpcWorkOrderDetail'));
+const PpcClosureApprovals = lazy(() => import('./features/ppc/pages/PpcClosureApprovals'));
 const PpcJobCards = lazy(() => import('./features/ppc/pages/PpcJobCards').then((m) => ({ default: m.PpcJobCards })));
 const PpcShopFloor = lazy(() => import('./features/ppc/pages/PpcJobCards').then((m) => ({ default: m.PpcShopFloor })));
 const PpcDocumentPage = lazy(() => import('./features/ppc/pages/PpcDocumentPage'));
@@ -213,6 +215,16 @@ export default function App() {
           {/* Purchase — real SAP B1 data via GET /api/purchase/* */}
           <Route path="purchase" element={<PurchaseDashboard />} />
           <Route path="purchase/requests" element={<PurchaseRequests />} />
+          <Route path="purchase/quotations/new" element={<DocumentCreate key="purchase-quotations" module="purchase" kind="quotations" />} />
+          <Route path="purchase/orders/new" element={<DocumentCreate key="purchase-orders" module="purchase" kind="orders" />} />
+          <Route path="purchase/grpo/new" element={<DocumentCreate key="purchase-grpo" module="purchase" kind="grpo" />} />
+          <Route path="purchase/invoices/new" element={<DocumentCreate key="purchase-invoices" module="purchase" kind="invoices" />} />
+          <Route path="purchase/credit-memos/new" element={<DocumentCreate key="purchase-credit-memos" module="purchase" kind="credit-memos" />} />
+          <Route path="sales/quotations/new" element={<DocumentCreate key="sales-quotations" module="sales" kind="quotations" />} />
+          <Route path="sales/orders/new" element={<DocumentCreate key="sales-orders" module="sales" kind="orders" />} />
+          <Route path="sales/deliveries/new" element={<DocumentCreate key="sales-deliveries" module="sales" kind="deliveries" />} />
+          <Route path="sales/invoices/new" element={<DocumentCreate key="sales-invoices" module="sales" kind="invoices" />} />
+          <Route path="sales/credit-memos/new" element={<DocumentCreate key="sales-credit-memos" module="sales" kind="credit-memos" />} />
           <Route
             path="purchase/requests/new"
             element={
@@ -297,6 +309,7 @@ export default function App() {
           <Route path="ppc/calendar" element={<PpcCalendar />} />
           <Route path="ppc/operators" element={<PpcOperators />} />
           <Route path="ppc/work-orders" element={<PpcWorkOrders />} />
+          <Route path="ppc/work-orders/closure-approvals" element={<PpcClosureApprovals />} />
           <Route path="ppc/work-orders/:id" element={<PpcWorkOrderDetail />} />
           <Route path="ppc/work-orders/new" element={<PpcWorkOrderWizard />} />
           <Route path="ppc/work-orders/:id/edit" element={<PpcWorkOrderWizard />} />
