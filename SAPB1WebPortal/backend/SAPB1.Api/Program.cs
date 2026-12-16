@@ -230,6 +230,9 @@ builder.Services.AddScoped<SAPB1.Api.Services.SapWrites.ISapWriter, SAPB1.Api.Se
 builder.Services.AddScoped<SAPB1.Api.Services.SapWrites.IWriteLookupReader, SAPB1.Api.Services.SapWrites.SqlWriteLookupReader>();
 builder.Services.AddScoped<SAPB1.Api.Services.SapWrites.IMasterCreateService, SAPB1.Api.Services.SapWrites.MasterCreateService>();
 builder.Services.AddScoped<SAPB1.Api.Services.SapWrites.IDocumentCreateService, SAPB1.Api.Services.SapWrites.DocumentCreateService>();
+// Series Creation: SAP's numbering series are read-only here; the portal's own series live in the portal database
+builder.Services.AddScoped<SAPB1.Api.Services.Series.ISapSeriesReader, SAPB1.Api.Services.Series.SqlSapSeriesReader>();
+builder.Services.AddScoped<SAPB1.Api.Services.Series.IPortalSeriesService, SAPB1.Api.Services.Series.PortalSeriesService>();
 
 builder.Services.AddSingleton<ITokenRevocationStore, TokenRevocationStore>();
 builder.Services.AddScoped<IAuthService, AuthService>();
@@ -361,6 +364,12 @@ builder.Services.AddSwaggerGen(options =>
         In = ParameterLocation.Header,
         Description = "Enter a JWT token obtained from POST /api/auth/login."
     };
+    // Two classes can share a name in different namespaces (e.g. Ppc.Mrp.MrpDashboard and Ppc.Execution.MrpDashboard): the default
+    // name-only schema id then makes /swagger/v1/swagger.json fail with a 500. Use the namespace too (documentation only; no API behaviour).
+    static string SchemaId(Type t) => t.IsArray ? SchemaId(t.GetElementType()!) + "Array" : t.IsGenericType
+        ? t.Name[..t.Name.IndexOf('`')] + "Of" + string.Concat(t.GetGenericArguments().Select(SchemaId))
+        : (t.FullName ?? t.Name).Replace("SAPB1.Api.", "").Replace('+', '.').Replace(".", "");
+    options.CustomSchemaIds(SchemaId);
     options.AddSecurityDefinition("Bearer", bearerScheme);
     options.AddSecurityRequirement(new OpenApiSecurityRequirement
     {

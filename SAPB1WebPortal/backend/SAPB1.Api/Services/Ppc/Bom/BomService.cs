@@ -197,14 +197,30 @@ public class BomService
     private readonly ICompanyConnectionFactory _sap;
     private readonly TimeProvider _clock;
 
-    public BomService(IPortalConnectionFactory portal, ICompanyConnectionFactory sap, TimeProvider clock)
+    private readonly SAPB1.Api.Services.Series.IPortalSeriesService? _series;
+
+    public BomService(IPortalConnectionFactory portal, ICompanyConnectionFactory sap, TimeProvider clock, SAPB1.Api.Services.Series.IPortalSeriesService? series = null)
     {
         _portal = portal;
         _sap = sap;
         _clock = clock;
+        _series = series;
     }
 
     private DateTime Today => _clock.GetLocalNow().Date;
+
+    /// <summary>The next BOM code: from the active portal series when one is configured, otherwise the legacy BOM-000001 sequence.</summary>
+    private async Task<string> NextCodeAsync(IDbConnection db, IDbTransaction tx, string company, string user)
+    {
+        if (_series != null)
+        {
+            var fromSeries = await _series.TryAllocateAsync(db, tx, company, user, "portal.bom",
+                async c => await db.ExecuteScalarAsync<bool>("SELECT CASE WHEN EXISTS (SELECT 1 FROM dbo.PpcBoms WHERE CompanyCode = @company AND BomCode = @c) THEN 1 ELSE 0 END", new { company, c }, tx));
+            if (fromSeries != null) return fromSeries;
+        }
+        var next = await db.ExecuteScalarAsync<int>("SELECT ISNULL(MAX(TRY_CAST(SUBSTRING(BomCode, 5, 20) AS INT)), 0) + 1 FROM dbo.PpcBoms WHERE CompanyCode = @company AND BomCode LIKE 'BOM-%'", new { company }, tx);
+        return $"BOM-{next:D6}";
+    }
 
     private async Task<T> Run<T>(Func<IDbConnection, Task<T>> work)
     {
@@ -640,8 +656,7 @@ public class BomService
     public Task<BomDocument> CreateAsync(string company, BomInput input, string user) => Write(company, async (db, tx) =>
     {
         var doc = await BuildAsync(db, tx, company, input);
-        var next = await db.ExecuteScalarAsync<int>("SELECT ISNULL(MAX(CAST(SUBSTRING(BomCode, 5, 20) AS INT)), 0) + 1 FROM dbo.PpcBoms WHERE CompanyCode = @company", new { company }, tx);
-        doc.Code = $"BOM-{next:D6}";
+        doc.Code = await NextCodeAsync(db, tx, company, user);
         var id = await db.ExecuteScalarAsync<int>(@"INSERT INTO dbo.PpcBoms (CompanyCode, BomCode, VersionNo, ItemCode, ItemName, Uom, Quantity, Status, MultiLevel, EffectiveFrom, EffectiveTo, Instructions, Remarks, CreatedBy, UpdatedBy)
             VALUES (@company, @Code, 1, @ItemCode, @ItemName, @Uom, @Quantity, 'Draft', @MultiLevel, @EffectiveFrom, @EffectiveTo, @Instructions, @Remarks, @user, @user); SELECT CAST(SCOPE_IDENTITY() AS INT);",
             new { company, doc.Code, doc.ItemCode, doc.ItemName, doc.Uom, doc.Quantity, doc.MultiLevel, doc.EffectiveFrom, doc.EffectiveTo, doc.Instructions, doc.Remarks, user }, tx);
@@ -700,8 +715,7 @@ public class BomService
         var copy = await BuildAsync(db, tx, company, new BomInput(Text(input.ItemCode, "Finished item", 50) ?? from.ItemCode, from.Quantity, from.EffectiveFrom, from.EffectiveTo, from.MultiLevel, from.Instructions, from.Remarks,
             from.Lines.Where(l => l.Kind != "By-product").Select(l => new BomLineInput(null, l.ItemCode, l.Quantity, l.ScrapPercent, l.Warehouse, l.Rate, l.OperationSeq, l.Remarks)).ToList(),
             from.Operations.Select(o => new BomOperationInput(o.Sequence, o.OperationId, o.WorkstationId, o.SetupMinutes, o.RunMinutes, o.BatchSize, o.HourRate, o.Mandatory, o.QualityCheck, o.DependsOnSeq, o.Instructions, o.FixedTime, o.AllowOverlap)).ToList(), 0));
-        var next = await db.ExecuteScalarAsync<int>("SELECT ISNULL(MAX(CAST(SUBSTRING(BomCode, 5, 20) AS INT)), 0) + 1 FROM dbo.PpcBoms WHERE CompanyCode = @company", new { company }, tx);
-        copy.Code = $"BOM-{next:D6}";
+        copy.Code = await NextCodeAsync(db, tx, company, user);
         var id = await db.ExecuteScalarAsync<int>(@"INSERT INTO dbo.PpcBoms (CompanyCode, BomCode, VersionNo, ItemCode, ItemName, Uom, Quantity, Status, MultiLevel, EffectiveFrom, EffectiveTo, Instructions, Remarks, CreatedBy, UpdatedBy)
             VALUES (@company, @Code, 1, @ItemCode, @ItemName, @Uom, @Quantity, 'Draft', @MultiLevel, @EffectiveFrom, @EffectiveTo, @Instructions, @Remarks, @user, @user); SELECT CAST(SCOPE_IDENTITY() AS INT);",
             new { company, copy.Code, copy.ItemCode, copy.ItemName, copy.Uom, copy.Quantity, copy.MultiLevel, copy.EffectiveFrom, copy.EffectiveTo, copy.Instructions, copy.Remarks, user }, tx);

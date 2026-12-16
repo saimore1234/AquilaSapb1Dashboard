@@ -35,8 +35,8 @@ All manufacturing screens are under the left menu **Manufacturing**. Screens are
 | Group | Screens |
 |---|---|
 | Masters | Item Master, Bill of Materials, BOM Explorer, Operation Master, Workstation Master, Routing Master, Department Master, Shift Master, Production Calendar, Operator Assignment, Manufacturing Settings |
-| MRP | MRP Dashboard, MRP Runs & Approvals, Item Planning (Make / Buy), MRP (Material Planning), MRP Proposals |
-| Planning | Sales Order Planning, New Production Plan, Production Plans, Capacity Planning, Gantt Planning, Open Supply, Inventory by Warehouse, Material Availability |
+| MRP | Material Initiate, MRP Dashboard, MRP (Material Planning), MRP Runs & Approvals, Item Planning (Make / Buy), MRP Proposals (in this order) |
+| Planning | New Production Plan, Production Plans, Capacity Planning, Gantt Planning, Open Supply, Inventory by Warehouse, Material Availability |
 | Production Execution | Work Orders, Closure Approvals, Job Cards, My Job Cards, Shop Floor, Material Requests, Material Transfer, Transfer Documents, Material Issue, Material Consumption, Material Return, Production Entry, Finished Goods Receipt, Stock Movement, Batch Traceability, Production Gantt, PPC Control Tower, Workstation Calendar, SAP Production Orders |
 | Quality | Quality Templates, Quality Inspection, Scrap Entry, Rework Orders |
 | Reports | Manufacturing Reports, System Status |
@@ -429,6 +429,108 @@ Genealogy across levels: record **Batch origin** on each receipt; the trace then
 
 ```diagram:mrp
 ```
+
+---
+
+## 5.12 MRP with minimum order quantity, warehouse minimum / maximum and forecast
+
+This section describes what MRP reads from SAP and how it changes the suggested quantity. Nothing here posts to SAP: SAP is only read.
+
+### Menu names and order
+
+The MRP menu is, in this order: **Material Initiate**, **MRP Dashboard**, **MRP (Material Planning)**, **MRP Runs & Approvals**, **Item Planning (Make / Buy)**, **MRP Proposals**.
+
+* **Material Initiate** (`/ppc/mrp`) is the screen that calculates material requirements for the sales order lines you chose. It used to be called "MRP (Material Planning)".
+* **MRP (Material Planning)** (`/ppc/demand`) is where you choose the open sales order lines (and, optionally, forecast). It used to be called "Sales Order Planning". Only the names and the order changed; every address still works.
+
+![The MRP menu in its new order.](manual-images/mrp-levels-01-menu.png)
+
+### What MRP reads from SAP
+
+| Needed for | SAP field (Item Master / warehouse stock) | Shown in the portal as |
+|---|---|---|
+| Minimum order quantity | `OITM.MinOrdrQty` | MOQ |
+| Order multiple | `OITM.OrdrMulti` | Order multiple |
+| Whether stock levels are kept per warehouse | `OITM.ByWh` ("Manage Inventory by Warehouse") | Manage by warehouse |
+| Item-level minimum / maximum | `OITM.MinLevel`, `OITM.MaxLevel` | Min / Max |
+| Warehouse minimum / maximum / required | `OITW.MinStock`, `OITW.MaxStock`, `OITW.MinOrder` | Warehouse min / max / required |
+| Item group (filter) | `OITB` through `OITM.ItmsGrpCod` | Item group |
+
+If SAP holds no value (zero or empty) the portal shows nothing and applies nothing. It never invents a minimum, maximum or MOQ.
+
+### Minimum order quantity and order multiple
+
+* Net requirement 0 gives suggested quantity 0, however large the MOQ is.
+* If the net requirement is below the MOQ, the suggested quantity is raised to the MOQ; then it is rounded **up** to the order multiple. It is never rounded down.
+* Both figures are shown: **Net requirement** (what is really needed) and **Suggested quantity** (what to buy), with an **adjustment reason** such as *"Net requirement is 75. Minimum order quantity is 100. Suggested quantity adjusted to 100."*
+* An item that is only **made** gets no purchase MOQ. For *Both*, MOQ applies to the bought part only.
+* The supplier's minimum on the item decision is used when the Item Master has none.
+
+### Warehouse minimum / maximum
+
+* If SAP says **Manage Inventory by Warehouse** for the item, MRP uses that warehouse's minimum / maximum / required levels and that warehouse's available, committed, incoming and production supply.
+* If it does not, MRP uses the item-level minimum / maximum, or its existing behaviour, and the explanation says which one was used.
+* **Replenish to** (on the planning rules bar): *Minimum* (default), *Maximum* or *Required level*. The shortfall to that target is added to the net requirement.
+* Stock, committed quantity and incoming supply are each counted once. A level is never added on top of a safety stock that is already deducted.
+* Levels are applied to items MRP is already planning (items in the demand tree). Items with no demand are not scanned for replenishment.
+
+### Include Forecast
+
+On **MRP (Material Planning)** tick **Include Forecast** (off by default). MRP then adds forecast demand read from SAP's forecast (`OFCT` / `FCT1`) for the delivery date range you selected, less what sales orders have already consumed of it, so demand is not counted twice.
+
+* The screen shows, per item: sales order demand, forecast, consumed forecast, remaining forecast and total demand.
+* If SAP has no forecast for the period, nothing is added and the screen says so. Forecast is never made up.
+* The setting is saved with the run, so you can see afterwards whether forecast was included. An approved MRP is frozen: changing the setting later does not alter it.
+* The forecast horizon follows the delivery dates of the selected lines; with no dates it looks 180 days ahead.
+
+![MRP (Material Planning): the Include Forecast option.](manual-images/mrp-levels-02-planning-forecast.png)
+
+### Reading the result
+
+Filters: warehouse, item, item group, Make / Buy / Both, manage by warehouse, has min/max, has MOQ, forecast included. Each item has a **Calculation** explanation that lists, in words, the demand, stock, committed, incoming, level used, MOQ and multiple, and the final suggestion.
+
+### Before and after (illustration)
+
+| | Before | After |
+|---|---|---|
+| Net requirement 75, MOQ 100 | suggest 75 | suggest 100, reason shown |
+| Net requirement 110, multiple 25 | suggest 110 | suggest 125 |
+| Net requirement 0, MOQ 100 | 0 | 0 |
+
+> **Limitation:** in the Vipra company SAP currently has no minimum, maximum, MOQ or forecast values, so these rules show no change there until the values are entered in SAP.
+
+## 5.13 Series Creation and document numbering
+
+**Administration > Series Creation** has two tabs.
+
+* **SAP series (read-only).** SAP numbers its own documents (Purchase Order, Sales Order, Delivery, invoices and so on). The tab lists SAP's series for the chosen document type: name, prefix, next number, locked / manual / open, and the default. The portal **cannot create, edit, lock or change the default of a SAP series**; do that in SAP Business One (Administration > System Initialization > Document Numbering). The portal never writes to SAP's numbering tables and never shows a portal series as applied to SAP.
+* **Portal series.** Numbering for records that live only in the portal. In this version that is the **Bill of Materials**. When a portal series is active and the default, a new BOM takes its code from it (for example `BOM-000042`); with none, BOMs keep the standard `BOM-000001` numbering. Work orders, job cards, material requests and the other portal documents are numbered from their own record id and are listed as *not configurable*.
+
+![SAP series, read-only.](manual-images/series-01-sap.png)
+
+![Portal series.](manual-images/series-02-portal.png)
+
+### Creating a portal series
+
+1. **New series.** Choose the document type, enter a code and name, prefix, separator, starting number, optional ending number, number length, financial year and effective dates.
+2. The **Next number preview** updates as you type. It is an illustration: another user may take that number first.
+3. **Save.** The first series for a document type becomes its default. Tick *Make this the default* to change it later, or use **Make default** in the list. Exactly one series per document type and company is the default.
+4. **Deactivate** removes it from use (it stops being the default). Once numbers are issued, prefix, separator, length and starting number are frozen.
+5. **History** / **Audit log** show every creation, change, activation, default change and allocation, including failed allocations (for example, a series that has reached its ending number).
+
+The server refuses a duplicate code, and two series with the same prefix and overlapping number ranges. Numbers are handed out one at a time under a lock, so two users saving at once never receive the same number. A number is used only if the document is saved; a failed save does not burn it.
+
+![A new portal series with the live preview.](manual-images/series-03-new.png)
+
+### Choosing a series on a Purchase or Sales document
+
+The Purchase and Sales create forms show a **Series** field with the SAP series that are open (not locked, not manual). The default is preselected. Users with the permission *Select Series in Documents* can pick another; others see the default and a note. The form shows SAP's next number as an illustration only: **SAP assigns the real document number when the document is created**, and the number shown afterwards is SAP's own.
+
+![The Series field on a purchase order form.](manual-images/series-04-document-form.png)
+
+### Permissions
+
+Module **Series**: *View*, *Create*, *Edit*, *Activate*, *SetDefault*, *SelectInDocuments*. Give them in **Administration > Roles**. Administrators have all of them.
 
 ---
 

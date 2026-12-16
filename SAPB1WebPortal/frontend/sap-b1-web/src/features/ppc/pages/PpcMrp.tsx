@@ -10,7 +10,7 @@ import { EmptyState, ErrorState, LoadingState } from '../../../components/StateV
 import { useChartTheme } from '../../../components/sales/salesShared';
 import { downloadCsv } from '../../../components/sales/salesUtils';
 import { usePermissions } from '../../../permissions/usePermissions';
-import { DEFAULT_RULES, errorText, ppc, type BomNode, type MrpLine, type MrpRequest, type MrpResult, type PlanningRules } from '../api';
+import { DEFAULT_RULES, errorText, ppc, type CalculationBasisValue, type BomNode, type ForecastSummary, type MrpLine, type MrpRequest, type MrpResult, type PlanningRules } from '../api';
 import BomTreeTable from '../components/BomTreeTable';
 import RulesBar from '../components/RulesBar';
 import { Badge, day, isoDay, Note, PageHeader, qty, todayIso, useLoad } from '../shared';
@@ -22,24 +22,24 @@ type View = 'materials' | 'shortages' | 'purchase' | 'bom';
 
 export default function PpcMrp() {
   const [params] = useSearchParams();
-  const state = useLocation().state as { lines?: { soDocEntry: number; soLineNum: number; quantity: number }[] } | null;
+  const state = useLocation().state as { lines?: { soDocEntry: number; soLineNum: number; quantity: number }[]; includeForecast?: boolean; calculationBasis?: CalculationBasisValue | null; forecastFrom?: string | null; forecastTo?: string | null } | null;
   const planId = Number(params.get('plan')) || null;
   const request: MrpRequest | null = planId ? { planId } : state?.lines?.length ? { lines: state.lines } : null;
   if (!request)
     return (
       <div className="space-y-4">
-        <PageHeader title="Material Requirements Planning" />
+        <PageHeader title="Material Initiate" subtitle="Calculate material requirements. Choose sales order lines in MRP (Material Planning) first." />
         <div className="card">
           <EmptyState message="Choose what to plan" description="Select sales order lines, or open a production plan and run MRP." />
           <div className="flex justify-center gap-2 pb-4"><Link className="btn-primary" to="/ppc/demand">Sales order lines</Link><Link className="btn-secondary" to="/ppc/plans">Production plans</Link></div>
         </div>
       </div>
     );
-  return <WithRules request={request} />;
+  return <WithRules request={request} initial={{ ...DEFAULT_RULES, includeForecast: !!state?.includeForecast, calculationBasis: state?.calculationBasis ?? null, forecastFrom: state?.forecastFrom ?? null, forecastTo: state?.forecastTo ?? null }} />;
 }
 
-function WithRules({ request }: { request: MrpRequest }) {
-  const [rules, setRules] = useState<PlanningRules>(DEFAULT_RULES);
+function WithRules({ request, initial }: { request: MrpRequest; initial: PlanningRules }) {
+  const [rules, setRules] = useState<PlanningRules>(initial);
   return <Run request={{ ...request, rules }} rules={rules} setRules={setRules} />;
 }
 
@@ -85,6 +85,7 @@ function Run({ request, rules, setRules }: { request: MrpRequest; rules: Plannin
       {bar}
       <Note>A calculation from SAP data as it is now. Nothing is ordered or sent. Save as proposals to review and approve it.</Note>
       {data.warnings.map((w) => <Note key={w} tone="warning">{w}</Note>)}
+      {data.forecast ? <ForecastPanel f={data.forecast} /> : <p className="text-xs text-ink-tertiary" data-testid="forecast-off">Forecast is not included in this calculation.</p>}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <StatCard variant="compact" label="Material lines" value={data.lines.length} />
         <StatCard variant="compact" label="Short" value={short.length} />
@@ -107,7 +108,9 @@ function Run({ request, rules, setRules }: { request: MrpRequest; rules: Plannin
           <li>Other committed = SAP committed − the sales order quantity being planned (so it is not counted twice).</li>
           <li>Free stock = on hand − other committed − minimum stock. Shortfalls are first made up from open supply.</li>
           <li>Net requirement = gross demand − from stock − from open purchase and production orders. Only the net quantity of a made item is exploded into its BOM.</li>
-          <li>Order date = required date − the item's lead time. Suggested quantity = net requirement; minimum order and multiple quantities are not applied.</li>
+          <li>Stock level: when SAP holds a minimum inventory (per warehouse when the item is managed by warehouse, otherwise for the item), the projected available quantity (on hand − other commitments − demand + open supply + what is ordered for this demand) is compared with it. Below the minimum, the gap to the chosen target (minimum, maximum or required level) is added to the net requirement.</li>
+          <li>Suggested quantity = net requirement, raised to the item's minimum order quantity and rounded up to its order multiple (SAP item master) for a purchase. A made item gets no purchase minimum. The net requirement is always shown beside it.</li>
+          <li>Order date = required date − the item's lead time.</li>
           <li>Open supply counts whatever its expected date; a late one is marked. Capacity, scrap, alternative items and stock in other warehouses are not considered.</li>
         </ul>
       </details>
@@ -116,12 +119,16 @@ function Run({ request, rules, setRules }: { request: MrpRequest; rules: Plannin
 }
 
 const COLUMNS: { label: string; get: (l: MrpLine) => string | number; number?: boolean }[] = [
-  { label: 'Item', get: (l) => l.itemCode }, { label: 'Name', get: (l) => l.itemName }, { label: 'Type', get: (l) => l.itemType }, { label: 'Whs', get: (l) => l.warehouse },
+  { label: 'Item', get: (l) => l.itemCode }, { label: 'Name', get: (l) => l.itemName }, { label: 'Group', get: (l) => l.itemGroup ?? '' }, { label: 'Type', get: (l) => l.itemType }, { label: 'Whs', get: (l) => l.warehouse },
+  { label: 'By warehouse', get: (l) => (l.manageByWarehouse == null ? '' : l.manageByWarehouse ? 'Yes' : 'No') },
   { label: 'Level', get: (l) => l.level, number: true }, { label: 'Gross', get: (l) => l.grossDemand, number: true }, { label: 'On hand', get: (l) => l.onHand, number: true },
-  { label: 'Committed', get: (l) => l.otherCommitted, number: true }, { label: 'Min stock', get: (l) => l.safetyStock, number: true },
+  { label: 'Committed', get: (l) => l.otherCommitted, number: true }, { label: 'Min inventory', get: (l) => (l.manageByWarehouse == null ? l.safetyStock : l.minInventory ?? 0), number: true },
+  { label: 'Max inventory', get: (l) => l.maxInventory ?? 0, number: true }, { label: 'Required level', get: (l) => l.requiredLevel ?? 0, number: true },
   { label: 'Open PO', get: (l) => l.openPurchase, number: true }, { label: 'Open prod.', get: (l) => l.openProduction, number: true },
-  { label: 'Not counted', get: (l) => l.ignoredSupply, number: true }, { label: 'Net / suggested', get: (l) => l.netRequirement, number: true }, { label: 'Required', get: (l) => isoDay(l.requiredDate) },
-  { label: 'Lead days', get: (l) => l.leadTimeDays, number: true }, { label: 'Order by', get: (l) => isoDay(l.orderDate) }, { label: 'Advice', get: advice }
+  { label: 'Not counted', get: (l) => l.ignoredSupply, number: true }, { label: 'Net requirement', get: (l) => l.netRequirement, number: true },
+  { label: 'Min order qty', get: (l) => l.sapMinOrderQty ?? 0, number: true }, { label: 'Suggested qty', get: (l) => l.suggestedQty ?? l.netRequirement, number: true },
+  { label: 'Planning target', get: (l) => l.planningTarget ?? '' }, { label: 'Adjustment', get: (l) => l.adjustmentReason ?? '' },
+  { label: 'Required', get: (l) => isoDay(l.requiredDate) }, { label: 'Lead days', get: (l) => l.leadTimeDays, number: true }, { label: 'Order by', get: (l) => isoDay(l.orderDate) }, { label: 'Advice', get: advice }
 ];
 
 function exportLines(name: string, lines: MrpLine[]) {
@@ -132,26 +139,43 @@ function exportLines(name: string, lines: MrpLine[]) {
 function Grid({ lines, focus, setFocus }: { lines: MrpLine[]; focus: string; setFocus: (v: string) => void }) {
   const { canExport } = usePermissions();
   const [filter, setFilter] = useState('');
+  const [whse, setWhse] = useState('');
+  const [itemGroup, setItemGroup] = useState('');
+  const [byWh, setByWh] = useState('');
+  const [flags, setFlags] = useState({ min: false, max: false, moq: false, forecast: false });
   const [group, setGroup] = useState<'' | 'itemType' | 'warehouse' | 'recommendation'>('');
   const [sort, setSort] = useState<{ column: number; down: boolean } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
 
   const shown = useMemo(() => {
     const term = focus.toLowerCase();
-    const rows = lines.filter((l) => (!term || `${l.itemCode} ${l.itemName}`.toLowerCase().includes(term)) && (!filter || advice(l) === filter));
+    const rows = lines.filter((l) => (!term || `${l.itemCode} ${l.itemName}`.toLowerCase().includes(term)) && (!filter || advice(l) === filter)
+      && (!whse || l.warehouse === whse) && (!itemGroup || l.itemGroup === itemGroup)
+      && (!byWh || (byWh === 'Yes' ? l.manageByWarehouse === true : byWh === 'No' ? l.manageByWarehouse === false : l.manageByWarehouse == null))
+      && (!flags.min || (l.minInventory ?? 0) > 0) && (!flags.max || (l.maxInventory ?? 0) > 0) && (!flags.moq || (l.sapMinOrderQty ?? 0) > 0)
+      && (!flags.forecast || l.sources.some((x) => x.startsWith('Forecast'))));
     if (sort) {
       const get = COLUMNS[sort.column].get;
       rows.sort((a, b) => (get(a) < get(b) ? -1 : get(a) > get(b) ? 1 : 0) * (sort.down ? -1 : 1));
     }
     if (group) rows.sort((a, b) => a[group].localeCompare(b[group]));
     return rows;
-  }, [lines, focus, filter, group, sort]);
+  }, [lines, focus, filter, whse, itemGroup, byWh, flags, group, sort]);
+  const warehouses = useMemo(() => [...new Set(lines.map((l) => l.warehouse))].sort(), [lines]);
+  const groups = useMemo(() => [...new Set(lines.map((l) => l.itemGroup).filter((g): g is string => !!g))].sort(), [lines]);
 
   return (
     <div className="card p-0 overflow-hidden">
       <div className="p-3 flex flex-wrap gap-3 border-b border-border">
         <input className="ctl w-56" placeholder="Search item" aria-label="Search item" value={focus} onChange={(e) => setFocus(e.target.value)} />
-        <select className="ctl" aria-label="Advice" value={filter} onChange={(e) => setFilter(e.target.value)}><option value="">All advice</option>{['Sufficient', 'Make', 'Buy', 'Review required'].map((a) => <option key={a}>{a}</option>)}</select>
+        <select className="ctl" aria-label="Advice" value={filter} onChange={(e) => setFilter(e.target.value)}><option value="">Make / Buy: all</option>{['Sufficient', 'Make', 'Buy', 'Review required'].map((a) => <option key={a}>{a}</option>)}</select>
+        <select className="ctl" aria-label="Warehouse" value={whse} onChange={(e) => setWhse(e.target.value)}><option value="">All warehouses</option>{warehouses.map((w) => <option key={w}>{w}</option>)}</select>
+        <select className="ctl" aria-label="Item group" value={itemGroup} onChange={(e) => setItemGroup(e.target.value)}><option value="">All item groups</option>{groups.map((g) => <option key={g}>{g}</option>)}</select>
+        <select className="ctl" aria-label="Manage by warehouse" value={byWh} onChange={(e) => setByWh(e.target.value)}><option value="">Manage by warehouse: any</option><option value="Yes">Managed by warehouse</option><option value="No">Not managed by warehouse</option><option value="Unknown">Not known</option></select>
+        <label className="ctl inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={flags.min} onChange={(e) => setFlags({ ...flags, min: e.target.checked })} /> With minimum inventory</label>
+        <label className="ctl inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={flags.max} onChange={(e) => setFlags({ ...flags, max: e.target.checked })} /> With maximum inventory</label>
+        <label className="ctl inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={flags.moq} onChange={(e) => setFlags({ ...flags, moq: e.target.checked })} /> With minimum order qty</label>
+        <label className="ctl inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={flags.forecast} onChange={(e) => setFlags({ ...flags, forecast: e.target.checked })} /> Forecast included</label>
         <select className="ctl" aria-label="Group by" value={group} onChange={(e) => setGroup(e.target.value as typeof group)}><option value="">No grouping</option><option value="itemType">Group by type</option><option value="warehouse">Group by warehouse</option><option value="recommendation">Group by advice</option></select>
         {canExport && <button className="btn-secondary btn-compact ml-auto" disabled={!shown.length} onClick={() => exportLines('mrp', shown)}><Download className="h-4 w-4" /> CSV</button>}
       </div>
@@ -183,9 +207,10 @@ function Row({ line: l, expanded, toggle, groupTitle }: { line: MrpLine; expande
     const v = c.get(l);
     const label = c.label;
     return (
-      <td key={i} className={`px-2 py-1.5 whitespace-nowrap ${c.number ? 'text-right tabular-nums' : ''} ${label === 'Net / suggested' && l.netRequirement > 0 ? 'font-semibold text-danger' : ''}`}>
+      <td key={i} className={`px-2 py-1.5 whitespace-nowrap ${c.number ? 'text-right tabular-nums' : ''} ${label === 'Net requirement' && l.netRequirement > 0 ? 'font-semibold text-danger' : ''}`}>
         {label === 'Advice' ? <Badge text={String(v)} /> : label === 'Required' ? day(l.requiredDate) : label === 'Order by' ? <span className={l.isLate ? 'text-danger' : ''}>{day(l.orderDate)}{l.isLate ? ' (late)' : ''}</span>
-          : label === 'Name' ? <span className="block max-w-[14rem] truncate" title={l.itemName}>{l.itemName}</span> : typeof v === 'number' ? qty.format(v) : v}
+          : label === 'Name' ? <span className="block max-w-[14rem] truncate" title={l.itemName}>{l.itemName}</span>
+          : label === 'Adjustment' ? <span className="block max-w-[18rem] truncate" title={String(v)}>{v || 'None'}</span> : typeof v === 'number' ? qty.format(v) : v}
       </td>
     );
   };
@@ -206,6 +231,14 @@ function Row({ line: l, expanded, toggle, groupTitle }: { line: MrpLine; expande
             {l.ignoredSupply > 0 && <span className="text-warning"> · {qty.format(l.ignoredSupply)} of open supply not counted (too old or planned)</span>}
             {l.staleCommitted > 0 && <span className="text-warning"> · {qty.format(l.staleCommitted)} committed to long-overdue production orders</span>}
             {l.note && <> · {l.note}</>}
+            {l.levelsNote && <p className="mt-1" data-testid="levels-note">{l.levelsNote}</p>}
+            {(l.replenishQty ?? 0) > 0 && <p className="mt-1">Demand needs {qty.format(l.demandNet ?? 0)}; {qty.format(l.replenishQty ?? 0)} more restores the stock to {l.planningTarget}.</p>}
+            <p className="mt-1" data-testid="adjustment">{l.adjustmentReason ?? (l.netRequirement > 0 ? 'No adjustment: the suggested quantity equals the net requirement.' : 'Nothing is required.')}</p>
+            {l.calculation && l.calculation.length > 0 && (
+              <ol className="mt-2 list-decimal pl-5 space-y-0.5" aria-label="Calculation">
+                {l.calculation.map((c, n) => <li key={n}><span className="font-medium text-ink-primary">{c.label}:</span> {c.formula}</li>)}
+              </ol>
+            )}
           </td>
         </tr>
       )}
@@ -280,3 +313,32 @@ function Purchase({ lines }: { lines: MrpLine[] }) {
   );
 }
 
+
+/** What the forecast added, and what sales orders had already used of it. Shown only when Include Forecast was on. */
+function ForecastPanel({ f }: { f: ForecastSummary }) {
+  return (
+    <div className="card space-y-3" data-testid="forecast-panel">
+      <div>
+        <h3 className="text-sm font-semibold text-ink-primary">Forecast included</h3>
+        <p className="text-xs text-ink-secondary">{f.source}, {day(f.from)} to {day(f.to)}, {f.rows} row(s). Quantities in inventory units.</p>
+      </div>
+      {f.message && <Note tone="warning">{f.message}</Note>}
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+        <StatCard variant="compact" label="Sales order demand" value={qty.format(f.salesOrderDemand)} />
+        <StatCard variant="compact" label="Forecast demand" value={qty.format(f.forecastDemand)} />
+        <StatCard variant="compact" label="Consumed forecast" value={qty.format(f.consumedForecast)} hint="Already used by sales orders" />
+        <StatCard variant="compact" label="Remaining forecast" value={qty.format(f.remainingForecast)} hint="Added to the demand" />
+        <StatCard variant="compact" label="Total planning demand" value={qty.format(f.totalPlanningDemand)} />
+      </div>
+      {f.lines.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-sm text-ink-secondary">Forecast rows ({f.lines.length})</summary>
+          <table className="sheet mt-2">
+            <thead><tr className="text-xs uppercase text-ink-tertiary"><th className="text-left px-2">Forecast</th><th className="text-left px-2">Item</th><th className="text-left px-2">Whs</th><th className="text-left px-2">Date</th><th className="text-right px-2">Forecast</th><th className="text-right px-2">Consumed</th><th className="text-right px-2">Remaining</th></tr></thead>
+            <tbody>{f.lines.map((l, i) => <tr key={i} className="border-b border-border"><td className="px-2">{l.code}</td><td className="px-2">{l.itemCode}</td><td className="px-2">{l.warehouse || 'any'}</td><td className="px-2">{day(l.date)}</td><td className="px-2 text-right tabular-nums">{qty.format(l.forecast)}</td><td className="px-2 text-right tabular-nums">{qty.format(l.consumed)}</td><td className="px-2 text-right tabular-nums">{qty.format(l.remaining)}</td></tr>)}</tbody>
+          </table>
+        </details>
+      )}
+    </div>
+  );
+}

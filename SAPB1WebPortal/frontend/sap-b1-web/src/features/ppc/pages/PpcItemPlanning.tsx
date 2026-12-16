@@ -7,9 +7,11 @@ import { errorText, ppc } from '../api';
 import { Field, Note, PageHeader, qty, useDebounced, useLoad } from '../shared';
 import { mrp, mrpWord, type ItemPlanning } from '../mrp/api';
 import { ItemDecisionPanel } from '../mrp/ItemDecisionPanel';
+import { SupplierPicker } from '../mrp/SupplierPicker';
 
 const METHODS = ['Manufacture', 'Purchase', 'Subcontract', 'NonPlanning'];
 const num = (v: string) => (v.trim() === '' ? null : Number(v));
+const sapHint = (v: number | null) => (v ? <span className="block text-[11px] text-ink-tertiary mt-0.5">In SAP: {v}. Change it here if the plan should differ.</span> : null);
 
 /** How each item is planned. Explicit settings only: the MRP never classifies an item from its name. */
 export default function PpcItemPlanning() {
@@ -64,7 +66,7 @@ function Editor({ item, warehouses, onClose }: { item: ItemPlanning; warehouses:
   const [f, setF] = useState({
     method: item.method ?? (item.sapMethod === 'M' ? 'Manufacture' : item.sapMethod === 'B' ? 'Purchase' : ''), planningEnabled: item.configured ? item.planningEnabled : true,
     defaultBomRef: item.defaultBomRef ?? '', defaultWarehouse: item.defaultWarehouse ?? '', leadTimeDays: item.leadTimeDays?.toString() ?? '', safetyStock: item.safetyStock?.toString() ?? '',
-    minOrderQty: item.minOrderQty?.toString() ?? '', orderMultiple: item.orderMultiple?.toString() ?? '', maxOrderQty: item.maxOrderQty?.toString() ?? '', processLossPercent: item.processLossPercent?.toString() ?? '', preferredSupplier: item.preferredSupplier ?? ''
+    minOrderQty: (item.minOrderQty ?? item.sapMinOrderQty)?.toString() ?? '', orderMultiple: (item.orderMultiple ?? item.sapOrderMultiple)?.toString() ?? '', maxOrderQty: item.maxOrderQty?.toString() ?? '', processLossPercent: item.processLossPercent?.toString() ?? '', preferredSupplier: item.preferredSupplier ?? ''
   });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -91,11 +93,14 @@ function Editor({ item, warehouses, onClose }: { item: ItemPlanning; warehouses:
         <Field label="Default warehouse"><select className="ctl w-full" aria-label="Default warehouse" value={f.defaultWarehouse} onChange={(e) => set({ defaultWarehouse: e.target.value })}><option value="">—</option>{warehouses.map((w) => <option key={w}>{w}</option>)}</select></Field>
         <Field label="Lead time (days)"><input className="ctl w-full" aria-label="Lead time" type="number" min={0} value={f.leadTimeDays} onChange={(e) => set({ leadTimeDays: e.target.value })} /></Field>
         <Field label="Safety stock"><input className="ctl w-full" aria-label="Safety stock" type="number" min={0} step="any" value={f.safetyStock} onChange={(e) => set({ safetyStock: e.target.value })} /></Field>
-        <Field label="Minimum order quantity"><input className="ctl w-full" aria-label="Minimum order quantity" type="number" min={0} step="any" value={f.minOrderQty} onChange={(e) => set({ minOrderQty: e.target.value })} /></Field>
-        <Field label="Order multiple"><input className="ctl w-full" aria-label="Order multiple" type="number" min={0} step="any" value={f.orderMultiple} onChange={(e) => set({ orderMultiple: e.target.value })} /></Field>
+        <Field label="Minimum order quantity"><input className="ctl w-full" aria-label="Minimum order quantity" type="number" min={0} step="any" value={f.minOrderQty} onChange={(e) => set({ minOrderQty: e.target.value })} />{sapHint(item.sapMinOrderQty)}</Field>
+        <Field label="Order multiple"><input className="ctl w-full" aria-label="Order multiple" type="number" min={0} step="any" value={f.orderMultiple} onChange={(e) => set({ orderMultiple: e.target.value })} />{sapHint(item.sapOrderMultiple)}</Field>
         <Field label="Maximum order quantity"><input className="ctl w-full" aria-label="Maximum order quantity" type="number" min={0} step="any" value={f.maxOrderQty} onChange={(e) => set({ maxOrderQty: e.target.value })} /></Field>
         <Field label="Process loss %"><input className="ctl w-full" aria-label="Process loss percent" type="number" min={0} max={99.99} step="any" value={f.processLossPercent} onChange={(e) => set({ processLossPercent: e.target.value })} /></Field>
-        <Field label="Preferred supplier"><input className="ctl w-full" aria-label="Preferred supplier" placeholder="SAP supplier code" value={f.preferredSupplier} onChange={(e) => set({ preferredSupplier: e.target.value })} /></Field>
+        <div>
+          <Field label="Preferred supplier"><input className="ctl w-full" aria-label="Preferred supplier" placeholder="SAP supplier code" value={f.preferredSupplier} onChange={(e) => set({ preferredSupplier: e.target.value })} /></Field>
+          <SupplierPicker itemCode={item.itemCode} current={f.preferredSupplier || null} onPick={(code) => set({ preferredSupplier: code })} />
+        </div>
         <label className="text-sm flex items-center gap-2 pt-5"><input type="checkbox" aria-label="Planning enabled" checked={f.planningEnabled} onChange={(e) => set({ planningEnabled: e.target.checked })} />Planning enabled</label>
       </div>
       {error && <div role="alert" className="rounded-lg px-3 py-2 text-sm bg-danger-bg text-danger">{error}</div>}

@@ -30,6 +30,18 @@ public class PpcMrpRun
     public DateTime RunAt { get; set; }
     public int Proposals { get; set; }
     public int Awaiting { get; set; }
+    /// <summary>Whether this run included SAP forecast demand, and what it added. Saved with the run so the result can be reproduced and audited.</summary>
+    public bool IncludeForecast { get; set; }
+    public DateTime? ForecastFrom { get; set; }
+    public DateTime? ForecastTo { get; set; }
+    public string? ForecastSource { get; set; }
+    public decimal? SalesOrderDemand { get; set; }
+    public decimal? ForecastDemand { get; set; }
+    public decimal? ForecastConsumed { get; set; }
+    public decimal? ForecastRemaining { get; set; }
+    public string? ReplenishTarget { get; set; }
+    /// <summary>SafetyStock, SalesOrderOnly or null (calculated before this choice existed: the original behaviour).</summary>
+    public string? CalculationBasis { get; set; }
 }
 
 public class PpcProposal
@@ -57,6 +69,12 @@ public class PpcProposal
     public int Version { get; set; }
     /// <summary>Quantity already approved, and not yet handled, for the same material and warehouse on OTHER proposals.</summary>
     public decimal AlreadyApproved { get; set; }
+    /// <summary>The demand-only net requirement and what was added to restore the stock level; <see cref="NetRequirement"/> holds both.</summary>
+    public decimal? DemandNet { get; set; }
+    public decimal? ReplenishQty { get; set; }
+    public string? PlanningTarget { get; set; }
+    /// <summary>Why <see cref="Quantity"/> differs from the net requirement (minimum order quantity, order multiple), in words.</summary>
+    public string? AdjustmentReason { get; set; }
 }
 
 public class PpcProposalQuery
@@ -107,10 +125,13 @@ public class SqlPpcProposalStore
         if (existing is int known) return known;
 
         var id = await db.ExecuteScalarAsync<int>(new CommandDefinition(@"
-            INSERT INTO dbo.PpcMrpRuns (CompanyCode, RequestKey, PlanId, Label, RulesText, MaterialLines, ShortLines, RunBy)
-            VALUES (@company, @requestKey, @PlanId, @Label, @RulesText, @MaterialLines, @ShortLines, @user);
+            INSERT INTO dbo.PpcMrpRuns (CompanyCode, RequestKey, PlanId, Label, RulesText, MaterialLines, ShortLines, RunBy,
+                IncludeForecast, ForecastFrom, ForecastTo, ForecastSource, SalesOrderDemand, ForecastDemand, ForecastConsumed, ForecastRemaining, ReplenishTarget, CalculationBasis)
+            VALUES (@company, @requestKey, @PlanId, @Label, @RulesText, @MaterialLines, @ShortLines, @user,
+                @IncludeForecast, @ForecastFrom, @ForecastTo, @ForecastSource, @SalesOrderDemand, @ForecastDemand, @ForecastConsumed, @ForecastRemaining, @ReplenishTarget, @CalculationBasis);
             SELECT CAST(SCOPE_IDENTITY() AS INT);",
-            new { company, requestKey, run.PlanId, run.Label, run.RulesText, run.MaterialLines, run.ShortLines, user }, tx, cancellationToken: ct));
+            new { company, requestKey, run.PlanId, run.Label, run.RulesText, run.MaterialLines, run.ShortLines, user,
+                run.IncludeForecast, run.ForecastFrom, run.ForecastTo, run.ForecastSource, run.SalesOrderDemand, run.ForecastDemand, run.ForecastConsumed, run.ForecastRemaining, run.ReplenishTarget, run.CalculationBasis }, tx, cancellationToken: ct));
 
         foreach (var p in proposals)
         {
@@ -119,9 +140,12 @@ public class SqlPpcProposalStore
                 WHERE CompanyCode = @company AND Status = 'Proposed' AND RunId <> @id AND ItemCode = @ItemCode AND Warehouse = @Warehouse AND RequiredDate = @RequiredDate",
                 new { company, id, user, p.ItemCode, p.Warehouse, p.RequiredDate }, tx, cancellationToken: ct));
             await db.ExecuteAsync(new CommandDefinition(@"
-                INSERT INTO dbo.PpcMrpProposals (RunId, CompanyCode, Action, ItemCode, ItemName, Uom, Warehouse, RequiredDate, OrderDate, NetRequirement, Quantity, VendorCode, VendorName, Sources, UsedIn, Status, ChangedBy)
-                VALUES (@id, @company, @Action, @ItemCode, @ItemName, @Uom, @Warehouse, @RequiredDate, @OrderDate, @NetRequirement, @Quantity, @VendorCode, @VendorName, @Sources, @UsedIn, 'Proposed', @user)",
-                new { id, company, p.Action, p.ItemCode, p.ItemName, p.Uom, p.Warehouse, p.RequiredDate, p.OrderDate, p.NetRequirement, p.Quantity, p.VendorCode, p.VendorName, p.Sources, p.UsedIn, user }, tx, cancellationToken: ct));
+                INSERT INTO dbo.PpcMrpProposals (RunId, CompanyCode, Action, ItemCode, ItemName, Uom, Warehouse, RequiredDate, OrderDate, NetRequirement, Quantity, VendorCode, VendorName, Sources, UsedIn, Status, ChangedBy,
+                    DemandNet, ReplenishQty, PlanningTarget, AdjustmentReason)
+                VALUES (@id, @company, @Action, @ItemCode, @ItemName, @Uom, @Warehouse, @RequiredDate, @OrderDate, @NetRequirement, @Quantity, @VendorCode, @VendorName, @Sources, @UsedIn, 'Proposed', @user,
+                    @DemandNet, @ReplenishQty, @PlanningTarget, @AdjustmentReason)",
+                new { id, company, p.Action, p.ItemCode, p.ItemName, p.Uom, p.Warehouse, p.RequiredDate, p.OrderDate, p.NetRequirement, p.Quantity, p.VendorCode, p.VendorName, p.Sources, p.UsedIn, user,
+                    p.DemandNet, p.ReplenishQty, p.PlanningTarget, p.AdjustmentReason }, tx, cancellationToken: ct));
         }
         return id;
     });
@@ -132,6 +156,7 @@ public class SqlPpcProposalStore
         var total = await db.ExecuteScalarAsync<int>(new CommandDefinition("SELECT COUNT(*) FROM dbo.PpcMrpRuns WHERE CompanyCode = @Company", args, cancellationToken: ct));
         var rows = await db.QueryAsync<PpcMrpRun>(new CommandDefinition(@"
             SELECT r.Id, r.PlanId, r.Label, r.RulesText, r.MaterialLines, r.ShortLines, r.RunBy, r.RunAt,
+                   r.IncludeForecast, r.ForecastFrom, r.ForecastTo, r.ForecastSource, r.SalesOrderDemand, r.ForecastDemand, r.ForecastConsumed, r.ForecastRemaining, r.ReplenishTarget, r.CalculationBasis,
                    (SELECT COUNT(*) FROM dbo.PpcMrpProposals p WHERE p.RunId = r.Id) AS Proposals,
                    (SELECT COUNT(*) FROM dbo.PpcMrpProposals p WHERE p.RunId = r.Id AND p.Status = 'Proposed') AS Awaiting
             FROM dbo.PpcMrpRuns r WHERE r.CompanyCode = @Company ORDER BY r.Id DESC OFFSET @Skip ROWS FETCH NEXT @Take ROWS ONLY", args, cancellationToken: ct));
@@ -141,6 +166,7 @@ public class SqlPpcProposalStore
     private const string ProposalSelect = @"
         SELECT p.Id, p.RunId, r.Label AS RunLabel, p.Action, p.ItemCode, p.ItemName, p.Uom, p.Warehouse, p.RequiredDate, p.OrderDate, p.NetRequirement, p.Quantity,
                p.VendorCode, p.VendorName, p.Sources, p.UsedIn, p.Status, p.DecisionNote, p.ChangedBy, p.ChangedAt, p.Version,
+               p.DemandNet, p.ReplenishQty, p.PlanningTarget, p.AdjustmentReason,
                ISNULL((SELECT SUM(a.Quantity) FROM dbo.PpcMrpProposals a WHERE a.CompanyCode = p.CompanyCode AND a.Status = 'Approved' AND a.ItemCode = p.ItemCode AND a.Warehouse = p.Warehouse AND a.Id <> p.Id), 0) AS AlreadyApproved
         FROM dbo.PpcMrpProposals p JOIN dbo.PpcMrpRuns r ON r.Id = p.RunId";
 

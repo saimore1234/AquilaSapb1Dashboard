@@ -13,6 +13,8 @@ export interface MrpDoc {
   blocking: number; toManufacture: number; toPurchase: number;
 }
 export interface MrpVersionSummary {
+  /** The basis this version was calculated with; null for a version made before the choice existed (the original behaviour). */
+  calculationBasis?: 'SafetyStock' | 'SalesOrderOnly' | null;
   id: number; versionNo: number; status: MrpStatus; reason: string; calculatedBy: string; calculatedAt: string; sapReadAt: string | null; decidedBy: string | null; decidedRole: string | null;
   decidedAt: string | null; decisionComment: string | null; wasApproved: boolean;
 }
@@ -50,6 +52,8 @@ export interface MrpSyncResult { seen: number; created: number; amended: number;
 export interface ItemPlanning {
   itemCode: string; itemName: string | null; uom: string | null; sapMethod: string | null; configured: boolean; method: string | null; planningEnabled: boolean; defaultBomRef: string | null;
   defaultWarehouse: string | null; leadTimeDays: number | null; safetyStock: number | null; minOrderQty: number | null; orderMultiple: number | null; maxOrderQty: number | null; processLossPercent: number | null; preferredSupplier: string | null;
+  /** What SAP's item master holds (null = none); the form starts from it when the planner has set nothing. */
+  sapMinOrderQty: number | null; sapOrderMultiple: number | null;
   updatedBy: string | null; updatedAt: string | null; version: number; effectiveMethod: string;
 }
 export interface ItemPlanningInput {
@@ -69,7 +73,8 @@ export const mrp = {
   sync: () => unwrap<MrpSyncResult>(apiClient.post('/ppc/mrp-runs/sync', null)),
   editRequirement: (id: number, requirementId: number, body: { proposed?: number | null; warehouse?: string | null; excluded?: boolean | null; reason?: string | null; version: number }) =>
     unwrap<MrpPreview>(apiClient.put(`/ppc/mrp-runs/${id}/requirements/${requirementId}`, body)),
-  recalculate: (id: number, version: number, reason?: string | null) => unwrap<MrpPreview>(apiClient.post(`/ppc/mrp-runs/${id}/recalculate`, { version, reason: reason ?? null })),
+  recalculate: (id: number, version: number, reason?: string | null, calculationBasis?: 'SafetyStock' | 'SalesOrderOnly' | null) =>
+    unwrap<MrpPreview>(apiClient.post(`/ppc/mrp-runs/${id}/recalculate`, { version, reason: reason ?? null, calculationBasis: calculationBasis ?? null })),
   decide: (id: number, to: MrpStatus, version: number, comment?: string | null) => unwrap<MrpPreview>(apiClient.put(`/ppc/mrp-runs/${id}/status`, { version, comment: comment ?? null }, { params: { to } })),
   handoff: (id: number) => unwrap<MrpPreview>(apiClient.post(`/ppc/mrp-runs/${id}/handoff`, null)),
   requestRevision: (id: number, body: { workOrderId: number | null; itemCode: string | null; requestedQty: number; reason: string }) =>

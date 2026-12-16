@@ -43,7 +43,7 @@ public sealed class PpcMrpWorkflowTests : IClassFixture<PpcApi>
                         ('P-BUY','Bought and resold','Nos','B','Y','Y','N',3,'V1'), ('M-NOBOM','Made without BOM','Kg','M','N','Y','N',1,NULL), ('U-ITEM','Not classified','Kg',NULL,'N','Y','N',0,NULL);
                     INSERT INTO OITT VALUES ('M-SUB','P',1,'W1');
                     INSERT INTO ITT1 VALUES ('M-SUB',0,'P-RAW',3,'W1',4);
-                    INSERT INTO OITW VALUES ('M-FG','W1',2,10,0), ('M-SUB','W1',0,0,0), ('P-RAW','W1',20,0,0), ('P-BUY','W1',1,5,0), ('M-NOBOM','W1',0,3,0), ('U-ITEM','W1',0,2,0);
+                    INSERT INTO OITW (ItemCode, WhsCode, OnHand, IsCommited, MinStock) VALUES ('M-FG','W1',2,10,0), ('M-SUB','W1',0,0,0), ('P-RAW','W1',20,0,0), ('P-BUY','W1',1,5,0), ('M-NOBOM','W1',0,3,0), ('U-ITEM','W1',0,2,0);
                     INSERT INTO OPOR VALUES (95,'N','O',{D(3)});
                     INSERT INTO POR1 VALUES (95,'P-RAW','W1',{D(3)},10,'O');");
             }

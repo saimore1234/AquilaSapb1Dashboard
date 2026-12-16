@@ -450,6 +450,8 @@ public class PpcService
 
         var rules = request.Rules ?? new PpcPlanningRules();
         rules.Warehouses = (rules.Warehouses ?? Array.Empty<string>()).Where(w => !string.IsNullOrWhiteSpace(w)).Select(w => w.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (rules.ReplenishTarget is not ("Minimum" or "Maximum" or "Required")) throw new ArgumentException("Replenish to must be Minimum, Maximum or Required.");
+        rules.CalculationBasis = CalculationBasis.Validate(rules.CalculationBasis);   // refuses anything but the two known bases: the server never trusts the screen
         if (rules.Warehouses.Length > 200 || rules.OverdueDays is < 0 or > 3650) throw new ArgumentException("Check the warehouse selection and the overdue days.");
         foreach (var w in rules.Warehouses)
             if (!await _sap.WarehouseExistsAsync(w, ct)) throw new ArgumentException($"Warehouse {w} does not exist in SAP.");
@@ -460,13 +462,65 @@ public class PpcService
             demands = demands.Select(d => chosen.Contains(d.Warehouse) ? d : d with { AlreadyCommitted = 0 }).ToList();
         }
 
+        // forecast is not sales order demand: with Sales Order Demand Only it is left out, and the planner is told
+        var salesOnly = rules.CalculationBasis == CalculationBasis.SalesOrderOnly;
+        if (salesOnly && rules.IncludeForecast) { warnings.Add("Include Forecast is ignored: with Sales Order Demand Only only sales order demand is planned."); rules.IncludeForecast = false; }
+        var forecast = rules.IncludeForecast ? await AddForecastAsync(demands, rules, warnings, ct) : null;
+
         var context = await _sap.ContextAsync(demands.Select(d => d.ItemCode).Distinct().ToList(), Today, ct, rules);
         var result = PpcEngine.Run(demands, context);
+        result.Forecast = forecast;
         result.Warnings.InsertRange(0, warnings);
         result.Warnings.Add($"Supply counted: open purchase and {(rules.IncludePlanned ? "released and planned" : "released")} production orders dated no more than {rules.OverdueDays} days ago. " +
             (rules.IgnoreStaleCommitments ? "Commitments of older production orders are left out." : "Stock committed to older production orders is still treated as committed."));
         if (rules.Warehouses.Length > 0) result.Warnings.Add("Planned as one pool: " + string.Join(", ", rules.Warehouses) + ". Stock elsewhere is not counted.");
         return result;
+    }
+
+    private const int MaxForecastRows = 2000;
+
+    /// <summary>
+    /// Adds the forecast SAP still holds to the demand: each forecast row less what open sales orders already use of it. Returns what was added and what
+    /// was taken away, so the screen can show both. Nothing is invented: no forecast rows means nothing is added and the summary says so.
+    /// </summary>
+    private async Task<PpcForecastSummary> AddForecastAsync(List<PpcDemand> demands, PpcPlanningRules rules, List<string> warnings, CancellationToken ct)
+    {
+        var from = (rules.ForecastFrom ?? Today).Date;
+        var to = (rules.ForecastTo ?? from.AddDays(180)).Date;
+        if (to < from || (to - from).TotalDays > 730) throw new ArgumentException("Check the forecast dates: From must be on or before To, and at most two years apart.");
+        var summary = new PpcForecastSummary { Included = true, From = from, To = to, SalesOrderDemand = Math.Round(demands.Sum(d => d.Quantity), 6) };
+
+        var rows = await _sap.ForecastRowsAsync(from, to, rules.Warehouses, MaxForecastRows, ct);
+        summary.Rows = rows.Count;
+        if (rows.Count == 0)
+        {
+            summary.TotalPlanningDemand = summary.SalesOrderDemand;
+            summary.Message = $"Include Forecast is on, but SAP has no forecast rows dated {from:dd-MM-yyyy} to {to:dd-MM-yyyy}. Nothing was added. Enter a forecast in SAP (Production > Forecast) to use it here.";
+            warnings.Add(summary.Message);
+            return summary;
+        }
+
+        var last = rows.Max(r => r.PeriodEnd ?? r.Date);
+        var orders = await _sap.OpenOrdersAsync(rows.Select(r => r.ItemCode).Distinct(StringComparer.Ordinal).ToList(), from, last < to ? to : last, ct);
+        var lines = PpcForecastNetting.Net(rows, orders);
+        summary.Lines = lines;
+        summary.ForecastDemand = Math.Round(lines.Sum(l => l.Forecast), 6);
+        summary.ConsumedForecast = Math.Round(lines.Sum(l => l.Consumed), 6);
+
+        var skipped = 0;
+        foreach (var l in lines.Where(l => l.Remaining > 0))
+        {
+            // a forecast without a warehouse is planned in the chosen warehouse pool; with none chosen there is nowhere to plan it
+            var warehouse = string.IsNullOrEmpty(l.Warehouse) ? rules.Warehouses.FirstOrDefault() : l.Warehouse;
+            if (warehouse is null) { skipped++; continue; }
+            demands.Add(new PpcDemand(l.ItemCode, warehouse, l.Remaining, l.Date, $"Forecast {l.Code}", 0));
+            summary.RemainingForecast += l.Remaining;
+        }
+        summary.RemainingForecast = Math.Round(summary.RemainingForecast, 6);
+        summary.TotalPlanningDemand = Math.Round(summary.SalesOrderDemand + summary.RemainingForecast, 6);
+        if (skipped > 0) warnings.Add($"{skipped} forecast row(s) have no warehouse in SAP and no warehouse was chosen, so they were not planned. Choose a warehouse to plan them.");
+        warnings.Add($"Forecast included from SAP: {summary.ForecastDemand:0.######} forecast, {summary.ConsumedForecast:0.######} already used by sales orders, {summary.RemainingForecast:0.######} added to the demand. Quantities are in inventory units.");
+        return summary;
     }
 
     // ------------------------------------------------------------------ saved runs and proposals (portal records only; no SAP document)
@@ -490,11 +544,19 @@ public class PpcService
         var rulesText = $"overdue supply up to {rules.OverdueDays} days; planned production {(rules.IncludePlanned ? "counted" : "left out")}; " +
             $"old commitments {(rules.IgnoreStaleCommitments ? "ignored" : "kept")}; warehouses: {(rules.Warehouses.Length == 0 ? "each on its own" : string.Join(", ", rules.Warehouses))}";
 
-        var run = new PpcMrpRun { PlanId = mrp.PlanId, Label = label[..Math.Min(label.Length, 200)], RulesText = rulesText[..Math.Min(rulesText.Length, 500)], MaterialLines = result.Lines.Count, ShortLines = shortLines.Count };
+        rulesText += $"; forecast {(rules.IncludeForecast ? "included" : "not included")}; {(rules.CalculationBasis == CalculationBasis.SalesOrderOnly ? "calculation basis: sales order demand only (no replenishment to the minimum)" : $"stock below the minimum is replenished to the {rules.ReplenishTarget.ToLowerInvariant()}")}";
+        var fc = result.Forecast;
+        var run = new PpcMrpRun
+        {
+            PlanId = mrp.PlanId, Label = label[..Math.Min(label.Length, 200)], RulesText = rulesText[..Math.Min(rulesText.Length, 500)], MaterialLines = result.Lines.Count, ShortLines = shortLines.Count,
+            IncludeForecast = rules.IncludeForecast, ForecastFrom = fc?.From, ForecastTo = fc?.To, ForecastSource = fc?.Source, SalesOrderDemand = fc?.SalesOrderDemand,
+            ForecastDemand = fc?.ForecastDemand, ForecastConsumed = fc?.ConsumedForecast, ForecastRemaining = fc?.RemainingForecast, ReplenishTarget = rules.ReplenishTarget, CalculationBasis = rules.CalculationBasis
+        };
         var proposals = shortLines.Select(l => new PpcProposal
         {
             Action = l.Recommendation, ItemCode = l.ItemCode, ItemName = l.ItemName, Uom = l.Uom, Warehouse = l.Warehouse, RequiredDate = l.RequiredDate, OrderDate = l.OrderDate,
-            NetRequirement = l.NetRequirement, Quantity = l.NetRequirement, VendorCode = l.VendorCode, VendorName = l.VendorName, Sources = Joined(l.Sources), UsedIn = Joined(l.UsedIn)
+            NetRequirement = l.NetRequirement, Quantity = l.SuggestedQty > 0 ? l.SuggestedQty : l.NetRequirement, VendorCode = l.VendorCode, VendorName = l.VendorName, Sources = Joined(l.Sources), UsedIn = Joined(l.UsedIn),
+            DemandNet = l.DemandNet, ReplenishQty = l.ReplenishQty, PlanningTarget = l.PlanningTarget, AdjustmentReason = l.AdjustmentReason
         }).ToList();
         return await _proposals.SaveAsync(Company, key, run, proposals, user, ct);
     }

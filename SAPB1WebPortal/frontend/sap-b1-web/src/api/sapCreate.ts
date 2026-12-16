@@ -28,7 +28,7 @@ export interface DocumentLinePayload {
 }
 export interface CreateDocumentPayload {
   cardCode: string; docDate: string; dueDate?: string; taxDate?: string; partnerReference?: string; remarks?: string;
-  freightExpenseCode?: number; freightAmount?: number; lines: DocumentLinePayload[];
+  freightExpenseCode?: number; freightAmount?: number; series?: number; lines: DocumentLinePayload[];
 }
 export interface CopyLine { baseLine: number; itemCode: string; description: string | null; warehouseCode: string | null; openQuantity: number; price: number; discountPercent: number; taxCode: string | null }
 export interface CopyFrom { baseKind: string; baseEntry: number; baseDocNum: number; cardCode: string; cardName: string | null; lines: CopyLine[] }

@@ -6,7 +6,8 @@ import { TableSkeletonRows } from '../ui';
 import { EmptyState, ErrorState } from '../../../components/StateViews';
 import { useToast } from '../../../context/ToastContext';
 import { usePermissions } from '../../../permissions/usePermissions';
-import { errorText, ppc, type Query, type SalesLine } from '../api';
+import { errorText, ppc, type CalculationBasisValue, type Query, type SalesLine } from '../api';
+import CalculationBasis from '../components/CalculationBasis';
 import { day, Field, PageHeader, qty, todayIso, useDebounced, useLoad } from '../shared';
 import { SalesOrderMachines } from '../mrp/RecommendationSummary';
 
@@ -25,6 +26,9 @@ export default function PpcDemand() {
   const { data, error, loading, reload } = useLoad(() => ppc.demand(query), JSON.stringify(query));
   // selection survives paging and filtering; each entry keeps the line it was made from
   const [picked, setPicked] = useState<Map<string, { line: SalesLine; quantity: number }>>(new Map());
+  // MRP (Material Planning): include SAP forecast demand in the calculation. Off unless ticked; the delivery dates below are its horizon.
+  const [includeForecast, setIncludeForecast] = useState(false);
+  const [calculationBasis, setCalculationBasis] = useState<CalculationBasisValue | null>(null);
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
   const [priority, setPriority] = useState('Normal');
@@ -60,8 +64,8 @@ export default function PpcDemand() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Sales Order Planning" subtitle="Open sales order lines in inventory units. Choose what to plan.">
-        <button className="btn-secondary" disabled={!selected.length || invalid.length > 0 || !canCreate} onClick={() => navigate('/ppc/mrp', { state: { lines } })}>Run MRP on selection</button>
+      <PageHeader title="MRP (Material Planning)" subtitle="Open sales order lines in inventory units. Choose what to plan.">
+        <button className="btn-secondary" disabled={!selected.length || invalid.length > 0 || !canCreate} onClick={() => navigate('/ppc/mrp', { state: { lines, includeForecast: includeForecast && calculationBasis !== 'SalesOrderOnly', calculationBasis, forecastFrom: filters.dueFrom || null, forecastTo: filters.dueTo || null } })}>Run MRP on selection</button>
         <button className="btn-primary" disabled={!selected.length || invalid.length > 0 || !canCreate} onClick={() => setNaming(true)}>Create plan ({selected.length})</button>
       </PageHeader>
 
@@ -72,10 +76,13 @@ export default function PpcDemand() {
         <Field label="Warehouse"><input className="ctl w-full" placeholder="Code" value={filters.warehouse} onChange={(e) => set({ warehouse: e.target.value })} /></Field>
         <Field label="Delivery from"><input type="date" className="ctl w-full" value={filters.dueFrom} onChange={(e) => set({ dueFrom: e.target.value })} /></Field>
         <Field label="Delivery to"><input type="date" className="ctl w-full" value={filters.dueTo} onChange={(e) => set({ dueTo: e.target.value })} /></Field>
+        <label className="ctl inline-flex items-center gap-2 cursor-pointer self-end" title="Adds SAP forecast demand, less what sales orders have already used of it. The delivery dates are the period."><input type="checkbox" aria-label="Include Forecast" disabled={calculationBasis === 'SalesOrderOnly'} checked={includeForecast && calculationBasis !== 'SalesOrderOnly'} onChange={(e) => setIncludeForecast(e.target.checked)} /> Include Forecast</label>
         <label className="ctl inline-flex items-center gap-2 self-end cursor-pointer">
           <input type="checkbox" checked={filters.manufacturedOnly} onChange={(e) => set({ manufacturedOnly: e.target.checked })} /> With a BOM only
         </label>
       </div>
+
+      <CalculationBasis variant="cards" value={calculationBasis} onChange={(b) => { setCalculationBasis(b); if (b === 'SalesOrderOnly') setIncludeForecast(false); }} />
 
       <p className="text-xs text-ink-tertiary">
         Suggested quantity = open quantity − open production orders raised from the sales order − quantity already on portal plans. Stock is netted later, by MRP.

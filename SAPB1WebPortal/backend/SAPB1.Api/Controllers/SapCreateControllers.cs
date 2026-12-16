@@ -58,16 +58,35 @@ public class MasterCreateController : ControllerBase
 public class DocumentCreateController : ControllerBase
 {
     private readonly IDocumentCreateService _svc;
-    public DocumentCreateController(IDocumentCreateService svc) => _svc = svc;
+    private readonly SAPB1.Api.Services.Series.ISapSeriesReader _series;
+    public DocumentCreateController(IDocumentCreateService svc, SAPB1.Api.Services.Series.ISapSeriesReader series) { _svc = svc; _series = series; }
     private string? Key => Request.Headers["Idempotency-Key"].FirstOrDefault();
 
+    /// <summary>Using SAP's default series needs nothing extra. Choosing any other series needs Series.SelectInDocuments.</summary>
+    private async Task<bool> MayUseSeriesAsync(string module, string kind, CreateDocumentDto dto, CancellationToken ct)
+    {
+        if (dto.Series is not int chosen) return true;
+        var access = await RoleAccessResolver.ResolveAsync(HttpContext);
+        if (access is not null && access.Allows("Series", null, "SelectInDocuments")) return true;
+        var type = SAPB1.Api.Services.Series.SeriesCatalog.Find($"{module}.{kind}");
+        if (type?.SapObjectCode is null) return false;
+        var found = await _series.GetAsync(type.SapObjectCode, chosen, ct);
+        return found?.IsDefault == true;
+    }
+
     [HttpPost("api/purchase/{kind}")] [RequirePermission("Purchase.Create")]
-    public Task<ActionResult<ApiResponse<WriteResultDto>>> CreatePurchase(string kind, [FromBody] CreateDocumentDto dto, CancellationToken ct) =>
-        WriteResults.Run(this, () => _svc.CreateAsync("purchase", kind, dto, Key, ct), "Document created in SAP Business One.");
+    public async Task<ActionResult<ApiResponse<WriteResultDto>>> CreatePurchase(string kind, [FromBody] CreateDocumentDto dto, CancellationToken ct)
+    {
+        if (!await MayUseSeriesAsync("purchase", kind, dto, ct)) return RoleAccessResolver.Forbidden();
+        return await WriteResults.Run(this, () => _svc.CreateAsync("purchase", kind, dto, Key, ct), "Document created in SAP Business One.");
+    }
 
     [HttpPost("api/sales/{kind}")] [RequirePermission("Sales.Create")]
-    public Task<ActionResult<ApiResponse<WriteResultDto>>> CreateSales(string kind, [FromBody] CreateDocumentDto dto, CancellationToken ct) =>
-        WriteResults.Run(this, () => _svc.CreateAsync("sales", kind, dto, Key, ct), "Document created in SAP Business One.");
+    public async Task<ActionResult<ApiResponse<WriteResultDto>>> CreateSales(string kind, [FromBody] CreateDocumentDto dto, CancellationToken ct)
+    {
+        if (!await MayUseSeriesAsync("sales", kind, dto, ct)) return RoleAccessResolver.Forbidden();
+        return await WriteResults.Run(this, () => _svc.CreateAsync("sales", kind, dto, Key, ct), "Document created in SAP Business One.");
+    }
 
     [HttpGet("api/purchase/{kind}/copy-from/{baseKind}/{baseEntry:int}")] [RequirePermission("Purchase.View")]
     public Task<ActionResult<ApiResponse<CopyFromDto>>> CopyPurchase(string kind, string baseKind, int baseEntry, CancellationToken ct) =>

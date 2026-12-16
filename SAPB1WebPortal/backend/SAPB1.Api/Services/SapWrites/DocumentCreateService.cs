@@ -1,4 +1,5 @@
 using SAPB1.Api.Interfaces;
+using SAPB1.Api.Services.Series;
 
 namespace SAPB1.Api.Services.SapWrites;
 
@@ -20,8 +21,10 @@ public class DocumentCreateService : IDocumentCreateService
     private readonly IAuditLogService _audit;
     private readonly ICompanyContext _ctx;
 
-    public DocumentCreateService(ISapWriter sap, IWriteLookupReader reader, IIdempotencyStore idem, IAuditLogService audit, ICompanyContext ctx)
-    { _sap = sap; _reader = reader; _idem = idem; _audit = audit; _ctx = ctx; }
+    private readonly ISapSeriesReader? _series;
+
+    public DocumentCreateService(ISapWriter sap, IWriteLookupReader reader, IIdempotencyStore idem, IAuditLogService audit, ICompanyContext ctx, ISapSeriesReader? series = null)
+    { _sap = sap; _reader = reader; _idem = idem; _audit = audit; _ctx = ctx; _series = series; }
 
     public async Task<WriteResultDto> CreateAsync(string module, string kind, CreateDocumentDto dto, string? key, CancellationToken ct = default)
     {
@@ -66,6 +69,15 @@ public class DocumentCreateService : IDocumentCreateService
                 if (!okType) errors.Add($"'{cardCode}' is not a {who.ToLowerInvariant()} — a {dk.Label} needs a {who.ToLowerInvariant()}.");
                 if (!bp.Active) errors.Add($"{who} '{cardCode}' is inactive in SAP.");
             }
+        }
+        if (d.Series is int seriesNo)
+        {
+            // the series must be one SAP really has, open, and for this document type: it is only passed on, SAP assigns the number
+            var objectCode = SeriesCatalog.All.FirstOrDefault(t => t.Code == $"{dk.Module}.{dk.Kind}")?.SapObjectCode ?? dk.ObjType.ToString();
+            var found = _series is null ? null : await _series.GetAsync(objectCode, seriesNo, ct);
+            if (_series is null) errors.Add("Series cannot be checked against SAP right now.");
+            else if (found is null) errors.Add($"Series {seriesNo} is not a {dk.Label} series in SAP.");
+            else if (!found.Selectable) errors.Add($"Series '{found.SeriesName}' is {(found.Locked ? "locked" : "a manual-numbering series")} in SAP and cannot be used here.");
         }
         if (d.DocDate == default) errors.Add("Posting date is required.");
         if (dk.NeedsDueDate && d.DueDate is null) errors.Add(dk.Kind is "orders" or "quotations" && !dk.IsPurchase ? "Delivery/valid-until date is required." : "Due date is required.");
@@ -143,6 +155,7 @@ public class DocumentCreateService : IDocumentCreateService
                 return (object)line.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value);
             }).ToList()
         };
+        if (d.Series is int chosen) header["Series"] = chosen;
         if (d.FreightExpenseCode is not null)
             header["DocumentAdditionalExpenses"] = new[] { new Dictionary<string, object?> { ["ExpenseCode"] = d.FreightExpenseCode, ["LineTotal"] = d.FreightAmount } };
         return header.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value);

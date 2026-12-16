@@ -98,6 +98,8 @@ public partial class MrpService
         public string? ItemName { get; set; }
         public string? Uom { get; set; }
         public string? SapMethod { get; set; }
+        public decimal? SapMinOrderQty { get; set; }
+        public decimal? SapOrderMultiple { get; set; }
     }
 
     private Task<Dictionary<string, ItemPlanning>> SettingsAsync(IDbConnection db, string company) =>
@@ -116,13 +118,15 @@ public partial class MrpService
         const string where = "WHERE (@like IS NULL OR i.ItemCode LIKE @like OR i.ItemName LIKE @like) AND (@only = 0 OR i.ItemCode IN @codes)";
         var args = new { like, only = configuredOnly ? 1 : 0, codes = codes ?? Array.Empty<string>(), skip = (page - 1) * size, take = size };
         var total = await sap.ExecuteScalarAsync<int>($"SELECT COUNT(*) FROM OITM i {where}", args);
-        var rows = await sap.QueryAsync<ItemRow>($"SELECT i.ItemCode, i.ItemName, i.InvntryUom AS Uom, i.PrcrmntMtd AS SapMethod FROM OITM i {where} ORDER BY i.ItemCode OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY", args);
+        var rows = await sap.QueryAsync<ItemRow>($"SELECT i.ItemCode, i.ItemName, i.InvntryUom AS Uom, i.PrcrmntMtd AS SapMethod, i.MinOrdrQty AS SapMinOrderQty, i.OrdrMulti AS SapOrderMultiple FROM OITM i {where} ORDER BY i.ItemCode OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY", args);
         var items = rows.Select(r =>
         {
             var s = settings.GetValueOrDefault(r.ItemCode) ?? new ItemPlanning { ItemCode = r.ItemCode };
             s.ItemName = r.ItemName;
             s.Uom = r.Uom;
             s.SapMethod = string.IsNullOrWhiteSpace(r.SapMethod) ? null : r.SapMethod.Trim();
+            s.SapMinOrderQty = r.SapMinOrderQty > 0 ? r.SapMinOrderQty : null;
+            s.SapOrderMultiple = r.SapOrderMultiple > 0 ? r.SapOrderMultiple : null;
             return s;
         }).ToList();
         return new PagedResult<ItemPlanning> { Items = items, Page = page, PageSize = size, TotalCount = total };
@@ -246,15 +250,19 @@ public partial class MrpService
         public List<PpcBomNode> Tree { get; set; } = new();
         public List<string> Warnings { get; set; } = new();
         public bool Failed { get; set; }
+        public string? CalculationBasis { get; set; }
         public DateTime SapReadAt { get; set; }
         /// <summary>Make / buy decisions per requirement line; RequirementId holds the requirement's LineNumber until stored.</summary>
         public List<MrpItemDecision> Decisions { get; set; } = new();
     }
 
     /// <summary>Plans the open lines of one sales order. Nothing is stored here.</summary>
-    private async Task<Calculation> CalculateAsync(string company, OrderHead so, int? mrpId, IReadOnlyDictionary<string, decimal> overrides, IReadOnlyList<MrpItemDecision>? carried = null)
+    private async Task<Calculation> CalculateAsync(string company, OrderHead so, int? mrpId, IReadOnlyDictionary<string, decimal> overrides, IReadOnlyList<MrpItemDecision>? carried = null, string? newBasis = null)
     {
         var calc = new Calculation { SapReadAt = _clock.GetUtcNow().UtcDateTime };
+        // the basis is a choice of the planner and is kept with the version: a change makes a new version, anything else (an amended order, a plain recalculation) keeps the saved one
+        calc.CalculationBasis = newBasis is not null ? CalculationBasis.Validate(newBasis)
+            : mrpId is int docId ? await Run(db => db.ExecuteScalarAsync<string?>("SELECT v.CalculationBasis FROM dbo.PpcMrpVersions v JOIN dbo.PpcMrpDocs d ON d.Id = v.MrpId AND d.CurrentVersionNo = v.VersionNo WHERE d.Id = @docId", new { docId })) : null;
         var settings = await Run(db => SettingsAsync(db, company));
         ItemPlanning? Setting(string code) => settings.GetValueOrDefault(code);
         // the planner's make / buy decisions of the version being replaced: they decide what is exploded, never the gross demand
@@ -387,7 +395,7 @@ public partial class MrpService
             var current = stock.GetValueOrDefault(key) ?? PpcStock.Empty;
             stock[key] = current with { Supply = current.Supply.Append(new PpcSupply(w.Due ?? Today, w.Quantity, true)).ToList() };
         }
-        var planning = new PpcContext { Today = Today, Items = items, Boms = boms, Stock = stock, Pool = null, ExplodeLimit = limits.Count > 0 ? limits : null };
+        var planning = new PpcContext { Today = Today, Items = items, Boms = boms, Stock = stock, Pool = null, ExplodeLimit = limits.Count > 0 ? limits : null, CalculationBasis = calc.CalculationBasis };
 
         PpcMrpResult result;
         try
@@ -429,9 +437,17 @@ public partial class MrpService
                 BomRef = action is MrpAction.Manufacture or MrpAction.Subcontract ? bom?.Code ?? line.ItemCode : null,
                 BomVersion = bom?.Source == BomSource.Portal ? bom.VersionNo : null
             };
-            req.Proposed = MrpAction.Proposes(action) && req.Net > 0 ? Lot(req.Net, s) : 0;
+            // the planner's own order policy wins; where there is none, a purchase uses the minimum order quantity and multiple SAP holds for the item
+            var policy = WithSap(s, line, action == MrpAction.Purchase);
+            req.ManageByWarehouse = line.ManageByWarehouse;
+            if (line.ManageByWarehouse is not null) { req.MinInventory = line.MinInventory; req.MaxInventory = line.MaxInventory; req.RequiredLevel = line.RequiredLevel; }
+            req.DemandNet = line.DemandNet; req.ReplenishQty = line.ReplenishQty; req.PlanningTarget = line.PlanningTarget; req.LevelsNote = line.LevelsNote;
+            req.SapMoq = line.SapMinOrderQty > 0 ? line.SapMinOrderQty : null; req.SapMultiple = line.SapOrderMultiple > 0 ? line.SapOrderMultiple : null;
+            req.Proposed = MrpAction.Proposes(action) && req.Net > 0 ? Lot(req.Net, policy) : 0;
+            req.AdjustmentReason = MrpAction.Proposes(action) && req.Net > 0 ? Explain(req.Net, s, policy, action == MrpAction.Purchase)
+                : action is MrpAction.Manufacture or MrpAction.Subcontract && req.Net > 0 && line.SapMinOrderQty > 0 ? $"Make recommendation: the purchase minimum order quantity {PpcEngine.N(line.SapMinOrderQty)} is not applied." : null;
             var steps = line.Calculation.ToList();
-            if (req.Proposed > 0) steps.AddRange(LotSteps(req.Net, s));
+            if (req.Proposed > 0) steps.AddRange(LotSteps(req.Net, policy));
             req.Calculation = steps;
             if (MrpAction.Proposes(action) && overrides.TryGetValue(line.ItemCode, out var wanted) && !calc.Requirements.Any(r => r.ItemCode == line.ItemCode && MrpAction.Proposes(r.Action)))
                 req.Proposed = wanted;
@@ -457,6 +473,30 @@ public partial class MrpService
     }
 
     private static string? Join(List<string> list) => list.Count == 0 ? null : string.Join(", ", list).Length > 500 ? string.Join(", ", list)[..497] + "..." : string.Join(", ", list);
+
+    /// <summary>The order policy to use for one line: the planner's values, and for a purchase the item's SAP minimum order quantity and order multiple where the planner set none.</summary>
+    public static ItemPlanning? WithSap(ItemPlanning? s, PpcMrpLine line, bool purchase)
+    {
+        if (!purchase) return s;
+        var moq = s?.MinOrderQty is > 0 ? null : line.SapMinOrderQty > 0 ? line.SapMinOrderQty : (decimal?)null;
+        var multiple = s?.OrderMultiple is > 0 ? null : line.SapOrderMultiple > 0 ? line.SapOrderMultiple : (decimal?)null;
+        if (moq is null && multiple is null) return s;
+        return new ItemPlanning { ItemCode = line.ItemCode, MinOrderQty = moq ?? s?.MinOrderQty, OrderMultiple = multiple ?? s?.OrderMultiple, MaxOrderQty = s?.MaxOrderQty };
+    }
+
+    /// <summary>Why the proposed quantity differs from the net requirement, in words (null when it does not), saying where the minimum came from.</summary>
+    public static string? Explain(decimal net, ItemPlanning? portal, ItemPlanning? used, bool purchase)
+    {
+        if (net <= 0 || used is null) return null;
+        var reasons = new List<string>();
+        var moq = used.MinOrderQty ?? 0;
+        if (moq > 0 && net < moq)
+            reasons.Add($"Net requirement is {PpcEngine.N(net)}. Minimum order quantity is {PpcEngine.N(moq)} ({(portal?.MinOrderQty is > 0 ? "Item Planning" : "SAP item master")}). Suggested quantity adjusted to {PpcEngine.N(moq)}.");
+        var atLeast = Math.Max(net, moq);
+        if (used.OrderMultiple is decimal m && m > 0 && Math.Ceiling(atLeast / m) * m != atLeast)
+            reasons.Add($"Rounded up to the order multiple {PpcEngine.N(m)} ({(portal?.OrderMultiple is > 0 ? "Item Planning" : "SAP item master")}): {PpcEngine.N(atLeast)} becomes {PpcEngine.N(Math.Ceiling(atLeast / m) * m)}.");
+        return reasons.Count == 0 ? null : string.Join(" ", reasons);
+    }
 
     /// <summary>The order policy written out: minimum, multiple and the lots a maximum order quantity splits the proposal into.</summary>
     public static List<PpcCalcStep> LotSteps(decimal net, ItemPlanning? s)
@@ -498,18 +538,21 @@ public partial class MrpService
     private async Task<int> StoreVersionAsync(IDbConnection db, IDbTransaction tx, string company, int mrpId, int versionNo, string reason, string fingerprint, Calculation calc, string user)
     {
         var status = calc.Failed ? MrpStatus.Failed : MrpStatus.PendingReview;
-        var versionId = await db.ExecuteScalarAsync<int>(@"INSERT INTO dbo.PpcMrpVersions (MrpId, VersionNo, Status, Reason, Fingerprint, CalculatedBy, SapReadAt, DemandJson, TreeJson, WarningsJson)
-            VALUES (@mrpId, @versionNo, @status, @reason, @fingerprint, @user, @SapReadAt, @demand, @tree, @warnings); SELECT CAST(SCOPE_IDENTITY() AS INT);",
-            new { mrpId, versionNo, status, reason = reason.Length > 200 ? reason[..200] : reason, fingerprint, user, calc.SapReadAt,
+        var versionId = await db.ExecuteScalarAsync<int>(@"INSERT INTO dbo.PpcMrpVersions (MrpId, VersionNo, Status, Reason, Fingerprint, CalculatedBy, SapReadAt, DemandJson, TreeJson, WarningsJson, CalculationBasis)
+            VALUES (@mrpId, @versionNo, @status, @reason, @fingerprint, @user, @SapReadAt, @demand, @tree, @warnings, @CalculationBasis); SELECT CAST(SCOPE_IDENTITY() AS INT);",
+            new { mrpId, versionNo, status, reason = reason.Length > 200 ? reason[..200] : reason, fingerprint, user, calc.SapReadAt, calc.CalculationBasis,
                 demand = JsonSerializer.Serialize(calc.Demand, Json), tree = JsonSerializer.Serialize(calc.Tree, Json), warnings = JsonSerializer.Serialize(calc.Warnings, Json) }, tx);
         var requirementIds = new Dictionary<int, int>();
         foreach (var r in calc.Requirements)
             requirementIds[r.LineNumber] = await db.ExecuteScalarAsync<int>(@"INSERT INTO dbo.PpcMrpRequirements (VersionId, LineNumber, Action, ItemCode, ItemName, Uom, ItemType, Level, Warehouse, RequiredDate, OrderDate, LeadTimeDays, Gross, OnHand, OtherCommitted,
-                    SafetyStock, OpenPurchase, OpenProduction, FromStock, FromSupply, Net, Proposed, BomSource, BomRef, BomVersion, VendorCode, VendorName, Sources, UsedIn, IsLate, LateSupply, CalculationJson)
+                    SafetyStock, OpenPurchase, OpenProduction, FromStock, FromSupply, Net, Proposed, BomSource, BomRef, BomVersion, VendorCode, VendorName, Sources, UsedIn, IsLate, LateSupply, CalculationJson,
+                    ManageByWarehouse, MinInventory, MaxInventory, RequiredLevel, DemandNet, ReplenishQty, PlanningTarget, SapMoq, SapMultiple, AdjustmentReason, LevelsNote)
                 VALUES (@versionId, @LineNumber, @Action, @ItemCode, @ItemName, @Uom, @ItemType, @Level, @Warehouse, @RequiredDate, @OrderDate, @LeadTimeDays, @Gross, @OnHand, @OtherCommitted,
-                    @SafetyStock, @OpenPurchase, @OpenProduction, @FromStock, @FromSupply, @Net, @Proposed, @BomSource, @BomRef, @BomVersion, @VendorCode, @VendorName, @Sources, @UsedIn, @IsLate, @LateSupply, @CalculationJson); SELECT CAST(SCOPE_IDENTITY() AS INT);",
+                    @SafetyStock, @OpenPurchase, @OpenProduction, @FromStock, @FromSupply, @Net, @Proposed, @BomSource, @BomRef, @BomVersion, @VendorCode, @VendorName, @Sources, @UsedIn, @IsLate, @LateSupply, @CalculationJson,
+                    @ManageByWarehouse, @MinInventory, @MaxInventory, @RequiredLevel, @DemandNet, @ReplenishQty, @PlanningTarget, @SapMoq, @SapMultiple, @AdjustmentReason, @LevelsNote); SELECT CAST(SCOPE_IDENTITY() AS INT);",
                 new { versionId, r.LineNumber, r.Action, r.ItemCode, r.ItemName, r.Uom, r.ItemType, r.Level, r.Warehouse, r.RequiredDate, r.OrderDate, r.LeadTimeDays, r.Gross, r.OnHand, r.OtherCommitted,
-                    r.SafetyStock, r.OpenPurchase, r.OpenProduction, r.FromStock, r.FromSupply, r.Net, r.Proposed, r.BomSource, r.BomRef, r.BomVersion, r.VendorCode, r.VendorName, r.Sources, r.UsedIn, r.IsLate, r.LateSupply, r.CalculationJson }, tx);
+                    r.SafetyStock, r.OpenPurchase, r.OpenProduction, r.FromStock, r.FromSupply, r.Net, r.Proposed, r.BomSource, r.BomRef, r.BomVersion, r.VendorCode, r.VendorName, r.Sources, r.UsedIn, r.IsLate, r.LateSupply, r.CalculationJson,
+                    r.ManageByWarehouse, r.MinInventory, r.MaxInventory, r.RequiredLevel, r.DemandNet, r.ReplenishQty, r.PlanningTarget, r.SapMoq, r.SapMultiple, r.AdjustmentReason, r.LevelsNote }, tx);
         foreach (var e in calc.Exceptions)
             await db.ExecuteAsync("INSERT INTO dbo.PpcMrpExceptions (VersionId, Severity, Code, ItemCode, Message) VALUES (@versionId, @Severity, @Code, @ItemCode, @Message)",
                 new { versionId, e.Severity, e.Code, e.ItemCode, Message = e.Message.Length > 500 ? e.Message[..497] + "..." : e.Message }, tx);
@@ -747,7 +790,7 @@ public partial class MrpService
     private static async Task<MrpPreview> PreviewAsync(IDbConnection db, IDbTransaction? tx, string company, int id, int? versionNo)
     {
         var doc = await db.QuerySingleOrDefaultAsync<MrpDoc>("SELECT * FROM dbo.PpcMrpDocs WHERE CompanyCode = @company AND Id = @id", new { company, id }, tx) ?? throw new KeyNotFoundException("MRP not found.");
-        var versions = (await db.QueryAsync<MrpVersionSummary>("SELECT Id, VersionNo, Status, Reason, CalculatedBy, CalculatedAt, SapReadAt, DecidedBy, DecidedRole, DecidedAt, DecisionComment, WasApproved FROM dbo.PpcMrpVersions WHERE MrpId = @id ORDER BY VersionNo DESC", new { id }, tx)).ToList();
+        var versions = (await db.QueryAsync<MrpVersionSummary>("SELECT Id, VersionNo, Status, Reason, CalculationBasis, CalculatedBy, CalculatedAt, SapReadAt, DecidedBy, DecidedRole, DecidedAt, DecisionComment, WasApproved FROM dbo.PpcMrpVersions WHERE MrpId = @id ORDER BY VersionNo DESC", new { id }, tx)).ToList();
         var shown = versions.FirstOrDefault(v => v.VersionNo == (versionNo ?? doc.CurrentVersionNo)) ?? throw new KeyNotFoundException("That version does not exist.");
         var raw = await db.QuerySingleAsync<(string? Demand, string? Tree, string? Warnings)>("SELECT DemandJson, TreeJson, WarningsJson FROM dbo.PpcMrpVersions WHERE Id = @Id", new { shown.Id }, tx);
         var p = new MrpPreview
@@ -910,12 +953,15 @@ public partial class MrpService
         if (!so.IsOpen) throw new PpcConflictException($"Sales order {so.DocNum} is no longer open in SAP; nothing is recalculated.");
         var requests = await Run(db => db.QueryAsync<MrpRevisionRequest>("SELECT * FROM dbo.PpcMrpRevisionRequests WHERE CompanyCode = @company AND MrpId = @id AND Status = 'Open'", new { company, id }));
         var overrides = requests.GroupBy(r => r.ItemCode).ToDictionary(g => g.Key, g => g.OrderByDescending(r => r.Id).First().RequestedQty, StringComparer.OrdinalIgnoreCase);
-        var calc = await CalculateAsync(company, so, id, overrides, await CarriedDecisionsAsync(company, current));
+        var before = await Run(db => db.ExecuteScalarAsync<string?>("SELECT v.CalculationBasis FROM dbo.PpcMrpVersions v WHERE v.MrpId = @id AND v.VersionNo = @n", new { id, n = current.CurrentVersionNo }));
+        var calc = await CalculateAsync(company, so, id, overrides, await CarriedDecisionsAsync(company, current), input.CalculationBasis);
+        var switched = input.CalculationBasis is not null && !string.Equals(calc.CalculationBasis ?? CalculationBasis.SafetyStock, before ?? CalculationBasis.SafetyStock, StringComparison.Ordinal);
         return await Write(company, async (db, tx) =>
         {
             var doc = await DocAsync(db, tx, company, id);
             if (doc.Version != input.Version) throw new PpcConflictException($"{doc.Number} was changed by someone else. Reload it.");
             var text = requests.Any() ? $"{reason}; revision request(s) applied: {string.Join(", ", requests.Select(r => $"{r.ItemCode} {Q(r.CurrentQty)} -> {Q(r.RequestedQty)}"))}" : reason;
+            if (switched) text += $"; calculation basis: {CalculationBasis.Label(calc.CalculationBasis)}";
             var versionNo = await NewVersionAsync(db, tx, company, doc, text, so.Fingerprint(), calc, user);
             await db.ExecuteAsync("UPDATE dbo.PpcMrpRevisionRequests SET Status = 'Applied', AppliedInVersion = @versionNo, DecidedBy = @user, DecidedAt = SYSUTCDATETIME() WHERE CompanyCode = @company AND MrpId = @id AND Status = 'Open'",
                 new { versionNo, user, company, id }, tx);

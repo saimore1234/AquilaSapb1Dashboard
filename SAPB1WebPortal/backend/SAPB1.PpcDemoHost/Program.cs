@@ -132,7 +132,8 @@ async Task Serve(HttpListenerContext context)
         });
         else if (demo && signedIn && request.HttpMethod == "POST" && path.StartsWith("/demo/sales-orders", StringComparison.Ordinal)) await DemoSalesOrder(request, response, path);
         else if (path == "/api/auth/me") await Json(response, 200, new { success = true, data = Me(request) });
-        else if (path.StartsWith("/api/ppc/", StringComparison.Ordinal) || path.StartsWith("/api/purchase/portal/", StringComparison.Ordinal)) await Forward(request, response);   // portal purchase documents from approved MRP buy quantities
+        else if (path.StartsWith("/api/ppc/", StringComparison.Ordinal) || path.StartsWith("/api/purchase/portal/", StringComparison.Ordinal)
+            || path.StartsWith("/api/admin/series", StringComparison.Ordinal) || path.StartsWith("/api/series/", StringComparison.Ordinal)) await Forward(request, response);   // portal purchase documents from approved MRP buy quantities
         else if (path.StartsWith("/api/", StringComparison.Ordinal)) await Json(response, 404, new { success = false, message = "Not part of the planning preview." });
         else await StaticFile(path, response);
     }
@@ -305,7 +306,7 @@ static void Seed(PpcApi world)
         INSERT INTO ITT1 VALUES ('DEMO-ROSE',0,'DEMO-BASE',60,'W1',4), ('DEMO-ROSE',1,'DEMO-OIL',40,'W1',4), ('DEMO-ROSE',2,'DEMO-DRUM',4,'W1',4),
             ('DEMO-MUSK',0,'DEMO-BASE',80,'W1',4), ('DEMO-MUSK',1,'DEMO-OIL',20,'W1',4), ('DEMO-MUSK',2,'DEMO-DRUM',4,'W1',4),
             ('DEMO-BASE',0,'DEMO-ETHANOL',90,'W1',4), ('DEMO-BASE',1,'DEMO-OIL',10,'W1',4);
-        INSERT INTO OITW VALUES ('DEMO-ROSE','W1',120,900,0), ('DEMO-MUSK','W1',50,700,0), ('DEMO-BASE','W1',200,0,50), ('DEMO-ETHANOL','W1',400,0,100), ('DEMO-OIL','W1',90,0,20), ('DEMO-DRUM','W1',15,0,10);
+        INSERT INTO OITW (ItemCode, WhsCode, OnHand, IsCommited, MinStock) VALUES ('DEMO-ROSE','W1',120,900,0), ('DEMO-MUSK','W1',50,700,0), ('DEMO-BASE','W1',200,0,50), ('DEMO-ETHANOL','W1',400,0,100), ('DEMO-OIL','W1',90,0,20), ('DEMO-DRUM','W1',15,0,10);
         INSERT INTO ORDR VALUES (10,2001,{D(-12)},{D(14)},'C2','Demo Perfumes','N','O'), (11,2002,{D(-8)},{D(25)},'C3','Demo Aromatics','N','O'),
             (12,2003,{D(-3)},{D(40)},'C2','Demo Perfumes','N','O'), (13,2004,{D(-1)},{D(55)},'C3','Demo Aromatics','N','O');
         INSERT INTO RDR1 VALUES (10,0,{D(14)},'DEMO-ROSE','W1',500,500,'O'), (11,0,{D(25)},'DEMO-MUSK','W1',700,700,'O'),

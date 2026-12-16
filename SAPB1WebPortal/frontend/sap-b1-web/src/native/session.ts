@@ -11,7 +11,13 @@ const memory = new Map<string, string>();
 
 async function secure() {
   const { SecureStorage } = await import('@aparajita/capacitor-secure-storage');
-  return SecureStorage;
+  // Return a plain object, never the plugin itself: an async function resolves a returned object by reading its "then", and the native
+  // plugin proxy answers that with "SecureStorage.then() is not implemented on android" - the app then never starts (blank screen).
+  return {
+    get: (key: string) => SecureStorage.get(key),
+    set: (key: string, value: string) => SecureStorage.set(key, value),
+    remove: (key: string) => SecureStorage.remove(key),
+  };
 }
 
 export async function initSession(): Promise<void> {

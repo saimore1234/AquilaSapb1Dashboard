@@ -12,6 +12,7 @@ import { DecisionTable } from '../mrp/DecisionTable';
 import { DocLink } from '../kit/links';
 import { StatusBadge } from '../kit/status';
 import { CalculationSteps } from '../kit/CalculationSteps';
+import CalculationBasis, { basisLabel } from '../components/CalculationBasis';
 import { recommendations } from '../mrp/recommendations';
 import { Breadcrumbs } from '../kit/document';
 import { CategoryBadge, CategoryHeading, CategoryHeadingRow, groupByCategory, type ItemCategory } from '../kit/itemGroups';
@@ -54,6 +55,9 @@ export default function PpcMrpPreview() {
   const p = data && data.version.versionNo === (versionNo ?? data.doc.currentVersionNo) ? data : loaded.data;
   const [tab, setTab] = useState<Tab>('Overview');
   const [busy, setBusy] = useState(false);
+  const [recalcOpen, setRecalcOpen] = useState(false);
+  const [recalcBasis, setRecalcBasis] = useState<'SafetyStock' | 'SalesOrderOnly' | null>(null);
+  const [recalcReason, setRecalcReason] = useState('');
   const [editing, setEditing] = useState<MrpRequirement | null>(null);
   const [compareFrom, setCompareFrom] = useState<number | null>(null);
   const history = useLoad(() => (tab === 'Audit History' ? mrp.history(id) : Promise.resolve(null)), `mrp-history:${id}:${tab}:${p?.doc.version}`);
@@ -120,11 +124,12 @@ export default function PpcMrpPreview() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="text-sm">
             <div className="flex items-center gap-2 font-semibold text-ink-primary"><ShieldCheck className="h-4 w-4" /> MRP decision · version {version.versionNo} <span data-version-status><MrpStatusPill status={version.status} /></span></div>
+            <div className="text-ink-secondary" data-calculation-basis={version.calculationBasis ?? 'default'}>Calculation basis: <b>{basisLabel(version.calculationBasis)}</b></div>
             <div className="text-ink-secondary">{version.reason} · calculated {new Date(version.calculatedAt).toLocaleString()} by {version.calculatedBy}{version.sapReadAt ? ` · SAP read ${new Date(version.sapReadAt).toLocaleString()}` : ''}</div>
             {version.decidedBy && <div className="text-ink-secondary" data-decision>{mrpWord(version.wasApproved ? 'Approved' : version.status)} by {version.decidedBy} ({version.decidedRole}) on {new Date(version.decidedAt!).toLocaleString()}{version.decisionComment ? `: ${version.decisionComment}` : ''}</div>}
           </div>
           <div className="flex flex-wrap gap-2">
-            {current && canEdit && doc.status !== 'Cancelled' && <button className="btn-secondary" disabled={busy} onClick={() => { const r = window.prompt('Recalculate from the sales order as SAP has it now. Reason?', 'Recalculated by the planner'); if (r !== null) void act('Recalculated', () => mrp.recalculate(id, doc.version, r)); }}>Recalculate</button>}
+            {current && canEdit && doc.status !== 'Cancelled' && <button className="btn-secondary" disabled={busy} onClick={() => { setRecalcBasis(version.calculationBasis ?? null); setRecalcReason('Recalculated by the planner'); setRecalcOpen((o) => !o); }}>Recalculate</button>}
             {current && canEdit && version.status === 'NeedsCorrection' && <button className="btn-secondary" disabled={busy} onClick={() => decide('PendingReview', 'Sent for review', false)}>Send for review</button>}
             {current && mayApprove && version.status === 'PendingReview' && <>
               <button className="btn-secondary" disabled={busy} onClick={() => decide('NeedsCorrection', 'Returned for correction', true)}>Return for correction</button>
@@ -143,6 +148,20 @@ export default function PpcMrpPreview() {
           <div role="alert" className="rounded-lg px-3 py-2 text-sm bg-warning-bg text-warning" data-section="plan-overlaps">
             <b>Already on a production plan.</b> The same sales order demand must not be planned twice: cancel the production plan line or exclude the item here before approval.
             <ul className="list-disc pl-5">{p.planOverlaps!.map((m) => <li key={m}>{m}</li>)}</ul>
+          </div>
+        )}
+        {recalcOpen && current && canEdit && (
+          <div className="rounded-lg border border-border p-3 space-y-2" data-section="recalculate-panel">
+            <p className="text-sm">Recalculate from the sales order as SAP has it now. This makes a new version; the earlier versions are kept as they were.</p>
+            <CalculationBasis value={recalcBasis} onChange={setRecalcBasis} />
+            <p className="text-xs text-ink-tertiary">
+              {recalcBasis === (version.calculationBasis ?? null) || recalcBasis === null ? `The basis stays ${basisLabel(version.calculationBasis)}.` : `Changes the basis from ${basisLabel(version.calculationBasis)} to ${basisLabel(recalcBasis)}.`}
+            </p>
+            <label className="text-sm block">Reason <input className="ctl w-full" aria-label="Recalculation reason" value={recalcReason} onChange={(e) => setRecalcReason(e.target.value)} /></label>
+            <div className="flex gap-2">
+              <button className="btn-primary" disabled={busy} onClick={() => { setRecalcOpen(false); void act('Recalculated', () => mrp.recalculate(id, doc.version, recalcReason || null, recalcBasis)); }}>Recalculate now</button>
+              <button className="btn-secondary" onClick={() => setRecalcOpen(false)}>Cancel</button>
+            </div>
           </div>
         )}
         {current && version.status === 'PendingReview' && !mayApprove && <p className="text-xs text-ink-tertiary">Only users with the MRP approve permission can approve, return or reject. They have been notified.</p>}
@@ -302,8 +321,9 @@ export default function PpcMrpPreview() {
 
       {tab === 'Versions' && (
         <div className="card p-0 overflow-x-auto space-y-3">
-          <table className="sheet" data-table="versions"><thead><tr><th>Version</th><th>Status</th><th>Why</th><th>Calculated</th><th>Decision</th><th /></tr></thead>
+          <table className="sheet" data-table="versions"><thead><tr><th>Version</th><th>Status</th><th>Why</th><th>Basis</th><th>Calculated</th><th>Decision</th><th /></tr></thead>
             <tbody>{p.versions.map((v) => <tr key={v.versionNo} className="border-b border-border"><td className="px-3 py-1.5">v{v.versionNo}</td><td className="px-3"><MrpStatusPill status={v.status} />{v.wasApproved && v.status !== 'Approved' && <span className="text-xs text-ink-tertiary"> (was approved)</span>}</td><td className="px-3 text-xs">{v.reason}</td>
+              <td className="px-3 text-xs" data-basis={v.calculationBasis ?? 'default'}>{basisLabel(v.calculationBasis)}</td>
               <td className="px-3 text-xs">{new Date(v.calculatedAt).toLocaleString()} · {v.calculatedBy}</td><td className="px-3 text-xs">{v.decidedBy ? `${v.decidedBy} (${v.decidedRole})${v.decisionComment ? `: ${v.decisionComment}` : ''}` : '—'}</td>
               <td className="px-3">{v.versionNo !== version.versionNo && <button className="btn-ghost !py-1" onClick={() => setCompareFrom(v.versionNo)}>Compare with v{version.versionNo}</button>}</td></tr>)}</tbody></table>
           {compareFrom && compare.data && (

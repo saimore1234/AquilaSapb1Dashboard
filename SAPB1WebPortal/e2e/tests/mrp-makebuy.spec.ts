@@ -42,8 +42,9 @@ test('the planner splits an item between make and buy and the buy part becomes a
   await expect(musk.locator('[data-cell="decision"], select')).toBeVisible();
 
   // the make quantity changed, so the version must be recalculated before it can be submitted
-  page.once('dialog', (d) => d.accept('Split make and buy'));
   await page.getByRole('button', { name: 'Recalculate' }).click();
+  await page.getByLabel('Recalculation reason').fill('Split make and buy');
+  await page.getByRole('button', { name: 'Recalculate now' }).click();
   await expect(page.getByLabel('MRP version')).toHaveValue('2');
   await page.getByRole('tab', { name: /Make \/ Buy Decisions/ }).click();
   await expect(musk.getByLabel('Make quantity for DEMO-MUSK')).toHaveValue(String(make));   // the split was carried into the new version

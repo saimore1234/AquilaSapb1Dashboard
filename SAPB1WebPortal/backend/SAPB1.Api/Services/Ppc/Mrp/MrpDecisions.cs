@@ -117,8 +117,8 @@ public partial class MrpService
                 // what the components of this calculation were exploded for: Both used the carried make quantity as its limit
                 CalcDecision = decision, CalcMakeQty = decision == MakeBuy.Both ? prev?.MakeQty ?? make : make,
                 SupplierCode = supplierCode, SupplierName = supplierCode is null ? null : valid.GetValueOrDefault(supplierCode) ?? known?.SupplierName ?? (supplierCode == r.VendorCode ? r.VendorName : null) ?? prev?.SupplierName,
-                SupplierItemCode = known?.SupplierItemCode, PurchaseUom = known?.PurchaseUom, Price = known?.Price, Currency = known?.Currency, SupplierMoq = known?.MinOrderQty,
-                SupplierMultiple = known?.OrderMultiple, SupplierLeadDays = known?.LeadTimeDays,
+                SupplierItemCode = known?.SupplierItemCode, PurchaseUom = known?.PurchaseUom, Price = known?.Price, Currency = known?.Currency, SupplierMoq = known?.MinOrderQty ?? r.SapMoq,
+                SupplierMultiple = known?.OrderMultiple ?? r.SapMultiple, SupplierLeadDays = known?.LeadTimeDays,
                 Status = prev is null ? "Suggested" : prev.Status is "Draft" or "Suggested" ? prev.Status : "Submitted",
                 Reason = prev?.Reason
             };

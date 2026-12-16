@@ -282,4 +282,18 @@ public sealed class PpcBomTests : IClassFixture<PpcApi>
         await Post("work-orders/preview", Order("FG", 1, "Direct"), HttpStatusCode.BadRequest, "refers back");
         Assert.True(Id(fg) > 0);
     }
+
+    [Fact]
+    public async Task A_new_BOM_takes_its_code_from_the_default_portal_series_and_keeps_the_standard_numbering_without_one()
+    {
+        var plain = await Post("bom", Bom("FG", 1, new[] { L("RM1", 1) }));
+        Assert.StartsWith("BOM-", Text(plain, "code"));
+
+        var series = _api.NewSeries("AOPL");
+        await series.CreateAsync(new SAPB1.Api.Services.Series.PortalSeriesInput { DocType = "portal.bom", SeriesCode = "B26", SeriesName = "BOM 26", Prefix = "FY26", Separator = "/", StartNumber = 7, NumberLength = 4 });
+        var numbered = await Post("bom", Bom("FG", 1, new[] { L("RM1", 1) }));
+        Assert.Equal("FY26/0007", Text(numbered, "code"));
+        var second = await Post("bom", Bom("FG", 2, new[] { L("RM1", 1) }));
+        Assert.Equal("FY26/0008", Text(second, "code"));
+    }
 }

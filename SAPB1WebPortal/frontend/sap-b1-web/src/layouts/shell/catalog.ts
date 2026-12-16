@@ -188,17 +188,17 @@ export const shellModules: ShellModule[] = [
       {
         title: 'MRP',
         links: [
+          { label: 'Material Initiate', to: '/ppc/mrp' },
           { label: 'MRP Dashboard', to: '/ppc/mrp-workspace' },
+          { label: 'MRP (Material Planning)', to: '/ppc/demand' },
           { label: 'MRP Runs & Approvals', to: '/ppc/mrp-runs' },
           { label: 'Item Planning (Make / Buy)', to: '/ppc/item-planning' },
-          { label: 'MRP (Material Planning)', to: '/ppc/mrp' },
           { label: 'MRP Proposals', to: '/ppc/proposals' }
         ]
       },
       {
         title: 'Planning',
         links: [
-          { label: 'Sales Order Planning', to: '/ppc/demand' },
           { label: 'New Production Plan', to: '/ppc/plans/new' },
           { label: 'Production Plans', to: '/ppc/plans' },
           { label: 'Capacity Planning', to: '/ppc/capacity' },

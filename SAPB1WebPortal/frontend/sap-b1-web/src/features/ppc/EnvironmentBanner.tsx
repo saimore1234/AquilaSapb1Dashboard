@@ -8,11 +8,14 @@ export interface PpcEnvironment {
 
 export const loadEnvironment = async () => (await apiClient.get<{ data: PpcEnvironment }>('/ppc/environment')).data.data;
 
+/** Visual only, for a client demonstration: hides the strip. Nothing about the environment, SAP posting or any server check changes. */
+const PRESENTATION_MODE = import.meta.env.VITE_PRESENTATION_MODE === 'true';
+
 /** Which data the screens show: real SAP read only on a local database, made-up data, or production. Shown on every page except in production. */
 export function EnvironmentBanner() {
   const [env, setEnv] = useState<PpcEnvironment | null>(null);
-  useEffect(() => { loadEnvironment().then(setEnv).catch(() => setEnv(null)); }, []);
-  if (!env || env.mode === 'Production' || env.mode === 'Preview') return null;   // the preview host shows its own banner
+  useEffect(() => { if (PRESENTATION_MODE) return; loadEnvironment().then(setEnv).catch(() => setEnv(null)); }, []);
+  if (PRESENTATION_MODE || !env || env.mode === 'Production' || env.mode === 'Preview') return null;   // the preview host shows its own banner
   const local = env.mode === 'LocalDevelopment';
   return (
     <div role="status" data-environment={env.mode}

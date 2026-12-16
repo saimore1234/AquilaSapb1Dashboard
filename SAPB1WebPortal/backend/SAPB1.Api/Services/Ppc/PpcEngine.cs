@@ -22,7 +22,7 @@ public static class PpcEngine
     private const int MaxTreeNodes = 5000;
     private const int MaxNames = 12;
 
-    private sealed record Chunk(DateTime Date, decimal Quantity, decimal AlreadyCommitted, IReadOnlyList<string> Sources, IReadOnlyList<string> Parents);
+    private sealed record Chunk(DateTime Date, decimal Quantity, decimal AlreadyCommitted, IReadOnlyList<string> Sources, IReadOnlyList<string> Parents, string Warehouse = "");
 
     private sealed record Plan(string Recommendation, PpcBom? Bom, string? Note);
 
@@ -136,16 +136,27 @@ public static class PpcEngine
             if (!needs.TryGetValue(code, out var byWarehouse)) continue;
             var item = Item(ctx, code);
             var plan = PlanFor(ctx, item);
+            // Manage Inventory by Warehouse = No: SAP holds this item's stock as a whole, so its stock, commitments, demand and supply are planned
+            // together across every warehouse of the run. Otherwise each warehouse is planned on its own. Unknown: planned per warehouse, as before.
+            var itemWide = !item.Phantom && item.ManageByWarehouse == false;
+            var scopeKnown = !item.Phantom && item.ManageByWarehouse is not null;
+            var groups = itemWide
+                ? new List<(string Warehouse, List<Chunk> Raw)> { (byWarehouse.Count == 1 ? byWarehouse.Keys.First() : ctx.Pool ?? string.Join(", ", byWarehouse.Keys), byWarehouse.SelectMany(kv => kv.Value.Select(c => c with { Warehouse = kv.Key })).ToList()) }
+                : byWarehouse.Select(kv => (kv.Key, kv.Value.Select(c => c with { Warehouse = kv.Key }).ToList())).ToList();
 
-            foreach (var (warehouse, raw) in byWarehouse)
+            foreach (var (warehouse, raw) in groups)
             {
-                // requirements of one day are planned together
-                var chunks = raw.GroupBy(c => c.Date).OrderBy(g => g.Key).Select(g => new Chunk(g.Key, g.Sum(c => c.Quantity), g.Sum(c => c.AlreadyCommitted),
-                    g.SelectMany(c => c.Sources).Distinct().ToList(), g.SelectMany(c => c.Parents).Distinct().ToList())).ToList();
+                // requirements of one day (and, planned together across warehouses, of one warehouse) are planned together
+                var chunks = raw.GroupBy(c => (c.Date, c.Warehouse)).OrderBy(g => g.Key.Date).ThenBy(g => g.Key.Warehouse, StringComparer.Ordinal).Select(g => new Chunk(g.Key.Date, g.Sum(c => c.Quantity), g.Sum(c => c.AlreadyCommitted),
+                    g.SelectMany(c => c.Sources).Distinct().ToList(), g.SelectMany(c => c.Parents).Distinct().ToList(), g.Key.Warehouse)).ToList();
 
-                var stock = ctx.Stock.GetValueOrDefault((code, warehouse), PpcStock.Empty);
+                var stock = itemWide ? PooledStock(ctx, code) : ctx.Stock.GetValueOrDefault((code, warehouse), PpcStock.Empty);
+                var scope = !scopeKnown ? "" : itemWide ? (ctx.Pool is null ? "item-wide " : "item-wide (selected warehouses) ") : $"warehouse {warehouse} ";
                 var otherCommitted = Math.Max(0, stock.Committed - chunks.Sum(c => c.AlreadyCommitted));
-                var free = stock.OnHand - otherCommitted - stock.SafetyStock;
+                var salesOnly = ctx.CalculationBasis == CalculationBasis.SalesOrderOnly;
+                // Sales Order Demand Only: no safety stock is held back, so stock, commitments and open supply are netted against the demand alone
+                var safety = salesOnly ? 0 : stock.SafetyStock;
+                var free = stock.OnHand - otherCommitted - safety;
                 var stockLeft = Math.Max(0, free);
                 var supply = stock.Supply.Where(s => s.Quantity > 0).OrderBy(s => s.Date).Select(s => (s.Date, s.Quantity)).ToList();
                 var deficit = Math.Max(0, -free);
@@ -157,6 +168,10 @@ public static class PpcEngine
                 }
                 var deficitCovered = Math.Max(0, -free) - deficit;
                 var stockBefore = stockLeft;
+                var levels = LevelsFor(ctx, item, code, warehouse, stock);
+                if (salesOnly) levels = levels with { Applies = false, Note = "Sales Order Demand Only: the minimum and maximum are shown for information and nothing is raised to restore them." };
+                decimal whNet = 0;
+                var whDemand = chunks.Sum(c => c.Quantity);
 
                 foreach (var chunk in chunks)
                 {
@@ -170,8 +185,16 @@ public static class PpcEngine
                     {
                         if (chunk == chunks[0])
                         {
-                            steps.Add(new("Other commitments", $"max(0, committed {N(stock.Committed)} − already counted in this demand {N(chunks.Sum(c => c.AlreadyCommitted))}) = {N(otherCommitted)}", Q(otherCommitted)));
-                            steps.Add(new("Free stock", $"on hand {N(stock.OnHand)} − other commitments {N(otherCommitted)} − safety stock {N(stock.SafetyStock)} = {N(free)}", Q(free)));
+                            if (ctx.CalculationBasis is not null)
+                                steps.Add(new("Calculation basis", salesOnly
+                                    ? "Sales Order Demand Only: safety stock and minimum / maximum stock are not used. Stock, commitments and open supply are netted against the sales order demand."
+                                    : "Safety Stock / Minimum Stock: demand is planned together with the safety stock and the minimum stock level.", 0));
+                            if (itemWide)
+                                steps.Add(new("Scope", "Manage Inventory by Warehouse is off for this item: stock, commitments, demand and open supply of all warehouses are planned together" + (ctx.Pool is null ? "." : $" (the warehouses chosen in the planning rules: {ctx.Pool})."), 0));
+                            else if (scopeKnown)
+                                steps.Add(new("Scope", $"Manage Inventory by Warehouse is on: only warehouse {warehouse} is used. Stock, commitments and supply of other warehouses are not counted.", 0));
+                            steps.Add(new("Other commitments", $"max(0, {scope}committed {N(stock.Committed)} − already counted in this demand {N(chunks.Sum(c => c.AlreadyCommitted))}) = {N(otherCommitted)}", Q(otherCommitted)));
+                            steps.Add(new("Free stock", $"{scope}on hand {N(stock.OnHand)} − other commitments {N(otherCommitted)} − safety stock {N(safety)} = {N(free)}", Q(free)));
                             if (free < 0) steps.Add(new("Deficit refilled first", $"incoming supply used to refill the deficit of {N(-free)} = {N(deficitCovered)}", Q(deficitCovered)));
                         }
                         stockBefore = stockLeft;
@@ -195,29 +218,70 @@ public static class PpcEngine
                     net = Q(Math.Max(0, net));
                     if (!item.Phantom)
                         steps.Add(new("Net requirement", $"max(0, {N(chunk.Quantity)} − {N(fromStock)} − {N(fromSupply)}) = {N(net)}", net));
+                    var demandNet = net;
+                    decimal replenish = 0;
+                    string? target = null;
+                    if (!item.Phantom && levels.Applies)
+                    {
+                        whNet += net;
+                        if (chunk == chunks[^1])
+                        {
+                            // projected available once every demand is met and every open supply and every order for this demand has arrived,
+                            // on the same scope as the free stock above: all warehouses together, or the one warehouse
+                            var onHand = stock.OnHand;
+                            var committedOthers = otherCommitted;
+                            var demandAll = whDemand;
+                            var supplyAll = stock.Supply.Where(x => x.Quantity > 0).Sum(x => x.Quantity);
+                            var ordered = whNet;
+                            var projected = onHand - committedOthers - demandAll + supplyAll + ordered;
+                            steps.Add(new("Projected available", $"{scope}on hand {N(onHand)} − {scope}other commitments {N(committedOthers)} − demand {N(demandAll)} + open supply {N(supplyAll)} + ordered for this demand {N(ordered)} = {N(projected)}", Q(projected)));
+                            if (projected < levels.Min)
+                            {
+                                var (goal, label) = ctx.ReplenishTarget switch
+                                {
+                                    "Maximum" when levels.Max > 0 => (levels.Max, $"Maximum {N(levels.Max)}"),
+                                    "Required" when levels.Required > 0 => (levels.Required, $"Required level {N(levels.Required)}"),
+                                    _ => (levels.Min, $"Minimum {N(levels.Min)}")
+                                };
+                                replenish = Q(Math.Max(0, goal - projected));
+                                target = label;
+                                steps.Add(new("Replenish to " + label.Split(' ')[0].ToLowerInvariant(), $"{label} − projected available {N(projected)} = {N(replenish)}", replenish));
+                                net = Q(net + replenish);
+                                steps.Add(new("Net requirement with replenishment", $"demand {N(demandNet)} + replenishment {N(replenish)} = {N(net)}", net));
+                            }
+                            else steps.Add(new("Stock level", $"projected available {N(projected)} is not below the minimum {N(levels.Min)}: no replenishment", 0));
+                        }
+                    }
                     var supplyLate = late > 0 && net > 0;
 
                     var lead = item.Phantom ? 0 : Math.Max(0, item.LeadTimeDays);
                     var orderDate = chunk.Date.AddDays(-lead);
                     var recommendation = net > 0 ? plan.Recommendation : PpcRecommendation.Sufficient;
+                    var buys = recommendation == PpcRecommendation.Buy;
+                    var (suggested, adjustment) = OrderQty(net, buys ? item.SapMinOrderQty ?? 0 : 0, buys ? item.SapOrderMultiple ?? 0 : 0);
+                    if (net > 0 && !buys && recommendation == PpcRecommendation.Make && (item.SapMinOrderQty ?? 0) > 0)
+                        adjustment = $"Make recommendation: the purchase minimum order quantity {N(item.SapMinOrderQty!.Value)} is not applied.";
                     if (net > 0 && lead > 0) steps.Add(new("Order date", $"required {chunk.Date:dd-MM-yyyy} − lead time {lead} day(s) = {orderDate:dd-MM-yyyy}", lead));
 
                     if (!item.Phantom || recommendation == PpcRecommendation.Review)
                         result.Lines.Add(new PpcMrpLine
                         {
-                            ItemCode = code, ItemName = item.Name, Uom = item.Uom, Warehouse = warehouse, Level = level[code], ItemType = TypeName(plan, item),
-                            RequiredDate = chunk.Date, GrossDemand = Q(chunk.Quantity), OnHand = stock.OnHand, OtherCommitted = Q(otherCommitted), SafetyStock = stock.SafetyStock,
+                            ItemCode = code, ItemName = item.Name, Uom = item.Uom, Warehouse = chunk.Warehouse, Level = level[code], ItemType = TypeName(plan, item), ItemGroup = item.ItemGroup,
+                            RequiredDate = chunk.Date, GrossDemand = Q(chunk.Quantity), OnHand = stock.OnHand, OtherCommitted = Q(otherCommitted), SafetyStock = safety,
                             OpenPurchase = stock.Supply.Where(s => !s.IsProduction).Sum(s => s.Quantity), OpenProduction = stock.Supply.Where(s => s.IsProduction).Sum(s => s.Quantity),
                             IgnoredSupply = stock.IgnoredSupply, StaleCommitted = stock.StaleCommitted,
                             FromStock = Q(fromStock), FromSupply = Q(fromSupply), NetRequirement = net, Recommendation = recommendation, LeadTimeDays = lead,
                             OrderDate = net > 0 ? orderDate : null, IsLate = net > 0 && orderDate < ctx.Today.Date, SupplyIsLate = supplyLate, LateSupply = Q(late),
                             VendorCode = item.VendorCode, VendorName = item.VendorName,
                             Sources = chunk.Sources.Take(MaxNames).ToList(), UsedIn = chunk.Parents.Take(MaxNames).ToList(),
-                            Note = net > 0 ? plan.Note : null, Calculation = steps
+                            Note = net > 0 ? plan.Note : null, Calculation = steps,
+                            ManageByWarehouse = levels.ByWarehouse, MinInventory = levels.Min, MaxInventory = levels.Max, RequiredLevel = levels.Required,
+                            DemandNet = demandNet, ReplenishQty = replenish, PlanningTarget = target, LevelsNote = levels.Note,
+                            SapMinOrderQty = item.SapMinOrderQty ?? 0, SapOrderMultiple = item.SapOrderMultiple ?? 0, SuggestedQty = suggested, AdjustmentReason = adjustment
                         });
 
                     if (net <= 0 || plan.Bom is null) continue;
-                    var exploded = ctx.ExplodeLimit is not null && ctx.ExplodeLimit.TryGetValue((code, warehouse, chunk.Date), out var limit) ? Math.Min(net, Math.Max(0, limit)) : net;
+                    var exploded = ctx.ExplodeLimit is not null && ctx.ExplodeLimit.TryGetValue((code, chunk.Warehouse, chunk.Date), out var limit) ? Math.Min(net, Math.Max(0, limit)) : net;
                     if (exploded <= 0) continue;
                     foreach (var line in Consumed(plan.Bom))
                     {
@@ -225,7 +289,7 @@ public static class PpcEngine
                         if (!child.Stocked && !child.Phantom) { unplanned.Add(line.ItemCode); continue; }
                         var quantity = ComponentQuantity(exploded, plan.Bom, line).Quantity;
                         if (quantity <= 0) continue;
-                        Need(line.ItemCode, ComponentWarehouse(ctx, line, warehouse), new Chunk(orderDate, quantity, 0, chunk.Sources, new[] { code }));
+                        Need(line.ItemCode, ComponentWarehouse(ctx, line, chunk.Warehouse), new Chunk(orderDate, quantity, 0, chunk.Sources, new[] { code }));
                         level[line.ItemCode] = Math.Max(level[line.ItemCode], level[code] + 1);
                     }
                 }
@@ -245,6 +309,57 @@ public static class PpcEngine
 
         result.Lines = result.Lines.OrderBy(l => l.Level).ThenBy(l => l.ItemCode, StringComparer.Ordinal).ThenBy(l => l.Warehouse, StringComparer.Ordinal).ThenBy(l => l.RequiredDate).ToList();
         return result;
+    }
+
+    // ------------------------------------------------------------------ inventory levels (minimum, maximum) and order quantities
+
+    /// <summary>The levels that apply to one item in one warehouse, and why.</summary>
+    private readonly record struct Levels(bool Applies, bool? ByWarehouse, decimal Min, decimal Max, decimal Required, string? Note);
+
+    private static Levels LevelsFor(PpcContext ctx, PpcItem item, string code, string warehouse, PpcStock stock)
+    {
+        if (item.ManageByWarehouse is not bool byWh || item.Phantom) return new(false, null, 0, 0, 0, null);
+        if (byWh)
+        {
+            var any = stock.SafetyStock > 0 || stock.MaxStock > 0 || stock.RequiredLevel > 0;
+            return new(stock.SafetyStock > 0, true, stock.SafetyStock, stock.MaxStock, stock.RequiredLevel,
+                any ? $"Manage Inventory by Warehouse is on: the minimum and maximum of warehouse {warehouse} are used."
+                    : $"Manage Inventory by Warehouse is on, but warehouse {warehouse} has no minimum or maximum in SAP: no level applied.");
+        }
+        var min = item.ItemMinInventory ?? 0;
+        var max = item.ItemMaxInventory ?? 0;
+        var req = item.ItemRequiredLevel ?? 0;
+        return new(min > 0, false, min, max, req,
+            min > 0 || max > 0 ? "Warehouse-wise minimum and maximum are not active for this item (Manage Inventory by Warehouse is off): the item-level minimum and maximum are used. On hand, committed, demand and supply are item-wide across all warehouses."
+                : "Warehouse-wise minimum and maximum are not active for this item (Manage Inventory by Warehouse is off) and no item-level minimum or maximum is set: existing planning behaviour. On hand, committed, demand and supply are item-wide across all warehouses.");
+    }
+
+    /// <summary>Stock, commitments and open supply of one item added up over every warehouse the run knows (for an item that is not managed by warehouse).</summary>
+    private static PpcStock PooledStock(PpcContext ctx, string code)
+    {
+        var rows = ctx.Stock.Where(kv => kv.Key.Item.Equals(code, StringComparison.Ordinal)).Select(kv => kv.Value).ToList();
+        return rows.Count == 0 ? PpcStock.Empty : new PpcStock(rows.Sum(r => r.OnHand), rows.Sum(r => r.Committed), rows.Max(r => r.SafetyStock), rows.SelectMany(r => r.Supply).ToList(),
+            rows.Sum(r => r.IgnoredSupply), rows.Sum(r => r.StaleCommitted), rows.Max(r => r.MaxStock), rows.Max(r => r.RequiredLevel));
+    }
+
+    /// <summary>What to order for a net requirement: at least the minimum order quantity, then up to the order multiple. Never more than asked when neither applies.
+    /// Nothing is ordered for no requirement. The reason is empty when nothing was adjusted.</summary>
+    public static (decimal Quantity, string? Reason) OrderQty(decimal net, decimal moq, decimal multiple)
+    {
+        if (net <= 0) return (0, null);
+        var q = net;
+        var reasons = new List<string>();
+        if (moq > 0 && q < moq)
+        {
+            reasons.Add($"Net requirement is {N(net)}. Minimum order quantity is {N(moq)}. Suggested quantity adjusted to {N(moq)}.");
+            q = moq;
+        }
+        if (multiple > 0)
+        {
+            var up = Math.Ceiling(q / multiple) * multiple;
+            if (up != q) { reasons.Add($"Rounded up to the order multiple {N(multiple)}: {N(q)} becomes {N(up)}."); q = up; }
+        }
+        return (Q(q), reasons.Count == 0 ? null : string.Join(" ", reasons));
     }
 
     /// <summary>The component tree of one item, for looking at a BOM. A branch that comes back to an item above it stops there and is marked.</summary>

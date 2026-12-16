@@ -48,6 +48,9 @@ public class ItemPlanning
     public string? Uom { get; set; }
     /// <summary>OITM.PrcrmntMtd as SAP has it: M, B or empty.</summary>
     public string? SapMethod { get; set; }
+    /// <summary>OITM.MinOrdrQty / OITM.OrdrMulti as SAP has them (null when 0). The planner's own value, when set, is used instead.</summary>
+    public decimal? SapMinOrderQty { get; set; }
+    public decimal? SapOrderMultiple { get; set; }
     public bool Configured { get; set; }
     public string? Method { get; set; }
     public bool PlanningEnabled { get; set; } = true;
@@ -156,6 +159,19 @@ public class MrpRequirement
         get => string.IsNullOrEmpty(CalculationJson) ? new() : System.Text.Json.JsonSerializer.Deserialize<List<PpcCalcStep>>(CalculationJson) ?? new();
         set => CalculationJson = value.Count == 0 ? null : System.Text.Json.JsonSerializer.Serialize(value);
     }
+    // ---- inventory levels and order quantity as they were when this version was calculated (null = not applied or calculated before they existed)
+    public bool? ManageByWarehouse { get; set; }
+    public decimal? MinInventory { get; set; }
+    public decimal? MaxInventory { get; set; }
+    public decimal? RequiredLevel { get; set; }
+    /// <summary>The net requirement of the demand alone; <see cref="Net"/> also holds any replenishment to the minimum or maximum.</summary>
+    public decimal? DemandNet { get; set; }
+    public decimal? ReplenishQty { get; set; }
+    public string? PlanningTarget { get; set; }
+    public decimal? SapMoq { get; set; }
+    public decimal? SapMultiple { get; set; }
+    public string? AdjustmentReason { get; set; }
+    public string? LevelsNote { get; set; }
     public bool Excluded { get; set; }
     public string? ExcludeReason { get; set; }
     public string? EditedBy { get; set; }
@@ -195,6 +211,8 @@ public class MrpException
 
 public class MrpVersionSummary
 {
+    /// <summary>SafetyStock, SalesOrderOnly, or null for a version calculated before the choice existed (the original behaviour).</summary>
+    public string? CalculationBasis { get; set; }
     public int Id { get; set; }
     public int VersionNo { get; set; }
     public string Status { get; set; } = "";
@@ -484,7 +502,8 @@ public class MrpDashboard
 
 public record MrpDecision(int Version, string? Comment);
 public record MrpRequirementEdit(decimal? Proposed, string? Warehouse, bool? Excluded, string? Reason, int Version);
-public record MrpRecalculate(int Version, string? Reason);
+/// <param name="CalculationBasis">SafetyStock or SalesOrderOnly to change the basis of the new version; null keeps the basis the MRP already has.</param>
+public record MrpRecalculate(int Version, string? Reason, string? CalculationBasis = null);
 public record MrpRevisionInput(int? WorkOrderId, string? ItemCode, decimal RequestedQty, string? Reason);
 public record MrpSyncResult(int Seen, int Created, int Amended, int Cancelled, int Unchanged, int Failed, List<string> Messages);
 

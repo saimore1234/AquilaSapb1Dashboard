@@ -6,6 +6,7 @@ import { useToast } from '../../context/ToastContext';
 import ItemPicker from '../purchase/ItemPicker';
 import { getWarehouses } from '../../api/warehouses';
 import { apiError, createDocument, findDocType, getCopyFrom, getItemPrice, newIdempotencyKey, type CopyFrom } from '../../api/sapCreate';
+import { getDocumentSeries, type DocumentSeries } from '../../api/series';
 import { CreateItemModal } from './MasterModals';
 import BusinessPartnerSelect from './BusinessPartnerSelect';
 import { ErrorBox, Field, SapWritesOffBanner, SubmitButton, useLookup, useSapWritesEnabled } from './formKit';
@@ -43,6 +44,9 @@ export default function DocumentCreate({ module, kind }: { module: 'purchase' | 
   const [copy, setCopy] = useState<CopyFrom | null>(null);
   const [error, setError] = useState<string | null>(null); const [busy, setBusy] = useState(false); const [loadingCopy, setLoadingCopy] = useState(false);
   const idem = useRef(newIdempotencyKey());
+  const [seriesInfo, setSeriesInfo] = useState<DocumentSeries | null>(null); const [series, setSeries] = useState('');
+  // the SAP series this document type can use; the default is preselected and SAP assigns the number when the document is saved
+  useEffect(() => { getDocumentSeries(module, kind).then((d) => { setSeriesInfo(d); setSeries(d.defaultSeries != null ? String(d.defaultSeries) : ''); }).catch(() => setSeriesInfo(null)); }, [module, kind]);
 
   useEffect(() => { getWarehouses().then(setWhs).catch((e) => setError(apiError(e, 'Failed to load warehouses.'))); }, []);
 
@@ -112,6 +116,8 @@ export default function DocumentCreate({ module, kind }: { module: 'purchase' | 
     setBusy(true); setError(null);
     try {
       const r = await createDocument(module, kind, {
+        // only a series other than SAP's default is sent; SAP applies its own default otherwise
+        series: seriesInfo?.canChoose && series && Number(series) !== seriesInfo.defaultSeries ? Number(series) : undefined,
         cardCode: card, docDate, dueDate: dueDate || undefined, partnerReference: ref || undefined, remarks: remarks || undefined,
         lines: rows.map((x) => ({
           itemCode: x.itemCode, quantity: num(x.qty), warehouseCode: x.wh || undefined, unitPrice: x.price === '' ? undefined : num(x.price),
@@ -139,6 +145,14 @@ export default function DocumentCreate({ module, kind }: { module: 'purchase' | 
           {enabled === false && <SapWritesOffBanner />}
           <ErrorBox message={error} />
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {seriesInfo && seriesInfo.series.length > 0 && (
+              <Field label="Series" hint="SAP assigns the document number when the document is created">
+                <select className="input-field" aria-label="Series" value={series} disabled={!seriesInfo.canChoose} onChange={(e) => setSeries(e.target.value)}>
+                  {seriesInfo.series.map((s) => <option key={s.series} value={s.series}>{s.seriesName} — next {s.preview}</option>)}
+                </select>
+                {!seriesInfo.canChoose && <span className="text-xs text-ink-tertiary">The default series is used; you do not have permission to choose another.</span>}
+              </Field>
+            )}
             <Field label={purchase ? 'Supplier' : 'Customer'} required>
               <BusinessPartnerSelect supplier={purchase} value={card} label={cardName} disabled={!!copy} onChange={(c, n) => { setCard(c); setCardName(n); }} />
             </Field>

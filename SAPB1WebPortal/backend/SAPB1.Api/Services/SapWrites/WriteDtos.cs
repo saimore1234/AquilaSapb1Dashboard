@@ -65,6 +65,8 @@ public class SetActiveDto { public bool Active { get; set; } }
 public class CreateDocumentDto
 {
     public string CardCode { get; set; } = "";
+    /// <summary>The SAP numbering series to use (NNM1.Series). Empty = SAP's own default series. SAP assigns the DocNum; it is returned after the document is saved.</summary>
+    public int? Series { get; set; }
     public DateTime DocDate { get; set; }
     public DateTime? DueDate { get; set; }
     public DateTime? TaxDate { get; set; }

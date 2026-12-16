@@ -107,6 +107,15 @@ public class PpcPlanningRules
     public bool IncludePlanned { get; set; } = true;
     /// <summary>Also leave out what production orders older than <see cref="OverdueDays"/> still hold as committed.</summary>
     public bool IgnoreStaleCommitments { get; set; }
+    /// <summary>What stock below the minimum is replenished to: Minimum (default), Maximum or Required.</summary>
+    public string ReplenishTarget { get; set; } = "Minimum";
+    /// <summary>Safety Stock / Minimum Stock, Sales Order Demand Only, or null for the original behaviour. See <see cref="CalculationBasis"/>.</summary>
+    public string? CalculationBasis { get; set; }
+    /// <summary>Add the open SAP forecast (OFCT / FCT1) to the sales order demand, after taking away what sales orders have already used of it.</summary>
+    public bool IncludeForecast { get; set; }
+    /// <summary>The planning horizon of the forecast: rows dated from here to <see cref="ForecastTo"/>. Defaults to today and the next 180 days.</summary>
+    public DateTime? ForecastFrom { get; set; }
+    public DateTime? ForecastTo { get; set; }
     public string? PoolName => Warehouses.Length == 0 ? null : Warehouses.Length == 1 ? Warehouses[0] : $"{Warehouses.Length} warehouses";
 }
 
@@ -227,6 +236,13 @@ public partial class SqlPpcSapData : IPpcSapData
         public int? LeadTime { get; set; }
         public string? VendorCode { get; set; }
         public string? VendorName { get; set; }
+        public string? ByWh { get; set; }
+        public decimal? MinOrdrQty { get; set; }
+        public decimal? OrdrMulti { get; set; }
+        public decimal? MinLevel { get; set; }
+        public decimal? MaxLevel { get; set; }
+        public decimal? ReorderQty { get; set; }
+        public string? ItemGroup { get; set; }
     }
 
     private sealed class BomRow
@@ -247,6 +263,8 @@ public partial class SqlPpcSapData : IPpcSapData
         public decimal OnHand { get; set; }
         public decimal Committed { get; set; }
         public decimal MinStock { get; set; }
+        public decimal MaxStock { get; set; }
+        public decimal MinOrder { get; set; }
     }
 
     private sealed class SupplyRow
@@ -258,9 +276,13 @@ public partial class SqlPpcSapData : IPpcSapData
         public string? Status { get; set; }
     }
 
+    private static readonly HashSet<string> ReplenishTargets = new(StringComparer.Ordinal) { "Minimum", "Maximum", "Required" };
+    private static decimal? Positive(decimal? v) => v is > 0 ? v : null;
+
     private const string ItemSql = @"
-        SELECT i.ItemCode, i.ItemName, i.InvntryUom AS Uom, i.PrcrmntMtd AS Method, i.PrchseItem, i.InvntItem, i.Phantom, i.LeadTime, i.CardCode AS VendorCode, v.CardName AS VendorName
-        FROM OITM i LEFT JOIN OCRD v ON v.CardCode = i.CardCode
+        SELECT i.ItemCode, i.ItemName, i.InvntryUom AS Uom, i.PrcrmntMtd AS Method, i.PrchseItem, i.InvntItem, i.Phantom, i.LeadTime, i.CardCode AS VendorCode, v.CardName AS VendorName,
+               i.ByWh, i.MinOrdrQty, i.OrdrMulti, i.MinLevel, i.MaxLevel, i.ReorderQty, g.ItmsGrpNam AS ItemGroup
+        FROM OITM i LEFT JOIN OCRD v ON v.CardCode = i.CardCode LEFT JOIN OITB g ON g.ItmsGrpCod = i.ItmsGrpCod
         WHERE i.ItemCode IN @Codes";
 
     // only production BOMs are manufacturing recipes: sales, assembly and template BOMs are not exploded
@@ -270,7 +292,7 @@ public partial class SqlPpcSapData : IPpcSapData
         WHERE t.TreeType = 'P' AND t.Code IN @Codes
         ORDER BY t.Code, c.ChildNum";
 
-    private const string StockSql = "SELECT ItemCode, WhsCode, ISNULL(OnHand, 0) AS OnHand, ISNULL(IsCommited, 0) AS Committed, ISNULL(MinStock, 0) AS MinStock FROM OITW WHERE ItemCode IN @Codes";
+    private const string StockSql = "SELECT ItemCode, WhsCode, ISNULL(OnHand, 0) AS OnHand, ISNULL(IsCommited, 0) AS Committed, ISNULL(MinStock, 0) AS MinStock, ISNULL(MaxStock, 0) AS MaxStock, ISNULL(MinOrder, 0) AS MinOrder FROM OITW WHERE ItemCode IN @Codes";
 
     private const string PurchaseSupplySql = @"
         SELECT l.ItemCode, l.WhsCode, ISNULL(l.ShipDate, h.DocDueDate) AS Due, l.OpenInvQty AS Quantity
@@ -321,7 +343,9 @@ public partial class SqlPpcSapData : IPpcSapData
         }
 
         var items = (await InChunks<ItemRow>(ItemSql, seen)).ToDictionary(r => r.ItemCode, r => new PpcItem(r.ItemCode, r.ItemName ?? r.ItemCode, r.Uom,
-            r.Method is "M" or "B" ? r.Method : null, r.PrchseItem == "Y", r.InvntItem != "N", r.Phantom == "Y", r.LeadTime ?? 0, r.VendorCode, r.VendorName), StringComparer.Ordinal);
+            r.Method is "M" or "B" ? r.Method : null, r.PrchseItem == "Y", r.InvntItem != "N", r.Phantom == "Y", r.LeadTime ?? 0, r.VendorCode, r.VendorName,
+            ManageByWarehouse: r.ByWh is null ? null : r.ByWh == "Y", SapMinOrderQty: Positive(r.MinOrdrQty), SapOrderMultiple: Positive(r.OrdrMulti),
+            ItemMinInventory: Positive(r.MinLevel), ItemMaxInventory: Positive(r.MaxLevel), ItemRequiredLevel: Positive(r.ReorderQty), ItemGroup: r.ItemGroup), StringComparer.Ordinal);
 
         var cutoff = today.Date.AddDays(-Math.Clamp(rules.OverdueDays, 0, 3650));
         var selected = rules.Warehouses.ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -342,7 +366,7 @@ public partial class SqlPpcSapData : IPpcSapData
         var stale = staleRows.Where(r => Chosen(r.WhsCode)).GroupBy(r => Key(r.ItemCode, r.WhsCode)).ToDictionary(g => g.Key, g => g.Sum(r => r.Quantity));
 
         var held = (await InChunks<StockRow>(StockSql, seen)).Where(r => Chosen(r.WhsCode)).GroupBy(r => Key(r.ItemCode, r.WhsCode))
-            .ToDictionary(g => g.Key, g => (OnHand: g.Sum(r => r.OnHand), Committed: g.Sum(r => r.Committed), MinStock: g.Sum(r => r.MinStock)));
+            .ToDictionary(g => g.Key, g => (OnHand: g.Sum(r => r.OnHand), Committed: g.Sum(r => r.Committed), MinStock: g.Sum(r => r.MinStock), MaxStock: g.Sum(r => r.MaxStock), Required: g.Sum(r => r.MinOrder)));
 
         var stock = new Dictionary<(string, string), PpcStock>();
         foreach (var key in held.Keys.Concat(supply.Select(g => g.Key)).Concat(ignored.Keys).Distinct())
@@ -350,10 +374,13 @@ public partial class SqlPpcSapData : IPpcSapData
             var h = held.GetValueOrDefault(key);
             var old = stale.GetValueOrDefault(key);
             var committed = rules.IgnoreStaleCommitments ? Math.Max(0, h.Committed - old) : h.Committed;
-            stock[key] = new PpcStock(h.OnHand, committed, h.MinStock, supply[key].ToList(), ignored.GetValueOrDefault(key), old);
+            // a warehouse's own minimum and maximum belong to an item managed by warehouse only; an item managed as a whole uses its own levels
+            var byWarehouse = items.TryGetValue(key.Item1, out var owner) ? owner.ManageByWarehouse != false : true;
+            stock[key] = new PpcStock(h.OnHand, committed, byWarehouse ? h.MinStock : 0, supply[key].ToList(), ignored.GetValueOrDefault(key), old,
+                byWarehouse ? h.MaxStock : 0, byWarehouse ? h.Required : 0);
         }
 
-        return new PpcContext { Today = today, Items = items, Boms = boms, Stock = stock, Pool = pool };
+        return new PpcContext { Today = today, Items = items, Boms = boms, Stock = stock, Pool = pool, ReplenishTarget = ReplenishTargets.Contains(rules.ReplenishTarget) ? rules.ReplenishTarget : "Minimum", CalculationBasis = Ppc.CalculationBasis.Validate(rules.CalculationBasis) };
     }
 
     public async Task<bool> WarehouseExistsAsync(string warehouse, CancellationToken ct = default)

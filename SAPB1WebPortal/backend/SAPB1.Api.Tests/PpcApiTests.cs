@@ -89,6 +89,8 @@ public sealed class PpcApi : IDisposable
             s.RemoveAll<SAPB1.Api.Services.Ppc.Execution.IInventoryTransferPoster>();
             s.AddSingleton<SAPB1.Api.Services.Ppc.Execution.IInventoryTransferPoster>(Poster);
             s.AddSingleton<TimeProvider>(new FixedClock());
+            s.RemoveAll<IAuditLogService>();
+            s.AddScoped<IAuditLogService>(_ => new QuietAudit());   // the made-up portal has no audit-log table
             s.RemoveAll<SAPB1.Api.Services.Ppc.Mrp.IMrpApproverDirectory>();
             s.AddSingleton<SAPB1.Api.Services.Ppc.Mrp.IMrpApproverDirectory>(new Directory());
             s.AddScoped<ICompanyConnectionFactory>(_ => new TempSap(this));
@@ -171,6 +173,16 @@ public sealed class PpcApi : IDisposable
         public IDbConnection CreateConnection() => new ScopedDbConnection(new SqlConnection(api._sql), api.Portal);
     }
 
+    private sealed class QuietAudit : IAuditLogService { public Task LogAsync(string companyCode, int? serverConfigurationId, string action, bool success, string? detail, CancellationToken ct = default) => Task.CompletedTask; }
+    private sealed class SeriesCtx(string company, string user) : ICompanyContext { public string CompanyCode => company; public string Username => user; }
+
+    /// <summary>The portal numbering-series service over the made-up portal tables, for a company and user of the test's choosing.</summary>
+    public SAPB1.Api.Services.Series.PortalSeriesService NewSeries(string company = "TEST", string user = "tester") =>
+        new(new TempPortal(this), new QuietAudit(), new SeriesCtx(company, user), new FixedClock());
+
+    /// <summary>A connection to the made-up portal tables.</summary>
+    public IDbConnection OpenPortalDb() => new TempPortal(this).CreateConnection();
+
     public static string Migration([System.Runtime.CompilerServices.CallerFilePath] string thisFile = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(thisFile)!, "..", "SAPB1.Api", "db", "015_Ppc.sql"));
 
@@ -248,6 +260,15 @@ public sealed class PpcApi : IDisposable
         var genealogyScript = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "038_PpcBatchGenealogy.sql"));
         _holder.Execute(Portal(genealogyScript));
         _holder.Execute(Portal(genealogyScript));
+        var levelsScript = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "039_PpcMrpLevelsForecast.sql"));
+        _holder.Execute(Portal(levelsScript));
+        _holder.Execute(Portal(levelsScript));
+        var seriesScript = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "040_PortalNumberSeries.sql"));
+        _holder.Execute(Portal(seriesScript));
+        _holder.Execute(Portal(seriesScript));
+        var basisScript = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "041_PpcMrpCalculationBasis.sql"));
+        _holder.Execute(Portal(basisScript));
+        _holder.Execute(Portal(basisScript));
         _holder.Execute(Portal(@"CREATE TABLE dbo.Users (Username NVARCHAR(100), DisplayName NVARCHAR(200), IsActive BIT);
             INSERT INTO dbo.Users VALUES ('ravi', 'Ravi', 1), ('meena', 'Meena', 1), ('gone', 'Left', 0), ('operator-user', 'Operator', 1);"));
 
@@ -255,9 +276,10 @@ public sealed class PpcApi : IDisposable
         _holder.Execute(Sap($@"
             CREATE TABLE ORDR (DocEntry INT, DocNum INT, DocDate DATE, DocDueDate DATE, CardCode NVARCHAR(15), CardName NVARCHAR(100), CANCELED CHAR(1), DocStatus CHAR(1));
             CREATE TABLE RDR1 (DocEntry INT, LineNum INT, ShipDate DATE, ItemCode NVARCHAR(50), WhsCode NVARCHAR(8), Quantity DECIMAL(19,6), OpenInvQty DECIMAL(19,6), LineStatus CHAR(1));
-            CREATE TABLE OITM (ItemCode NVARCHAR(50), ItemName NVARCHAR(200), InvntryUom NVARCHAR(20), PrcrmntMtd CHAR(1), PrchseItem CHAR(1), InvntItem CHAR(1), Phantom CHAR(1), LeadTime INT, CardCode NVARCHAR(15));
+            CREATE TABLE OITM (ItemCode NVARCHAR(50), ItemName NVARCHAR(200), InvntryUom NVARCHAR(20), PrcrmntMtd CHAR(1), PrchseItem CHAR(1), InvntItem CHAR(1), Phantom CHAR(1), LeadTime INT, CardCode NVARCHAR(15), ByWh CHAR(1), MinOrdrQty DECIMAL(19,6), OrdrMulti DECIMAL(19,6), MinLevel DECIMAL(19,6), MaxLevel DECIMAL(19,6), ReorderQty DECIMAL(19,6), ItmsGrpCod INT);
+            CREATE TABLE OITB (ItmsGrpCod INT, ItmsGrpNam NVARCHAR(100));
             CREATE TABLE OCRD (CardCode NVARCHAR(15), CardName NVARCHAR(100));
-            CREATE TABLE OITW (ItemCode NVARCHAR(50), WhsCode NVARCHAR(8), OnHand DECIMAL(19,6), IsCommited DECIMAL(19,6), MinStock DECIMAL(19,6));
+            CREATE TABLE OITW (ItemCode NVARCHAR(50), WhsCode NVARCHAR(8), OnHand DECIMAL(19,6), IsCommited DECIMAL(19,6), MinStock DECIMAL(19,6), MaxStock DECIMAL(19,6), MinOrder DECIMAL(19,6));
             CREATE TABLE OITT (Code NVARCHAR(50), TreeType CHAR(1), Qauntity DECIMAL(19,6), ToWH NVARCHAR(8));
             CREATE TABLE ITT1 (Father NVARCHAR(50), ChildNum INT, Code NVARCHAR(50), Quantity DECIMAL(19,6), Warehouse NVARCHAR(8), Type INT);
             CREATE TABLE OWOR (DocEntry INT, DocNum INT, ItemCode NVARCHAR(50), PlannedQty DECIMAL(19,6), CmpltQty DECIMAL(19,6), Status CHAR(1), Type CHAR(1), PostDate DATE, StartDate DATE, DueDate DATE,
@@ -269,11 +291,11 @@ public sealed class PpcApi : IDisposable
 
             INSERT INTO OWHS VALUES ('W1');
             INSERT INTO OCRD VALUES ('C1','Customer One'), ('V1','Vendor One');
-            INSERT INTO OITM VALUES ('FG','Finished good','Kg','M','N','Y','N',3,NULL), ('SUB','Sub assembly','Kg','M','N','Y','N',2,NULL),
+            INSERT INTO OITM (ItemCode, ItemName, InvntryUom, PrcrmntMtd, PrchseItem, InvntItem, Phantom, LeadTime, CardCode) VALUES ('FG','Finished good','Kg','M','N','Y','N',3,NULL), ('SUB','Sub assembly','Kg','M','N','Y','N',2,NULL),
                                     ('RM1','Raw one','Kg','B','Y','Y','N',5,'V1'), ('RM2','Raw two','Kg','B','Y','Y','N',4,'V1'), ('TRADE','Traded only','Kg','B','Y','Y','N',0,'V1');
             INSERT INTO OITT VALUES ('FG','P',1,'W1'), ('SUB','P',1,'W1'), ('TRADE','S',1,'W1');
             INSERT INTO ITT1 VALUES ('FG',0,'SUB',2,'W1',4), ('FG',1,'RM1',1,'W1',4), ('FG',2,'MIXER',1,'W1',290), ('SUB',0,'RM2',3,NULL,4);
-            INSERT INTO OITW VALUES ('FG','W1',5,20,0), ('SUB','W1',0,0,0), ('RM1','W1',10,0,0), ('RM2','W1',30,0,0), ('TRADE','W1',0,0,0);
+            INSERT INTO OITW (ItemCode, WhsCode, OnHand, IsCommited, MinStock) VALUES ('FG','W1',5,20,0), ('SUB','W1',0,0,0), ('RM1','W1',10,0,0), ('RM2','W1',30,0,0), ('TRADE','W1',0,0,0);
 
             INSERT INTO ORDR VALUES (1,100,{D(-5)},{D(30)},'C1','Customer One','N','O'), (2,101,{D(-5)},{D(30)},'C1','Customer One','Y','O'), (3,102,{D(-5)},{D(30)},'C1','Customer One','N','C');
             INSERT INTO RDR1 VALUES (1,0,{D(30)},'FG','W1',25,20,'O'), (1,1,{D(40)},'TRADE','W1',7,7,'O'), (1,2,{D(30)},'FG','W1',9,0,'C'),
@@ -313,13 +335,13 @@ public sealed class PpcApi : IDisposable
         if (_explorer) return;
         _explorer = true;
         _holder.Execute(Sap(@"
-            ALTER TABLE OITM ADD SellItem CHAR(1), ItmsGrpCod INT, MinLevel DECIMAL(19,6), frozenFor CHAR(1), frozenFrom DATE, frozenTo DATE, OnHand DECIMAL(19,6), IsCommited DECIMAL(19,6), OnOrder DECIMAL(19,6);
+            ALTER TABLE OITM ADD SellItem CHAR(1), frozenFor CHAR(1), frozenFrom DATE, frozenTo DATE, OnHand DECIMAL(19,6), IsCommited DECIMAL(19,6), OnOrder DECIMAL(19,6);
             ALTER TABLE OITT ADD UpdateDate DATE;
             ALTER TABLE OWHS ADD WhsName NVARCHAR(100), Inactive CHAR(1), Nettable CHAR(1);
             ALTER TABLE OITW ADD OnOrder DECIMAL(19,6);
             ALTER TABLE POR1 ADD LineNum INT, InvQty DECIMAL(19,6);
             ALTER TABLE OPOR ADD DocNum INT, DocDate DATE, CardCode NVARCHAR(15), CardName NVARCHAR(100);
-            CREATE TABLE OITB (ItmsGrpCod INT, ItmsGrpNam NVARCHAR(100));"));
+"));
         _holder.Execute(Sap(@"
             INSERT INTO OITB VALUES (1, 'Finished'), (2, 'Raw');
             UPDATE OITM SET SellItem = CASE WHEN ItemCode IN ('FG','TRADE') THEN 'Y' ELSE 'N' END, ItmsGrpCod = CASE WHEN ItemCode LIKE 'RM%' THEN 2 ELSE 1 END, frozenFor = 'N';

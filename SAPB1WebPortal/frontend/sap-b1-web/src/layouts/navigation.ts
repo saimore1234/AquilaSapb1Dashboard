@@ -149,12 +149,12 @@ export const navItems: NavItem[] = [
       { to: '/ppc/calendar', label: 'Production Calendar', group: 'Masters' },
       { to: '/ppc/operators', label: 'Operator Assignment', group: 'Masters' },
       { to: '/ppc/manufacturing-settings', label: 'Manufacturing Settings', group: 'Masters' },
+      { to: '/ppc/mrp', label: 'Material Initiate', group: 'MRP' },
       { to: '/ppc/mrp-workspace', label: 'MRP Dashboard', group: 'MRP' },
+      { to: '/ppc/demand', label: 'MRP (Material Planning)', group: 'MRP' },
       { to: '/ppc/mrp-runs', label: 'MRP Runs & Approvals', group: 'MRP' },
       { to: '/ppc/item-planning', label: 'Item Planning (Make / Buy)', group: 'MRP' },
-      { to: '/ppc/mrp', label: 'MRP (Material Planning)', group: 'MRP' },
       { to: '/ppc/proposals', label: 'MRP Proposals', group: 'MRP' },
-      { to: '/ppc/demand', label: 'Sales Order Planning', group: 'Planning' },
       { to: '/ppc/plans/new', label: 'New Production Plan', group: 'Planning' },
       { to: '/ppc/plans', label: 'Production Plans', group: 'Planning' },
       { to: '/ppc/capacity', label: 'Capacity Planning', group: 'Planning' },
@@ -266,6 +266,12 @@ export const navItems: NavItem[] = [
         label: 'Email Notifications',
         permissionModule: 'Notification',
         actions: ['View', 'Create', 'Edit', 'Activate', 'Delete', 'Test', 'QueueView', 'QueueRetry', 'HistoryView', 'LogsView', 'SettingsManage', 'ExternalEnable']
+      },
+      {
+        to: '/administration/series',
+        label: 'Series Creation',
+        permissionModule: 'Series',
+        actions: ['View', 'Create', 'Edit', 'Activate', 'SetDefault', 'SelectInDocuments']
       }
     ]
   }

@@ -29,6 +29,7 @@ export interface PlanLine {
 }
 
 export interface MrpRun {
+  calculationBasis?: CalculationBasisValue | null;
   id: number; planId: number | null; label: string; rulesText: string; materialLines: number; shortLines: number; runBy: string; runAt: string; proposals: number; awaiting: number;
 }
 export interface Proposal {
@@ -50,11 +51,28 @@ export interface MrpLine {
   otherCommitted: number; safetyStock: number; openPurchase: number; openProduction: number; ignoredSupply: number; staleCommitted: number; fromStock: number; fromSupply: number; netRequirement: number;
   recommendation: 'Sufficient' | 'Make' | 'Buy' | 'Review'; leadTimeDays: number; orderDate: string | null; isLate: boolean; supplyIsLate: boolean;
   vendorCode: string | null; vendorName: string | null; sources: string[]; usedIn: string[]; note: string | null;
+  itemGroup?: string | null; manageByWarehouse?: boolean | null; minInventory?: number; maxInventory?: number; requiredLevel?: number;
+  demandNet?: number; replenishQty?: number; planningTarget?: string | null; sapMinOrderQty?: number; sapOrderMultiple?: number; suggestedQty?: number;
+  adjustmentReason?: string | null; levelsNote?: string | null; calculation?: { label: string; formula: string; result: number }[];
 }
 
 export interface BomNode { itemCode: string; itemName: string; uom: string | null; warehouse: string; level: number; supplyType: string; required: number; quantityPerParent: number; circular?: boolean; formula?: string | null; children: BomNode[] }
-export interface PlanningRules { warehouses: string[]; overdueDays: number; includePlanned: boolean; ignoreStaleCommitments: boolean }
-export const DEFAULT_RULES: PlanningRules = { warehouses: [], overdueDays: 30, includePlanned: true, ignoreStaleCommitments: false };
+export type CalculationBasisValue = 'SafetyStock' | 'SalesOrderOnly';
+export interface PlanningRules {
+  /** Safety Stock / Minimum Stock, Sales Order Demand Only, or null for the original behaviour. The server validates it. */
+  calculationBasis?: CalculationBasisValue | null;
+  warehouses: string[]; overdueDays: number; includePlanned: boolean; ignoreStaleCommitments: boolean;
+  /** What stock below the minimum is replenished to. */
+  replenishTarget: 'Minimum' | 'Maximum' | 'Required';
+  /** Add the open SAP forecast, less what sales orders have already used of it. Off by default. */
+  includeForecast: boolean; forecastFrom?: string | null; forecastTo?: string | null;
+}
+export const DEFAULT_RULES: PlanningRules = { warehouses: [], overdueDays: 30, includePlanned: true, ignoreStaleCommitments: false, replenishTarget: 'Minimum', includeForecast: false };
+export interface ForecastLine { code: string; itemCode: string; warehouse: string; date: string; periodEnd: string; forecast: number; consumed: number; remaining: number }
+export interface ForecastSummary {
+  included: boolean; source: string; from: string; to: string; rows: number; salesOrderDemand: number; forecastDemand: number; consumedForecast: number;
+  remainingForecast: number; totalPlanningDemand: number; message: string | null; lines: ForecastLine[];
+}
 export interface ItemRow {
   itemCode: string; itemName: string | null; uom: string | null; groupName: string | null; inventory: boolean; sales: boolean; purchase: boolean; method: string | null; phantom: boolean;
   leadTimeDays: number; minLevel: number; preferredVendor: string | null; inactive: boolean; hasBom: boolean; onHand: number; committed: number; ordered: number;
@@ -67,7 +85,7 @@ export interface SupplyRow {
   docEntry: number; docNum: number; itemCode: string; itemName: string | null; warehouse: string | null; partnerCode: string | null; partnerName: string | null; documentDate: string | null;
   startDate: string | null; expectedDate: string | null; ordered: number; received: number; open: number; status: string; counted: boolean;
 }
-export interface MrpResult { lines: MrpLine[]; trees: BomNode[]; warnings: string[] }
+export interface MrpResult { lines: MrpLine[]; trees: BomNode[]; warnings: string[]; forecast?: ForecastSummary | null }
 export type MrpRequest = ({ planId: number } | { lines: { soDocEntry: number; soLineNum: number; quantity: number }[] }) & { rules?: PlanningRules };
 
 export interface GanttBar {

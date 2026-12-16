@@ -169,6 +169,7 @@ const AdminPermissions = lazy(() => import('./pages/administration/Permissions')
 const AdminServerConfiguration = lazy(() => import('./pages/administration/ServerConfiguration'));
 const AdminEmailConfiguration = lazy(() => import('./pages/administration/EmailConfiguration'));
 const AdminEmailNotifications = lazy(() => import('./pages/administration/EmailNotifications'));
+const AdminSeriesCreation = lazy(() => import('./pages/administration/SeriesCreation'));
 
 function RouteFallback() {
   return (
@@ -418,6 +419,14 @@ export default function App() {
             element={
               <ProtectedRoute>
                 <AdminRoles />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="administration/series"
+            element={
+              <ProtectedRoute>
+                <AdminSeriesCreation />
               </ProtectedRoute>
             }
           />

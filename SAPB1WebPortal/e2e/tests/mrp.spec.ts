@@ -51,8 +51,9 @@ test('a submitted sales order is planned automatically, approved by the MRP appr
   await expect(drum).toContainText('edited by');
 
   // recalculate: a new version; the old one is kept
-  page.once('dialog', (d) => d.accept('Checked with stores'));
   await page.getByRole('button', { name: 'Recalculate' }).click();
+  await page.getByLabel('Recalculation reason').fill('Checked with stores');
+  await page.getByRole('button', { name: 'Recalculate now' }).click();
   await expect(page.getByLabel('MRP version')).toHaveValue('2');
   await page.getByRole('tab', { name: 'Versions' }).click();
   await expect(page.locator('[data-table="versions"] tbody tr')).toHaveCount(2);
@@ -112,6 +113,13 @@ test('item planning shows how each item is planned and saves an explicit setting
   await row.getByRole('button', { name: /Set|Edit/ }).click();
   await page.getByLabel('Planning method').selectOption('Purchase');
   await page.getByLabel('Order multiple').fill('10');
+  // the preferred supplier is chosen from a list (the supplier master), not typed from memory
+  await page.getByRole('button', { name: 'Choose supplier for DEMO-DRUM' }).click();
+  const list = page.getByRole('dialog', { name: 'Suppliers for DEMO-DRUM' });
+  await expect(list.locator('[data-supplier]').first()).toBeVisible();
+  const code = (await list.locator('[data-supplier]').first().getAttribute('data-supplier'))!;
+  await list.locator('[data-supplier]').first().click();
+  await expect(page.getByLabel('Preferred supplier')).toHaveValue(code);
   await page.getByRole('button', { name: 'Save planning' }).click();
   await expect(row.locator('[data-cell="effective"]')).toContainText('portal setting');
   await expect(row).toContainText('10');
