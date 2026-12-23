@@ -124,7 +124,9 @@ test('sales order to MRP preview to work order: recommended and alternative mach
   // 9. released, the order's operation is on the Gantt (a bar, or a card in the unscheduled list), with the MRP recommendation in its detail
   const fresh = await a.get(`/api/ppc/work-orders/${wo.id}`);
   await a.put(`/api/ppc/work-orders/${wo.id}/status`, { to: 'Released', version: fresh.version, generateCards: false });
-  await page.goto('/ppc/gantt-production?view=orders&scale=month');
+  // the operation is planned from the sales order's delivery date (today + 20 days), which is not always in the current month: open the month it is planned in
+  const planned = String((await a.get(`/api/ppc/work-orders/${wo.id}`)).operations[0].plannedStart ?? '').slice(0, 10);
+  await page.goto(`/ppc/gantt-production?view=orders&scale=month${planned ? `&from=${planned}` : ''}`);
   const card = page.locator(`[data-wo="${order.number}"][data-seq="10"]`).first();
   await expect(card).toBeVisible({ timeout: 20_000 });
   await card.focus();

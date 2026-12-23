@@ -1,0 +1,29 @@
+{
+  "suffix": "62NN998",
+  "note": "demo host temporary database; removed when the host stops",
+  "mrpRun": {
+    "id": 6,
+    "number": "MRP-000006",
+    "salesOrder": 5001
+  },
+  "bom": "BOM-000002",
+  "workOrders": {
+    "main": {
+      "id": 3,
+      "number": "WO-000003",
+      "final": "Closed"
+    },
+    "second": {
+      "id": 4,
+      "note": "Direct-mode order used for the negative tests (Released)"
+    }
+  },
+  "jobCards": [
+    "JC-000001",
+    "JC-000002",
+    "JC-000003"
+  ],
+  "batchSheetId": 2,
+  "distillationSheetId": 3,
+  "masters": "codes start with TEST_ and end with 62NN998 (deactivated at the end by K-02)"
+}

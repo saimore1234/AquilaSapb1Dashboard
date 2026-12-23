@@ -119,3 +119,9 @@ export const PpcDepartments = () => <MasterList key="departments" config={MASTER
 export const PpcShifts = () => <MasterList key="shifts" config={MASTERS.shifts} />;
 export const PpcOperators = () => <MasterList key="operators" config={MASTERS.operators} />;
 export const PpcCalendar = Calendar;
+export const PpcBatchSafetyInstructions = () => <MasterList key="batch-safety-instructions" config={MASTERS['batch-safety-instructions']} />;
+export const PpcBatchParameters = () => <MasterList key="batch-parameters" config={MASTERS['batch-parameters']} />;
+export const PpcBatchProcessSteps = () => <MasterList key="batch-process-steps" config={MASTERS['batch-process-steps']} />;
+export const PpcBatchMaterialCategories = () => <MasterList key="batch-material-categories" config={MASTERS['batch-material-categories']} />;
+export const PpcDistillationCategories = () => <MasterList key="distillation-categories" config={MASTERS['distillation-categories']} />;
+export const PpcDistillationVessels = () => <MasterList key="distillation-vessels" config={MASTERS['distillation-vessels']} />;

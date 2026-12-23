@@ -86,8 +86,18 @@ builder.Services.AddHostedService<ServerConfigurationCacheWarmupService>();
 // completely separate from every SAP B1 company database. Global across
 // companies, not scoped by ICompanyContext (see Data/PortalConnectionFactory.cs).
 builder.Services.AddScoped<IPortalConnectionFactory, PortalConnectionFactory>();
+var localService = Environment.GetEnvironmentVariable("AQUILA_LOCAL_SERVICE") == "1";
+if (localService)
+{
+    if (!builder.Environment.IsDevelopment()) throw new InvalidOperationException("Local Service requires Development.");
+    builder.Services.AddSingleton<SAPB1.Api.Services.Field.ITestMailbox, SAPB1.Api.Services.Field.LocalServiceStore>();
+}
+builder.Services.AddScoped<SAPB1.Api.Services.Field.ServiceDelivery>();
+builder.Services.AddHttpClient("ServiceDelivery").ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+if (builder.Configuration.GetValue<bool>("ServiceMessages:Enabled"))
+    if (!localService) builder.Services.AddHostedService<SAPB1.Api.Services.Field.ServiceDispatcher>();
 builder.Services.AddScoped<IAdminService, SqlAdminService>();
-builder.Services.AddHostedService<PortalSchemaBootstrapper>();
+if (!localService) builder.Services.AddHostedService<PortalSchemaBootstrapper>();
 
 builder.Services.AddScoped<ISapB1Service, SqlSapB1Service>();
 builder.Services.AddScoped<IPurchaseService, SqlPurchaseService>();
@@ -124,8 +134,8 @@ builder.Services.AddScoped<SAPB1.Api.Services.Notifications.Detection.DetectionR
 // does nothing: no invoice reader is registered
 builder.Services.AddScoped<SAPB1.Api.Services.Notifications.Detection.Reminders.ReminderRunner>();
 builder.Services.AddScoped<SAPB1.Api.Services.Notifications.Detection.DetectionStatusService>();
-builder.Services.AddHostedService<SAPB1.Api.Services.Notifications.Detection.NotificationDetectionWorker>();
-builder.Services.AddHostedService<SAPB1.Api.Services.Notifications.NotificationWorker>();
+if (!localService) builder.Services.AddHostedService<SAPB1.Api.Services.Notifications.Detection.NotificationDetectionWorker>();
+if (!localService) builder.Services.AddHostedService<SAPB1.Api.Services.Notifications.NotificationWorker>();
 builder.Services.AddScoped<IProductionService, SqlProductionService>();
 // Production planning (PPC / MRP): reads SAP, keeps its own plans in the portal database (db/015_Ppc.sql).
 builder.Services.AddScoped<SAPB1.Api.Services.Ppc.IPpcSapData, SAPB1.Api.Services.Ppc.SqlPpcSapData>();
@@ -152,7 +162,7 @@ builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Mrp.IMrpBackgroundSap, SAPB1.A
 builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.FiniteScheduler>();
 builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.ProductionScheduler>();
 // the automatic MRP trigger: off unless Mrp:Sync:Enabled is true (see MrpSyncOptions)
-builder.Services.AddHostedService<SAPB1.Api.Services.Ppc.Mrp.MrpSyncWorker>();
+if (!localService) builder.Services.AddHostedService<SAPB1.Api.Services.Ppc.Mrp.MrpSyncWorker>();
 // SAP stock transactions go through one adapter. The default books nothing in SAP; a real one must use DI API or Service Layer and is only ever switched on here, deliberately.
 builder.Services.AddSingleton<SAPB1.Api.Services.Ppc.Execution.IStockPostingAdapter, SAPB1.Api.Services.Ppc.Execution.PortalLedgerOnlyAdapter>();
 builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.MaterialService>();
@@ -161,6 +171,7 @@ builder.Services.AddSingleton<SAPB1.Api.Services.Ppc.Execution.IInventoryTransfe
 builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.JobCardExecution>();
 builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.QualityService>();
 builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.ScrapReworkService>();
+builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.SheetsService>();
 builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.ScheduleService>();
 builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.ReportService>();
 builder.Services.AddScoped<SAPB1.Api.Services.Ppc.Execution.DocumentService>();
@@ -378,6 +389,11 @@ builder.Services.AddSwaggerGen(options =>
 });
 
 var app = builder.Build();
+if (localService)
+{
+    var store = (SAPB1.Api.Services.Field.LocalServiceStore)app.Services.GetRequiredService<SAPB1.Api.Services.Field.ITestMailbox>();
+    store.Prepare(app.Environment.ContentRootPath,app.Services.GetRequiredService<ICompanyRegistry>());
+}
 
 // ---------------------------------------------------------------
 // Middleware pipeline
@@ -433,7 +449,8 @@ app.UseCors("FrontendPolicy");
 app.UseAuthentication();
 app.UseMiddleware<MustChangePasswordMiddleware>();
 app.UseAuthorization();
-app.UseSerilogRequestLogging();
+// the request line keeps Serilog's default levels, except that an expected business rejection (4xx from validation / not found) is Information, not Error
+app.UseSerilogRequestLogging(o => o.GetLevel = SAPB1.Api.Middleware.ExceptionMiddleware.RequestLogLevel);
 
 app.MapControllers();
 

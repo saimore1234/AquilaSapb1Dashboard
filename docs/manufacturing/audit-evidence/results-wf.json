@@ -1,0 +1,177 @@
+{
+  "config": {
+    "argv": [
+      "C:\\Program Files\\nodejs\\node.exe",
+      "C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\node_modules\\@playwright\\test\\cli.js",
+      "test",
+      "tests/zz-manufacturing-ui-workflow.spec.ts",
+      "--reporter=list,json"
+    ],
+    "configFile": "C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\playwright.config.ts",
+    "rootDir": "C:/AquilaSapb1Dashboard_masters/SAPB1WebPortal/e2e/tests",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "C:/AquilaSapb1Dashboard_masters/SAPB1WebPortal/e2e/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "C:/AquilaSapb1Dashboard_masters/SAPB1WebPortal/e2e/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 90000
+      }
+    ],
+    "filteredProjects": [
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "name": "",
+        "testDir": "C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\tests",
+        "snapshotDir": "C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\tests",
+        "testIgnore": [],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 90000,
+        "use": {
+          "baseURL": "http://127.0.0.1:5098",
+          "channel": "msedge",
+          "headless": true,
+          "screenshot": "only-on-failure",
+          "trace": "retain-on-failure"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": ""
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list"
+      ],
+      [
+        "json"
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "default",
+    "updateSourceMethod": "patch",
+    "version": "1.65.2",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "zz-manufacturing-ui-workflow.spec.ts",
+      "file": "zz-manufacturing-ui-workflow.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "UI-WF: the full manufacturing flow by clicks, with the sheets typed in by one user and approved by another",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 420000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "timedOut",
+                  "duration": 423046,
+                  "error": {
+                    "message": "\u001b[31mTest timeout of 420000ms exceeded.\u001b[39m",
+                    "stack": "\u001b[31mTest timeout of 420000ms exceeded.\u001b[39m"
+                  },
+                  "errors": [
+                    {
+                      "message": "\u001b[31mTest timeout of 420000ms exceeded.\u001b[39m"
+                    },
+                    {
+                      "location": {
+                        "file": "C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\tests\\zz-manufacturing-ui-workflow.spec.ts",
+                        "column": 48,
+                        "line": 180
+                      },
+                      "message": "Error: locator.click: Test timeout of 420000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('[data-action=\"finish\"]')\u001b[22m\n\n\n  178 |   await signIn(page); a = await api(page);\n  179 |   await page.goto(`/ppc/work-orders/${id}`);\n> 180 |   await page.locator('[data-action=\"finish\"]').click();\n      |                                                ^\n  181 |   const finish = page.getByRole('dialog', { name: 'Finish work order' });\n  182 |   await expect(finish.locator('[data-finish=\"ready\"]')).toBeVisible();\n  183 |   await finish.locator('[data-action=\"confirm-finish\"]').click();\n    at C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\tests\\zz-manufacturing-ui-workflow.spec.ts:180:48"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:30:05.413Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\test-results\\zz-manufacturing-ui-workfl-604f9-ser-and-approved-by-another\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\test-results\\zz-manufacturing-ui-workfl-604f9-ser-and-approved-by-another\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\test-results\\zz-manufacturing-ui-workfl-604f9-ser-and-approved-by-another\\trace.zip"
+                    }
+                  ]
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "0891eafa610987c05def-9db34b6c43134e907b31",
+          "file": "zz-manufacturing-ui-workflow.spec.ts",
+          "line": 52,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-17T07:30:04.837Z",
+    "duration": 426690.939,
+    "expected": 0,
+    "skipped": 0,
+    "unexpected": 1,
+    "flaky": 0
+  }
+}

@@ -17,6 +17,12 @@ const SupplierDetail = lazy(() => import('./pages/SupplierDetail'));
 const Items = lazy(() => import('./pages/Items'));
 const ItemDetail = lazy(() => import('./pages/ItemDetail'));
 const Inventory = lazy(() => import('./pages/Inventory'));
+const FieldService = lazy(() => import('./features/service/pages/FieldService'));
+const ServiceControlTower = lazy(() => import('./features/service/pages/ControlTower'));
+const ServiceTickets = lazy(() => import('./features/service/pages/Tickets'));
+const ServiceAssignmentBoard = lazy(() => import('./features/service/pages/AssignmentBoard'));
+const ServiceCalendar = lazy(() => import('./features/service/pages/MaintenanceCalendar'));
+const ServiceModuleRoutes = lazy(() => import('./features/service/pages/ModuleRoute'));
 const ComingSoon = lazy(() => import('./pages/ComingSoon'));
 
 // Purchase module — real, API-backed (see backend/SAPB1.Api/Controllers/PurchaseController.cs)
@@ -81,7 +87,7 @@ const PpcInventory = lazy(() => import('./features/ppc/pages/PpcInventory'));
 const PpcSupply = lazy(() => import('./features/ppc/pages/PpcSupply'));
 const PpcRoutings = lazy(() => import('./features/ppc/pages/PpcRoutings'));
 const PpcRoutingDetail = lazy(() => import('./features/ppc/pages/PpcRoutingDetail'));
-const masterPage = (name: 'PpcOperations' | 'PpcWorkstations' | 'PpcDepartments' | 'PpcShifts' | 'PpcOperators' | 'PpcCalendar') =>
+const masterPage = (name: 'PpcOperations' | 'PpcWorkstations' | 'PpcDepartments' | 'PpcShifts' | 'PpcOperators' | 'PpcCalendar' | 'PpcBatchSafetyInstructions' | 'PpcBatchParameters' | 'PpcBatchProcessSteps' | 'PpcBatchMaterialCategories' | 'PpcDistillationCategories' | 'PpcDistillationVessels') =>
   lazy(() => import('./features/ppc/pages/PpcMasters').then((m) => ({ default: m[name] })));
 const PpcOperations = masterPage('PpcOperations');
 const PpcWorkstations = masterPage('PpcWorkstations');
@@ -89,6 +95,12 @@ const PpcDepartments = masterPage('PpcDepartments');
 const PpcShifts = masterPage('PpcShifts');
 const PpcOperators = masterPage('PpcOperators');
 const PpcCalendar = masterPage('PpcCalendar');
+const PpcBatchSafetyInstructions = masterPage('PpcBatchSafetyInstructions');
+const PpcBatchParameters = masterPage('PpcBatchParameters');
+const PpcBatchProcessSteps = masterPage('PpcBatchProcessSteps');
+const PpcBatchMaterialCategories = masterPage('PpcBatchMaterialCategories');
+const PpcDistillationCategories = masterPage('PpcDistillationCategories');
+const PpcDistillationVessels = masterPage('PpcDistillationVessels');
 const PpcMfgDashboard = lazy(() => import('./features/ppc/pages/PpcMfgDashboard'));
 const PpcReports = lazy(() => import('./features/ppc/pages/PpcReports'));
 const PpcProductionGantt = lazy(() => import('./features/ppc/pages/PpcProductionGantt'));
@@ -309,6 +321,20 @@ export default function App() {
           <Route path="ppc/shifts" element={<PpcShifts />} />
           <Route path="ppc/calendar" element={<PpcCalendar />} />
           <Route path="ppc/operators" element={<PpcOperators />} />
+          <Route path="ppc/batch-safety-instructions" element={<PpcBatchSafetyInstructions />} />
+          <Route path="ppc/batch-parameters" element={<PpcBatchParameters />} />
+          <Route path="ppc/batch-process-steps" element={<PpcBatchProcessSteps />} />
+          <Route path="ppc/batch-material-categories" element={<PpcBatchMaterialCategories />} />
+          <Route path="ppc/distillation-categories" element={<PpcDistillationCategories />} />
+          <Route path="ppc/distillation-vessels" element={<PpcDistillationVessels />} />
+          <Route path="service" element={<ServiceControlTower />} />
+          <Route path="service/tickets" element={<ServiceTickets />} />
+          <Route path="service/assignment" element={<ServiceAssignmentBoard />} />
+          <Route path="service/calendar" element={<ServiceCalendar />} />
+          <Route path="service/customers" element={<FieldService />} />
+          <Route path="service/amc" element={<FieldService />} />
+          <Route path="service/calls" element={<FieldService />} />
+          <Route path="service/:page" element={<ServiceModuleRoutes />} />
           <Route path="ppc/work-orders" element={<PpcWorkOrders />} />
           <Route path="ppc/work-orders/closure-approvals" element={<PpcClosureApprovals />} />
           <Route path="ppc/work-orders/:id" element={<PpcWorkOrderDetail />} />

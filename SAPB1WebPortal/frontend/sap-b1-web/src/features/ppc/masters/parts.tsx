@@ -1,5 +1,6 @@
 import Modal from '../../../components/ui/Modal';
 import { day, qty } from '../shared';
+import { stampUtc } from '../../../utils/appTime';
 import type { AuditEntry } from './api';
 
 const TONES: Record<string, string> = { Active: 'badge-success', Inactive: 'badge-neutral', Maintenance: 'badge-warning', Blocked: 'badge-danger', Draft: 'badge-info' };
@@ -33,7 +34,7 @@ export function History({ entries }: { entries: AuditEntry[] }) {
     <ul className="space-y-1.5 text-xs">
       {entries.map((h, i) => (
         <li key={i} className="border-b border-border pb-1.5">
-          <span className="font-medium text-ink-primary">{h.action}</span> by {h.changedBy} · {new Date(h.changedAt.endsWith('Z') ? h.changedAt : `${h.changedAt}Z`).toLocaleString('en-IN')}
+          <span className="font-medium text-ink-primary">{h.action}</span> by {h.changedBy} · {stampUtc(h.changedAt)}
           {h.detail && <div className="text-ink-tertiary break-words">{h.detail}</div>}
         </li>
       ))}

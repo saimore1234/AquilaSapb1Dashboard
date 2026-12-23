@@ -5,6 +5,7 @@ import { ErrorState, LoadingState } from '../../../components/StateViews';
 import { useToast } from '../../../context/ToastContext';
 import { errorText } from '../api';
 import { day, Field, Note, qty, todayIso, useLoad } from '../shared';
+import { stampUtc } from '../../../utils/appTime';
 import { execution, newKey, type JobCard } from './api';
 import { useUsers } from './parts';
 import { BatchCell, type BatchAllocation } from '../kit/BatchSelection';
@@ -16,7 +17,7 @@ import {
 const STATE_TONES: Record<string, string> = { Transferred: 'badge-success', 'Partly transferred': 'badge-info', Approved: 'badge-info', Requested: 'badge-warning', Pending: 'badge-neutral', 'Not stocked': 'badge-neutral' };
 export const RequestStatus = ({ status }: { status: string }) => <span className={REQUEST_TONES[status] ?? 'badge-neutral'} data-request-status={status}>{REQUEST_WORDS[status] ?? status}</span>;
 export const SapStatus = ({ status }: { status: string }) => <span className={SAP_TONES[status] ?? 'badge-neutral'} data-sap-status={status}>{SAP_WORDS[status] ?? status}</span>;
-const stamp = (v: string | null) => (v ? new Date(v).toLocaleString() : '—');
+const stamp = (v: string | null) => (v ? stampUtc(v) : '—');   // created / reported times are system (UTC) timestamps
 
 function Fail({ text }: { text: string | null }) {
   return text ? <p role="alert" className="text-danger text-sm whitespace-pre-wrap">{text}</p> : null;

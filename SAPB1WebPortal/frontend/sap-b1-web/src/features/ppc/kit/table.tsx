@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown, MoreHorizontal, Search } from 'lucide-
 import Pagination from '../../../components/Pagination';
 import { EmptyState, ErrorState } from '../../../components/StateViews';
 import { Skeleton } from '../../../components/ui/Skeleton';
+import { stampUtc } from '../../../utils/appTime';
 
 /** One date format and one quantity format for the whole manufacturing module. */
 export const fmt = {
@@ -16,8 +17,7 @@ export const fmt = {
   },
   dateTime: (iso: string | null | undefined) => {
     if (!iso) return '—';
-    const d = new Date(iso.endsWith('Z') || iso.includes('+') ? iso : `${iso}Z`);
-    return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    return stampUtc(iso);
   }
 };
 

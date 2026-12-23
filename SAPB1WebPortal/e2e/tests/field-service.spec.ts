@@ -1,0 +1,50 @@
+import { expect, test } from '@playwright/test';
+import { signIn } from './helpers';
+
+test('AMC schedule, multi-asset call and customer verification in local demo', async ({ page: p }) => {
+  await signIn(p);
+  const click=async(name:string)=>p.getByRole('button',{name,exact:true}).click();
+  const label=(name:string)=>p.getByLabel(name).first();
+  await p.goto('/service/amc');
+  await label('Customer').selectOption('Sample Housing Society');
+  await label('Sales order').selectOption('SO-1001');
+  await click('Load installed assets');
+  await p.getByLabel('First visit').fill('2032-02-01');
+  await p.getByLabel('Plan ends').fill('2032-05-01');
+  await click('Preview schedule');
+  await expect(p.getByText('4 site visits · 12 asset services')).toBeVisible();
+  await p.setViewportSize({width:390,height:960});
+  expect(await p.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
+  await p.setViewportSize({width:1440,height:960});
+  await click('Generate schedule');
+  await p.getByRole('link',{name:'Open call'}).first().click();
+  await label('Internal technician').selectOption('administrator-user');
+  await click('Assign technician');
+  await p.getByText('GPS unavailable').click();
+  await label('Reason').fill('Desktop test');
+  await click('Check in with reason');
+  for(let n=0;n<3;n++){
+  await p.getByLabel('Inspection result').nth(n).selectOption('Serviced');
+  await p.getByLabel('Work performed').nth(n).fill('Filter inspected '+(n+1));
+  await p.getByRole('button',{name:'Save inspection'}).nth(n).click();
+  await expect(p.getByText((n+1)+' of 3 serviced')).toBeVisible();
+  }
+  await p.setViewportSize({width:820,height:960});
+  await p.setViewportSize({width:390,height:960});
+  expect(await p.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
+  await p.setViewportSize({width:1440,height:960});
+  await p.getByText('GPS unavailable').click();
+  await label('Reason').fill('Desktop test');
+  await click('Check out with reason');
+  await expect(p.getByText(/SMS and WhatsApp are simulated/)).toBeVisible();
+  await click('Request WhatsApp OTP');
+  await expect(label('Customer OTP')).toBeVisible();
+  await click('Demo inbox');
+  const msg=await p.getByText(/Completion code/).first().innerText();
+  await click('Back');
+  await label('Customer OTP').fill(msg.match(/code (\d{6})/)![1]);
+  await click('Verify and close');
+  await expect(p.getByText('Customer verified')).toBeVisible();
+  await p.reload();
+  await expect(p.getByText('Customer verified')).toBeVisible();
+});

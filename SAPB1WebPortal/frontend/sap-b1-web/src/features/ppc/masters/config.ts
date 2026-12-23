@@ -82,5 +82,45 @@ export const MASTERS: Record<string, MasterConfig> = {
       { key: 'workstationId', label: 'Workstation', type: 'ref', ref: 'workstations', hint: 'Needed for maintenance' }, { key: 'remarks', label: 'Remarks', type: 'textarea', max: 500 }],
     columns: [col('name', 'Name', 'Name'), col('exceptionType', 'Type', 'ExceptionType'), col('dateFrom', 'From', 'DateFrom'), col('dateTo', 'To', 'DateTo'), col('workstationCode', 'Workstation')],
     filter: { param: 'workstationId', ref: 'workstations', label: 'All workstations' }
+  },
+  'batch-safety-instructions': {
+    entity: 'batch-safety-instructions', title: 'Batch Safety Instructions', single: 'safety instruction', subtitle: 'The safety checklist a Batch Sheet loads, in sequence. A sheet keeps the text it was made with: changing one here does not change sheets already made. Leave the product empty to apply to every product.',
+    statuses: ['Active', 'Inactive'], canDelete: true,
+    fields: [code, { key: 'description', label: 'Instruction', type: 'textarea', required: true, max: 500 }, { key: 'sequenceNo', label: 'Sequence', type: 'number' }, { key: 'revisionNo', label: 'Revision', type: 'number' },
+      { key: 'applicableItemCode', label: 'Applies to product (item code)', type: 'text', max: 50, hint: 'Empty = all products' }, { key: 'applicableItemGroup', label: 'Applies to product group (SAP item group code or name)', type: 'text', max: 50 }],
+    columns: [col('sequenceNo', 'Seq', 'SequenceNo'), col('code', 'Code', 'Code'), col('description', 'Instruction', 'Description'), col('revisionNo', 'Rev', 'RevisionNo'), col('applicableItemCode', 'Product', 'ApplicableItemCode'), col('applicableItemGroup', 'Group', 'ApplicableItemGroup')]
+  },
+  'batch-parameters': {
+    entity: 'batch-parameters', title: 'Batch Parameters', single: 'batch parameter', subtitle: 'The batch summary lines a Batch Sheet loads (for example addition temperature, addition time, GC conversion). The operator records the actual value.',
+    statuses: ['Active', 'Inactive'], canDelete: true,
+    fields: [code, name, { key: 'uom', label: 'Unit', type: 'text', max: 20 }, { key: 'normValue', label: 'Standard / norm value', type: 'number' }, { key: 'minValue', label: 'Minimum value', type: 'number' }, { key: 'maxValue', label: 'Maximum value', type: 'number' },
+      { key: 'sequenceNo', label: 'Sequence', type: 'number' }, { key: 'applicableItemCode', label: 'Applies to product (item code)', type: 'text', max: 50, hint: 'Empty = all products' }, { key: 'applicableItemGroup', label: 'Applies to product group', type: 'text', max: 50 }],
+    columns: [col('sequenceNo', 'Seq', 'SequenceNo'), col('code', 'Code', 'Code'), col('name', 'Parameter', 'Name'), col('uom', 'Unit', 'Uom'), col('normValue', 'Norm', 'NormValue'), col('minValue', 'Min', 'MinValue'), col('maxValue', 'Max', 'MaxValue'), col('applicableItemCode', 'Product', 'ApplicableItemCode')]
+  },
+  'batch-process-steps': {
+    entity: 'batch-process-steps', title: 'Batch Process Instructions', single: 'process step', subtitle: 'The process steps a Batch Sheet loads, in sequence. "Per unit" scales the standard quantity by the batch quantity; "Per batch" uses it as written.',
+    statuses: ['Active', 'Inactive'], canDelete: true,
+    fields: [code, { key: 'description', label: 'Process step', type: 'textarea', required: true, max: 500 }, { key: 'sequenceNo', label: 'Sequence', type: 'number' }, { key: 'stdQty', label: 'Standard quantity / norm', type: 'number' }, { key: 'uom', label: 'Unit', type: 'text', max: 20 },
+      { key: 'qtyBasis', label: 'Quantity basis', type: 'choice', choices: ['PerBatch', 'PerUnit'] }, { key: 'stdTemperature', label: 'Standard temperature', type: 'number' }, { key: 'stdDurationMinutes', label: 'Standard duration (minutes)', type: 'number' },
+      { key: 'applicableItemCode', label: 'Applies to product (item code)', type: 'text', max: 50, hint: 'Empty = all products' }, { key: 'applicableItemGroup', label: 'Applies to product group', type: 'text', max: 50 }],
+    columns: [col('sequenceNo', 'Seq', 'SequenceNo'), col('code', 'Code', 'Code'), col('description', 'Process step', 'Description'), col('stdQty', 'Std qty', 'StdQty'), col('uom', 'Unit', 'Uom'), col('qtyBasis', 'Basis', 'QtyBasis'), col('stdTemperature', 'Temp', 'StdTemperature'), col('applicableItemCode', 'Product', 'ApplicableItemCode')]
+  },
+  'batch-material-categories': {
+    entity: 'batch-material-categories', title: 'Batch Material Categories', single: 'category', subtitle: 'The material balance lines of a Batch Sheet. The kind decides how a line counts: Input, or Output / Residue / Vapour loss / Other loss against the input.',
+    statuses: ['Active', 'Inactive'], canDelete: true,
+    fields: [code, name, { key: 'kind', label: 'Kind', type: 'choice', choices: ['Input', 'Output', 'Residue', 'VapourLoss', 'OtherLoss'], required: true, initial: 'Output' }, { key: 'sequenceNo', label: 'Sequence', type: 'number' }],
+    columns: [col('sequenceNo', 'Seq', 'SequenceNo'), col('code', 'Code', 'Code'), col('name', 'Category', 'Name'), col('kind', 'Kind', 'Kind')]
+  },
+  'distillation-categories': {
+    entity: 'distillation-categories', title: 'Distillation Output Categories', single: 'category', subtitle: 'The material balance lines of a Distillation Sheet (input, fractions, pure product, residue, losses). The kind decides how a line counts.',
+    statuses: ['Active', 'Inactive'], canDelete: true,
+    fields: [code, name, { key: 'kind', label: 'Kind', type: 'choice', choices: ['Input', 'Output', 'Residue', 'VapourLoss', 'OtherLoss'], required: true, initial: 'Output' }, { key: 'sequenceNo', label: 'Sequence', type: 'number' }],
+    columns: [col('sequenceNo', 'Seq', 'SequenceNo'), col('code', 'Code', 'Code'), col('name', 'Category', 'Name'), col('kind', 'Kind', 'Kind')]
+  },
+  'distillation-vessels': {
+    entity: 'distillation-vessels', title: 'Distillation Vessels', single: 'vessel', subtitle: 'The vessels a Distillation Sheet can use.',
+    statuses: ['Active', 'Inactive'], canDelete: true,
+    fields: [code, name, { key: 'capacity', label: 'Capacity', type: 'number' }, { key: 'capacityUom', label: 'Capacity unit', type: 'text', max: 20 }, { key: 'location', label: 'Location', type: 'text', max: 100 }],
+    columns: [col('code', 'Code', 'Code'), col('name', 'Vessel', 'Name'), col('capacity', 'Capacity', 'Capacity'), col('capacityUom', 'Unit', 'CapacityUom'), col('location', 'Location', 'Location')]
   }
 };

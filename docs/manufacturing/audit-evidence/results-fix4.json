@@ -1,0 +1,3539 @@
+{
+  "config": {
+    "argv": [
+      "C:\\Program Files\\nodejs\\node.exe",
+      "C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\node_modules\\@playwright\\test\\cli.js",
+      "test",
+      "tests/zz-manufacturing-audit.spec.ts",
+      "tests/zz-manufacturing-ui-workflow.spec.ts",
+      "--reporter=list,json"
+    ],
+    "configFile": "C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\playwright.config.ts",
+    "rootDir": "C:/AquilaSapb1Dashboard_masters/SAPB1WebPortal/e2e/tests",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "C:/AquilaSapb1Dashboard_masters/SAPB1WebPortal/e2e/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "C:/AquilaSapb1Dashboard_masters/SAPB1WebPortal/e2e/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 90000
+      }
+    ],
+    "filteredProjects": [
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "name": "",
+        "testDir": "C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\tests",
+        "snapshotDir": "C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\tests",
+        "testIgnore": [],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 90000,
+        "use": {
+          "baseURL": "http://127.0.0.1:5098",
+          "channel": "msedge",
+          "headless": true,
+          "screenshot": "only-on-failure",
+          "trace": "retain-on-failure"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": ""
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list"
+      ],
+      [
+        "json"
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "default",
+    "updateSourceMethod": "patch",
+    "version": "1.65.2",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "zz-manufacturing-audit.spec.ts",
+      "file": "zz-manufacturing-audit.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "A-01 Existing masters load (Items, BOM, Routing, Workstations, Operations, Departments, Shifts)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"A-01\",\"module\":\"Masters\",\"scenario\":\"Existing masters load (Items, BOM, Routing, Workstations, Operations, Departments, Shifts)\",\"steps\":\"Open each master page as Administrator\",\"expected\":\"Each page renders its heading and no error banner\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "Pages checked: items, boms, routings, workstations, operations, departments, shifts, calendar. Failed: none"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 7370,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:04:49.915Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"A-01\",\"module\":\"Masters\",\"scenario\":\"Existing masters load (Items, BOM, Routing, Workstations, Operations, Departments, Shifts)\",\"steps\":\"Open each master page as Administrator\",\"expected\":\"Each page renders its heading and no error banner\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "Pages checked: items, boms, routings, workstations, operations, departments, shifts, calendar. Failed: none"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-bb8e585f8ddfabb8dfb2",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "A-02 All six new sheet masters load and list records",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"A-02\",\"module\":\"Masters\",\"scenario\":\"All six new sheet masters load and list records\",\"steps\":\"Create one TEST_ record in each master via API, open each master page\",\"expected\":\"Page lists the TEST_ record, no error\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "Six masters checked; failing: none"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2974,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:04:57.594Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"A-02\",\"module\":\"Masters\",\"scenario\":\"All six new sheet masters load and list records\",\"steps\":\"Create one TEST_ record in each master via API, open each master page\",\"expected\":\"Page lists the TEST_ record, no error\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "Six masters checked; failing: none"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-5458d1f5b88aefa558d9",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "A-03 Master create / edit / validation: duplicate code, missing name, bad kind, edit with stale version",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"A-03\",\"module\":\"Masters\",\"scenario\":\"Master create / edit / validation: duplicate code, missing name, bad kind, edit with stale version\",\"steps\":\"POST duplicates and invalid bodies; PUT with a stale version\",\"expected\":\"409 duplicate, 400 invalid, 409 stale\",\"severity\":\"Medium\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "duplicate=409 blankName=400 badKind=400 negativeCapacity=400 edit=200 staleEdit=409"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1028,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:00.585Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"A-03\",\"module\":\"Masters\",\"scenario\":\"Master create / edit / validation: duplicate code, missing name, bad kind, edit with stale version\",\"steps\":\"POST duplicates and invalid bodies; PUT with a stale version\",\"expected\":\"409 duplicate, 400 invalid, 409 stale\",\"severity\":\"Medium\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "duplicate=409 blankName=400 badKind=400 negativeCapacity=400 edit=200 staleEdit=409"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-81eb9c6294139c5786a8",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "A-04 Sample data of the six masters exists in the dev database (read-only SQL count)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"A-04\",\"module\":\"Masters\",\"scenario\":\"Sample data of the six masters exists in the dev database (read-only SQL count)\",\"steps\":\"sqlcmd count on SapB1Portal_Dev, company VIPRA\",\"expected\":\"5 / 4 / 4 / 4 / 7 / 3 rows\",\"severity\":\"Low\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "counts (safety,params,steps,materialCats,distCats,vessels) = 5,4,4,4,7,3"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 293,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:01.628Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"A-04\",\"module\":\"Masters\",\"scenario\":\"Sample data of the six masters exists in the dev database (read-only SQL count)\",\"steps\":\"sqlcmd count on SapB1Portal_Dev, company VIPRA\",\"expected\":\"5 / 4 / 4 / 4 / 7 / 3 rows\",\"severity\":\"Low\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "counts (safety,params,steps,materialCats,distCats,vessels) = 5,4,4,4,7,3"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-ded0187550c2f669e840",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "A-05 Item Planning lists the MOQ, lead time and supplier fields (editing was NOT exercised)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"A-05\",\"module\":\"Item Planning\",\"scenario\":\"Item Planning lists the MOQ, lead time and supplier fields (editing was NOT exercised)\",\"steps\":\"Open Item Planning, read the demo item, change MOQ, reload\",\"expected\":\"Fields shown; edited MOQ persists\",\"severity\":\"Medium\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "item-planning rows: 14; first: {\"itemCode\":\"DEMO-AMBER\",\"itemName\":\"Demo amber accord\",\"uom\":\"Kg\",\"sapMethod\":\"M\",\"sapMinOrderQty\":null,\"sapOrderMultiple\":null,\"configured\":false,\"method\":null,\"planningEnabled\":true,\"defaultBomRef\":null,\"defaultWareho"
+                },
+                {
+                  "type": "actual",
+                  "description": "planning fields: itemCode, itemName, uom, sapMethod, sapMinOrderQty, sapOrderMultiple, configured, method, planningEnabled, defaultBomRef, defaultWarehouse, leadTimeDays, safetyStock, minOrderQty, orderMultiple, maxOrderQty, processLossPercent, preferredSupplier, updatedBy, updatedAt, version, effectiveMethod"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1001,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:01.932Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"A-05\",\"module\":\"Item Planning\",\"scenario\":\"Item Planning lists the MOQ, lead time and supplier fields (editing was NOT exercised)\",\"steps\":\"Open Item Planning, read the demo item, change MOQ, reload\",\"expected\":\"Fields shown; edited MOQ persists\",\"severity\":\"Medium\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "item-planning rows: 14; first: {\"itemCode\":\"DEMO-AMBER\",\"itemName\":\"Demo amber accord\",\"uom\":\"Kg\",\"sapMethod\":\"M\",\"sapMinOrderQty\":null,\"sapOrderMultiple\":null,\"configured\":false,\"method\":null,\"planningEnabled\":true,\"defaultBomRef\":null,\"defaultWareho"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "planning fields: itemCode, itemName, uom, sapMethod, sapMinOrderQty, sapOrderMultiple, configured, method, planningEnabled, defaultBomRef, defaultWarehouse, leadTimeDays, safetyStock, minOrderQty, orderMultiple, maxOrderQty, processLossPercent, preferredSupplier, updatedBy, updatedAt, version, effectiveMethod"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-0d6c5ca58ef2af358614",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "B-06 A sales order submitted in the demo SAP is picked up and planned by MRP",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"B-06\",\"module\":\"MRP\",\"scenario\":\"A sales order submitted in the demo SAP is picked up and planned by MRP\",\"steps\":\"POST demo sales order for TRADE; wait for the MRP run\",\"expected\":\"An MRP run appears for the order\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "SO 5001 -> MRP run id 6"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2037,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:02.947Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"B-06\",\"module\":\"MRP\",\"scenario\":\"A sales order submitted in the demo SAP is picked up and planned by MRP\",\"steps\":\"POST demo sales order for TRADE; wait for the MRP run\",\"expected\":\"An MRP run appears for the order\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "SO 5001 -> MRP run id 6"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-ef1e69b3d0bcbf5d21e8",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "B-07 Make and buy quantities are consistent with BOM and planning data",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"B-07\",\"module\":\"MRP\",\"scenario\":\"Make and buy quantities are consistent with BOM and planning data\",\"steps\":\"Read the run; for each make line check requirement = demand and each component = BOM qty x make qty\",\"expected\":\"Quantities reconcile\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "run keys: doc, version, versions, demand, requirements, exceptions, tree, warnings, summary, handoff, revisionRequests, editable, approvalBlockers, planOverlaps, decisions, decisionTotals; size 15195"
+                },
+                {
+                  "type": "actual",
+                  "description": "demand rows 2: {\"lineNum\":0,\"itemCode\":\"DEMO-ROSE\",\"itemName\":\"Demo rose compound\",\"uom\":\"Kg\",\"warehouse\":\"W1\",\"ordered\":150,\"openQty\":150,\"requiredDate\":\"2027-01-21T00:00:00\",\"lineStatus\":\"O\",\"sapMethod\":\"M\",\"plann; requirement rows 5: {\"id\":16,\"lineNumber\":1,\"action\":\"Manufacture\",\"itemCode\":\"DEMO-ROSE\",\"itemName\":\"Demo rose compound\",\"uom\":\"Kg\",\"itemType\":\"Manufactured\",\"level\":0,\"warehouse\":\"W1\",\"requiredDate\":\"2027-01-21T00:00:00\",\"orderDate\":\"2027-01-15T00:00:00\",\"leadTimeDays\":6,\"gross\":150,\"onHand\":120,\"otherCommitted\":900,; summary {\"totalDemand\":170,\"manufacturedItems\":1,\"purchaseItems\":1,\"subassemblies\":0,\"availableStock\":155,\"productionShortage\":150,\"purchaseShortage\":21,\"materialShortages\":2,\"deliveryRisks\":0,\"blockingExceptions\":0,\"warnings\":0}"
+                },
+                {
+                  "type": "actual",
+                  "description": "requirements 5 (components 4); rows breaking \"gross = from stock + from supply + net\" or with negative/over-stock figures: 0; make lines 0, buy lines 0"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1249,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:04.997Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"B-07\",\"module\":\"MRP\",\"scenario\":\"Make and buy quantities are consistent with BOM and planning data\",\"steps\":\"Read the run; for each make line check requirement = demand and each component = BOM qty x make qty\",\"expected\":\"Quantities reconcile\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "run keys: doc, version, versions, demand, requirements, exceptions, tree, warnings, summary, handoff, revisionRequests, editable, approvalBlockers, planOverlaps, decisions, decisionTotals; size 15195"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "demand rows 2: {\"lineNum\":0,\"itemCode\":\"DEMO-ROSE\",\"itemName\":\"Demo rose compound\",\"uom\":\"Kg\",\"warehouse\":\"W1\",\"ordered\":150,\"openQty\":150,\"requiredDate\":\"2027-01-21T00:00:00\",\"lineStatus\":\"O\",\"sapMethod\":\"M\",\"plann; requirement rows 5: {\"id\":16,\"lineNumber\":1,\"action\":\"Manufacture\",\"itemCode\":\"DEMO-ROSE\",\"itemName\":\"Demo rose compound\",\"uom\":\"Kg\",\"itemType\":\"Manufactured\",\"level\":0,\"warehouse\":\"W1\",\"requiredDate\":\"2027-01-21T00:00:00\",\"orderDate\":\"2027-01-15T00:00:00\",\"leadTimeDays\":6,\"gross\":150,\"onHand\":120,\"otherCommitted\":900,; summary {\"totalDemand\":170,\"manufacturedItems\":1,\"purchaseItems\":1,\"subassemblies\":0,\"availableStock\":155,\"productionShortage\":150,\"purchaseShortage\":21,\"materialShortages\":2,\"deliveryRisks\":0,\"blockingExceptions\":0,\"warnings\":0}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "requirements 5 (components 4); rows breaking \"gross = from stock + from supply + net\" or with negative/over-stock figures: 0; make lines 0, buy lines 0"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-65de8340475b8ba4f802",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "B-08 Approving MRP creates portal-only purchase proposals and draft work orders; no SAP document exists",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"B-08\",\"module\":\"MRP\",\"scenario\":\"Approving MRP creates portal-only purchase proposals and draft work orders; no SAP document exists\",\"steps\":\"Approve the MRP as MrpApprover; read handoff and proposals as PurchaseManager\",\"expected\":\"Make lines become draft work orders, buy lines become portal proposals; no SAP doc numbers\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "approve MRP -> HTTP 200 "
+                },
+                {
+                  "type": "actual",
+                  "description": "draft work orders from MRP: 1; purchase proposals: 2 {\"id\":1,\"runId\":1,\"runLabel\":\"MRP-000006 v1 · SO 5001\",\"action\":\"Buy\",\"itemCode\":\"DEMO-DRUM\",\"itemName\":\"Demo drum 25 kg\",\"uom\":\"Nos\",\"warehouse\":\"W1\",\"requiredDate\":\"2027-01-15T00:00:00\",\"orderDate\":\"2027-01-05T00:00:00; SAP document fields present: false"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1809,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:06.260Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"B-08\",\"module\":\"MRP\",\"scenario\":\"Approving MRP creates portal-only purchase proposals and draft work orders; no SAP document exists\",\"steps\":\"Approve the MRP as MrpApprover; read handoff and proposals as PurchaseManager\",\"expected\":\"Make lines become draft work orders, buy lines become portal proposals; no SAP doc numbers\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "approve MRP -> HTTP 200 "
+                    },
+                    {
+                      "type": "actual",
+                      "description": "draft work orders from MRP: 1; purchase proposals: 2 {\"id\":1,\"runId\":1,\"runLabel\":\"MRP-000006 v1 · SO 5001\",\"action\":\"Buy\",\"itemCode\":\"DEMO-DRUM\",\"itemName\":\"Demo drum 25 kg\",\"uom\":\"Nos\",\"warehouse\":\"W1\",\"requiredDate\":\"2027-01-15T00:00:00\",\"orderDate\":\"2027-01-05T00:00:00; SAP document fields present: false"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-1ffebced60e536c26ea5",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "B-09 SAP posting stays off (SapWrites disabled) while the whole flow runs",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"B-09\",\"module\":\"MRP\",\"scenario\":\"SAP posting stays off (SapWrites disabled) while the whole flow runs\",\"steps\":\"Read the system status / settings\",\"expected\":\"SAP writes disabled\",\"severity\":\"Critical\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "system-status: {\"health\":\"Healthy\",\"sync\":{\"enabled\":true,\"intervalSeconds\":10,\"lookbackDays\":60,\"mode\":\"Automatic\",\"state\":{\"company\":\"AOPL\",\"running\":false,\"lastAttemptAt\":\"2026-12-17T07:05:04.3630751Z\",\"lastSuccessAt\":\"2026-12-17T07:05:04.535794Z\",\"lastError\":null,\"consecutiveFailures\":0,\"nextAttemptAt\":\"2026-1"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1019,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:08.084Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"B-09\",\"module\":\"MRP\",\"scenario\":\"SAP posting stays off (SapWrites disabled) while the whole flow runs\",\"steps\":\"Read the system status / settings\",\"expected\":\"SAP writes disabled\",\"severity\":\"Critical\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "system-status: {\"health\":\"Healthy\",\"sync\":{\"enabled\":true,\"intervalSeconds\":10,\"lookbackDays\":60,\"mode\":\"Automatic\",\"state\":{\"company\":\"AOPL\",\"running\":false,\"lastAttemptAt\":\"2026-12-17T07:05:04.3630751Z\",\"lastSuccessAt\":\"2026-12-17T07:05:04.535794Z\",\"lastError\":null,\"consecutiveFailures\":0,\"nextAttemptAt\":\"2026-1"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-ab67b74d301527aed31d",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "C-12 Create a work order for a product with a 3-step routing and a raw material BOM",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"C-12\",\"module\":\"Work Order\",\"scenario\":\"Create a work order for a product with a 3-step routing and a raw material BOM\",\"steps\":\"Create TEST_ operations, a portal BOM (TRADE <- DEMO-RESIN), a work order of 2\",\"expected\":\"Work order created in Draft with quantity 2, BOM and routing populated\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "WO WO-000002 id 2: status Draft, qty 2, operations 3, materials 1"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1640,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:09.117Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"C-12\",\"module\":\"Work Order\",\"scenario\":\"Create a work order for a product with a 3-step routing and a raw material BOM\",\"steps\":\"Create TEST_ operations, a portal BOM (TRADE <- DEMO-RESIN), a work order of 2\",\"expected\":\"Work order created in Draft with quantity 2, BOM and routing populated\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "WO WO-000002 id 2: status Draft, qty 2, operations 3, materials 1"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-74c4506745b20696095a",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "C-14 Gantt shows the work order operations and scheduling data is available",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"C-14\",\"module\":\"Work Order\",\"scenario\":\"Gantt shows the work order operations and scheduling data is available\",\"steps\":\"Open the Gantt (orders view); read the schedule API\",\"expected\":\"Gantt renders without error; schedule endpoint answers\",\"severity\":\"Medium\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "Gantt loaded; schedule API 200"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1839,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:10.774Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"C-14\",\"module\":\"Work Order\",\"scenario\":\"Gantt shows the work order operations and scheduling data is available\",\"steps\":\"Open the Gantt (orders view); read the schedule API\",\"expected\":\"Gantt renders without error; schedule endpoint answers\",\"severity\":\"Medium\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "Gantt loaded; schedule API 200"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-663568ea20e0c573917d",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "C-15 Release the work order; job cards are generated once (no duplicates)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"C-15\",\"module\":\"Work Order\",\"scenario\":\"Release the work order; job cards are generated once (no duplicates)\",\"steps\":\"PUT status Released; call generate again\",\"expected\":\"3 job cards, one per operation; second generate adds none\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "status Released; cards after release 3; second generate -> HTTP 409; cards now 3"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1468,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:12.626Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"C-15\",\"module\":\"Work Order\",\"scenario\":\"Release the work order; job cards are generated once (no duplicates)\",\"steps\":\"PUT status Released; call generate again\",\"expected\":\"3 job cards, one per operation; second generate adds none\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "status Released; cards after release 3; second generate -> HTTP 409; cards now 3"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-770dc577083ded501f5f",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "D-17 Start, pause, resume operation 1; report quantities; complete",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"D-17\",\"module\":\"Job Cards\",\"scenario\":\"Start, pause, resume operation 1; report quantities; complete\",\"steps\":\"InProgress -> Paused -> InProgress; report 2 good; Completed\",\"expected\":\"Statuses follow; reported quantity recorded\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "status sequence: InProgress -> Paused -> InProgress"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1122,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:14.106Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"D-17\",\"module\":\"Job Cards\",\"scenario\":\"Start, pause, resume operation 1; report quantities; complete\",\"steps\":\"InProgress -> Paused -> InProgress; report 2 good; Completed\",\"expected\":\"Statuses follow; reported quantity recorded\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "status sequence: InProgress -> Paused -> InProgress"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-0ebe6947782986bb07c9",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "D-18 Consume raw material against the card, return excess, and the figures reconcile",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"D-18\",\"module\":\"Materials\",\"scenario\":\"Consume raw material against the card, return excess, and the figures reconcile\",\"steps\":\"Consume RES-A 1 + RES-B 1; check WIP = 0 and consumption recorded\",\"expected\":\"Consumed 2, in WIP 0, transactions listed\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "DEMO-RESIN transferred 2, issued 2, consumed 2, returned 0, inWip 0; movements 6"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1814,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:15.240Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"D-18\",\"module\":\"Materials\",\"scenario\":\"Consume raw material against the card, return excess, and the figures reconcile\",\"steps\":\"Consume RES-A 1 + RES-B 1; check WIP = 0 and consumption recorded\",\"expected\":\"Consumed 2, in WIP 0, transactions listed\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "DEMO-RESIN transferred 2, issued 2, consumed 2, returned 0, inWip 0; movements 6"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-02078704f61a6eacc17b",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "D-19 Returning more than is in WIP is refused",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"D-19\",\"module\":\"Materials\",\"scenario\":\"Returning more than is in WIP is refused\",\"steps\":\"POST a return of 5 for DEMO-RESIN (0 in WIP)\",\"expected\":\"4xx with a message; no movement created\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "over-return -> HTTP 409; movements 6 -> 6"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1038,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:17.067Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"D-19\",\"module\":\"Materials\",\"scenario\":\"Returning more than is in WIP is refused\",\"steps\":\"POST a return of 5 for DEMO-RESIN (0 in WIP)\",\"expected\":\"4xx with a message; no movement created\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "over-return -> HTTP 409; movements 6 -> 6"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-ced248a1e28c36162ffb",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "D-20 Complete the remaining operations; progress and statuses follow",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"D-20\",\"module\":\"Job Cards\",\"scenario\":\"Complete the remaining operations; progress and statuses follow\",\"steps\":\"Cards 2 and 3: InProgress, report 2 good, Completed\",\"expected\":\"All three cards Completed; work order progress 100%\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "cards: Completed, Completed, Completed; WO status InProgress; good qty 3 reports"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1506,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:18.116Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"D-20\",\"module\":\"Job Cards\",\"scenario\":\"Complete the remaining operations; progress and statuses follow\",\"steps\":\"Cards 2 and 3: InProgress, report 2 good, Completed\",\"expected\":\"All three cards Completed; work order progress 100%\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "cards: Completed, Completed, Completed; WO status InProgress; good qty 3 reports"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-cc1062db0e646bbcd500",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "E-22 Open the Batch Sheet tab and create a sheet; BOM materials populate with scaled quantities; header inherited",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"E-22\",\"module\":\"Batch Sheet\",\"scenario\":\"Open the Batch Sheet tab and create a sheet; BOM materials populate with scaled quantities; header inherited\",\"steps\":\"Open WO > Batch Sheet > New; read materials\",\"expected\":\"DEMO-RESIN line with BOM qty 2 (1 per unit x 2); TEST_ masters applied; product/qty from WO\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "sheet BS-000002-1; batchQty 2; materials DEMO-RESIN=2; safety 2; params 1; steps 1"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1923,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:19.632Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"E-22\",\"module\":\"Batch Sheet\",\"scenario\":\"Open the Batch Sheet tab and create a sheet; BOM materials populate with scaled quantities; header inherited\",\"steps\":\"Open WO > Batch Sheet > New; read materials\",\"expected\":\"DEMO-RESIN line with BOM qty 2 (1 per unit x 2); TEST_ masters applied; product/qty from WO\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "sheet BS-000002-1; batchQty 2; materials DEMO-RESIN=2; safety 2; params 1; steps 1"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-334464e621c98f22469e",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "E-26 Fill safety checks, actuals, parameters and steps; save draft; reload; edit; verify persistence",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"E-26\",\"module\":\"Batch Sheet\",\"scenario\":\"Fill safety checks, actuals, parameters and steps; save draft; reload; edit; verify persistence\",\"steps\":\"PUT filled sheet, GET again, edit a value, GET again\",\"expected\":\"All values persist; the checker is stamped by the server\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "after save: reactor R-TEST, safety checked by administrator-user at 2026-12-17T07:05:22.28, version 2"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1162,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:21.564Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"E-26\",\"module\":\"Batch Sheet\",\"scenario\":\"Fill safety checks, actuals, parameters and steps; save draft; reload; edit; verify persistence\",\"steps\":\"PUT filled sheet, GET again, edit a value, GET again\",\"expected\":\"All values persist; the checker is stamped by the server\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "after save: reactor R-TEST, safety checked by administrator-user at 2026-12-17T07:05:22.28, version 2"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-aba22e3fd83bc2679eb6",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "E-27 A parameter outside its min/max is flagged and does not block saving",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"E-27\",\"module\":\"Batch Sheet\",\"scenario\":\"A parameter outside its min/max is flagged and does not block saving\",\"steps\":\"Set Addition temperature actual 99 (limits 55-65)\",\"expected\":\"outOfRange true; save succeeds; value kept as typed\",\"severity\":\"Medium\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "outOfRange=true, stored actual=99"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1230,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:22.737Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"E-27\",\"module\":\"Batch Sheet\",\"scenario\":\"A parameter outside its min/max is flagged and does not block saving\",\"steps\":\"Set Addition temperature actual 99 (limits 55-65)\",\"expected\":\"outOfRange true; save succeeds; value kept as typed\",\"severity\":\"Medium\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "outOfRange=true, stored actual=99"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-807cebb786d6d6bdb553",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "E-30 Submit; the submitted sheet is read-only on the server and on screen",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"E-30\",\"module\":\"Batch Sheet\",\"scenario\":\"Submit; the submitted sheet is read-only on the server and on screen\",\"steps\":\"Submit as Planner; try PUT; open in UI\",\"expected\":\"Status Submitted; PUT refused (409); UI has no Save draft/Submit\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "status Submitted; submittedBy planner-user; PUT on submitted -> HTTP 409"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1680,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:23.978Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"E-30\",\"module\":\"Batch Sheet\",\"scenario\":\"Submit; the submitted sheet is read-only on the server and on screen\",\"steps\":\"Submit as Planner; try PUT; open in UI\",\"expected\":\"Status Submitted; PUT refused (409); UI has no Save draft/Submit\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "status Submitted; submittedBy planner-user; PUT on submitted -> HTTP 409"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-314489668ffe909d7065",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "E-32 The submitter cannot approve their own sheet; a user without Approve cannot approve",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"E-32\",\"module\":\"Batch Sheet\",\"scenario\":\"The submitter cannot approve their own sheet; a user without Approve cannot approve\",\"steps\":\"Approve as Planner (submitter); approve as Operator and MrpViewer\",\"expected\":\"403/409 each\",\"severity\":\"Critical\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "Planner=403, Operator=403, MrpViewer=403"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1801,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:25.669Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"E-32\",\"module\":\"Batch Sheet\",\"scenario\":\"The submitter cannot approve their own sheet; a user without Approve cannot approve\",\"steps\":\"Approve as Planner (submitter); approve as Operator and MrpViewer\",\"expected\":\"403/409 each\",\"severity\":\"Critical\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "Planner=403, Operator=403, MrpViewer=403"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-6d0ab6f0669b6be32636",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "E-33 A different authorised user approves; username and timestamp recorded",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"E-33\",\"module\":\"Batch Sheet\",\"scenario\":\"A different authorised user approves; username and timestamp recorded\",\"steps\":\"Approve as ProductionManager\",\"expected\":\"Approved; approvedBy and approvedAt set; history lists submit and approve\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "status Approved; checkedBy null; approvedAt 2026-12-17T07:05:28.177704; history: approve/productionmanager-user, submit/planner-user, Saved/administrator-user, Saved/administrator-user, Saved/administrator-user, Saved/administrator-user, Created/administrator-user"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1009,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:27.484Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"E-33\",\"module\":\"Batch Sheet\",\"scenario\":\"A different authorised user approves; username and timestamp recorded\",\"steps\":\"Approve as ProductionManager\",\"expected\":\"Approved; approvedBy and approvedAt set; history lists submit and approve\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "status Approved; checkedBy null; approvedAt 2026-12-17T07:05:28.177704; history: approve/productionmanager-user, submit/planner-user, Saved/administrator-user, Saved/administrator-user, Saved/administrator-user, Saved/administrator-user, Created/administrator-user"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-e8f4f2dfac39ce97ee8c",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "E-35 Print to PDF: all tables, signature block and header are present",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"E-35\",\"module\":\"Batch Sheet\",\"scenario\":\"Print to PDF: all tables, signature block and header are present\",\"steps\":\"Open sheet, print media, page.pdf()\",\"expected\":\"PDF produced; print view contains header, tables and signature block\",\"severity\":\"Medium\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "print text length 1343; missing: none"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1608,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:28.506Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"E-35\",\"module\":\"Batch Sheet\",\"scenario\":\"Print to PDF: all tables, signature block and header are present\",\"steps\":\"Open sheet, print media, page.pdf()\",\"expected\":\"PDF produced; print view contains header, tables and signature block\",\"severity\":\"Medium\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "print text length 1343; missing: none"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-f74b0e95e269e5853d84",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "E-36 Revise: new revision created, previous preserved as Superseded, needs re-approval",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"E-36\",\"module\":\"Batch Sheet\",\"scenario\":\"Revise: new revision created, previous preserved as Superseded, needs re-approval\",\"steps\":\"Revise the approved sheet; list; try approving the draft revision as its creator\",\"expected\":\"Revision 1 Draft; revision 0 Superseded; old values intact\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "revision 1 status Draft; old sheet status Superseded; old reactor R-TEST-2; list: r1:Draft, r0:Superseded"
+                },
+                {
+                  "type": "actual",
+                  "description": "revising a superseded sheet -> HTTP 409"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1150,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:30.127Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"E-36\",\"module\":\"Batch Sheet\",\"scenario\":\"Revise: new revision created, previous preserved as Superseded, needs re-approval\",\"steps\":\"Revise the approved sheet; list; try approving the draft revision as its creator\",\"expected\":\"Revision 1 Draft; revision 0 Superseded; old values intact\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "revision 1 status Draft; old sheet status Superseded; old reactor R-TEST-2; list: r1:Draft, r0:Superseded"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "revising a superseded sheet -> HTTP 409"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-1f9266d8f53029419d29",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "F-37 Create a distillation sheet; vessel select lists the TEST_ vessel; balance rows come from the category master",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"F-37\",\"module\":\"Distillation Sheet\",\"scenario\":\"Create a distillation sheet; vessel select lists the TEST_ vessel; balance rows come from the category master\",\"steps\":\"Create via UI; read sheet\",\"expected\":\"Sheet in Draft; batch qty = WO qty; 4 balance rows\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "sheet DS-000002-1; status Draft; batchQty 2; balance rows: TEST_ Input | TEST_ Fraction I | TEST_ Residue | TEST_ Vapour loss"
+                },
+                {
+                  "type": "actual",
+                  "description": "vessel options: —, TEST_DV7S92P82 — TEST_ Vessel renamed"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1816,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:31.295Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"F-37\",\"module\":\"Distillation Sheet\",\"scenario\":\"Create a distillation sheet; vessel select lists the TEST_ vessel; balance rows come from the category master\",\"steps\":\"Create via UI; read sheet\",\"expected\":\"Sheet in Draft; batch qty = WO qty; 4 balance rows\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "sheet DS-000002-1; status Draft; batchQty 2; balance rows: TEST_ Input | TEST_ Fraction I | TEST_ Residue | TEST_ Vapour loss"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "vessel options: —, TEST_DV7S92P82 — TEST_ Vessel renamed"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-fb37be1a832eeaa39512",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "F-39 Header, readings and fractions save and reopen; cycle time is calculated, not stored",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"F-39\",\"module\":\"Distillation Sheet\",\"scenario\":\"Header, readings and fractions save and reopen; cycle time is calculated, not stored\",\"steps\":\"Fill header/readings/fractions; PUT; GET\",\"expected\":\"Values persist; totalCycleMinutes = 150\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "cycle 150 min; readings 2; fractions 1; vessel TEST_DV7S92P82/TEST_ Vessel renamed; version 2"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1193,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:33.130Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"F-39\",\"module\":\"Distillation Sheet\",\"scenario\":\"Header, readings and fractions save and reopen; cycle time is calculated, not stored\",\"steps\":\"Fill header/readings/fractions; PUT; GET\",\"expected\":\"Values persist; totalCycleMinutes = 150\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "cycle 150 min; readings 2; fractions 1; vessel TEST_DV7S92P82/TEST_ Vessel renamed; version 2"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-4dc1dbdca63553ccff65",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "F-40 Material balance: matching quantities reconcile; mismatch is shown and never corrected",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"F-40\",\"module\":\"Distillation Sheet\",\"scenario\":\"Material balance: matching quantities reconcile; mismatch is shown and never corrected\",\"steps\":\"Input 10 = 9 + 0.5 + 0.5 -> reconciled; then 0.3 short\",\"expected\":\"difference 0 then 0.3, quantities untouched; 0.0004 rounding tolerated\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "10/9/0.5/0.5 -> diff 0, reconciled true; 0.3 short -> diff 0.3, reconciled false, warning \"Input is more than output, residue and losses by 0.3. Check the quantities or record the missing loss. Nothing has been changed.\"; rounding 0.0004 -> reconciled true"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1850,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:34.338Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"F-40\",\"module\":\"Distillation Sheet\",\"scenario\":\"Material balance: matching quantities reconcile; mismatch is shown and never corrected\",\"steps\":\"Input 10 = 9 + 0.5 + 0.5 -> reconciled; then 0.3 short\",\"expected\":\"difference 0 then 0.3, quantities untouched; 0.0004 rounding tolerated\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "10/9/0.5/0.5 -> diff 0, reconciled true; 0.3 short -> diff 0.3, reconciled false, warning \"Input is more than output, residue and losses by 0.3. Check the quantities or record the missing loss. Nothing has been changed.\"; rounding 0.0004 -> reconciled true"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-ef87fe7ae11e136b542d",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "F-43 Submit with a mismatch and no remarks is blocked; with remarks it succeeds",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"F-43\",\"module\":\"Distillation Sheet\",\"scenario\":\"Submit with a mismatch and no remarks is blocked; with remarks it succeeds\",\"steps\":\"Submit 0.3 short without remarks; add remarks; submit\",\"expected\":\"4xx naming the reason; then Submitted\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "without remarks -> HTTP 409 \"{\"success\":false,\"data\":null,\"message\":\"The material balance does not reconcile.\",\"errors\":[\"Input is more than output, residue and losses b\"; with remarks -> Submitted"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1171,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:36.201Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"F-43\",\"module\":\"Distillation Sheet\",\"scenario\":\"Submit with a mismatch and no remarks is blocked; with remarks it succeeds\",\"steps\":\"Submit 0.3 short without remarks; add remarks; submit\",\"expected\":\"4xx naming the reason; then Submitted\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "without remarks -> HTTP 409 \"{\"success\":false,\"data\":null,\"message\":\"The material balance does not reconcile.\",\"errors\":[\"Input is more than output, residue and losses b\"; with remarks -> Submitted"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-dfeab8673aec4e1e2a12",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "F-46 Submitted distillation sheet is locked; self-approval and unauthorised approval are refused",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"F-46\",\"module\":\"Distillation Sheet\",\"scenario\":\"Submitted distillation sheet is locked; self-approval and unauthorised approval are refused\",\"steps\":\"PUT as Planner; approve as Planner / Operator\",\"expected\":\"409 / 403\",\"severity\":\"Critical\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "edit submitted=409, self-approve=403, operator approve=403"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1338,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:37.384Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"F-46\",\"module\":\"Distillation Sheet\",\"scenario\":\"Submitted distillation sheet is locked; self-approval and unauthorised approval are refused\",\"steps\":\"PUT as Planner; approve as Planner / Operator\",\"expected\":\"409 / 403\",\"severity\":\"Critical\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "edit submitted=409, self-approve=403, operator approve=403"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-d52009195009171abedd",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "F-48 Approve by another user; values and calculations unchanged; PDF prints",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"F-48\",\"module\":\"Distillation Sheet\",\"scenario\":\"Approve by another user; values and calculations unchanged; PDF prints\",\"steps\":\"Approve as ProductionManager; compare values; print\",\"expected\":\"Approved; cycle/balance identical; PDF produced\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "status Approved; cycle 150; diff 0.3; readings 2"
+                },
+                {
+                  "type": "actual",
+                  "description": "print missing: none"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1883,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:38.733Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"F-48\",\"module\":\"Distillation Sheet\",\"scenario\":\"Approve by another user; values and calculations unchanged; PDF prints\",\"steps\":\"Approve as ProductionManager; compare values; print\",\"expected\":\"Approved; cycle/balance identical; PDF produced\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "status Approved; cycle 150; diff 0.3; readings 2"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "print missing: none"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-eeba6021367a4d185e3c",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "F-49 Revise the approved distillation sheet; old revision preserved; second sheet allowed",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"F-49\",\"module\":\"Distillation Sheet\",\"scenario\":\"Revise the approved distillation sheet; old revision preserved; second sheet allowed\",\"steps\":\"Revise; create another sheet\",\"expected\":\"r1 Draft + r0 Superseded; a second sheet number exists; earlier never overwritten\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "revision 1; list: #2r0:Draft, #1r1:Draft, #1r0:Superseded"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1480,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:40.630Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"F-49\",\"module\":\"Distillation Sheet\",\"scenario\":\"Revise the approved distillation sheet; old revision preserved; second sheet allowed\",\"steps\":\"Revise; create another sheet\",\"expected\":\"r1 Draft + r0 Superseded; a second sheet number exists; earlier never overwritten\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "revision 1; list: #2r0:Draft, #1r1:Draft, #1r0:Superseded"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-dc0c4dfda0d07aba9dfc",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "I-01 Creating, editing, submitting, approving and revising both sheets changed no stock, reservation, consumption, movement or MRP figure",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"I-01\",\"module\":\"Isolation\",\"scenario\":\"Creating, editing, submitting, approving and revising both sheets changed no stock, reservation, consumption, movement or MRP figure\",\"steps\":\"Compare the snapshot taken before the first sheet with now\",\"expected\":\"Identical availability, materials, movement register and MRP runs\",\"severity\":\"Critical\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "sections compared: availability, materials, movements, mrp; changed: none"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 997,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:42.122Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"I-01\",\"module\":\"Isolation\",\"scenario\":\"Creating, editing, submitting, approving and revising both sheets changed no stock, reservation, consumption, movement or MRP figure\",\"steps\":\"Compare the snapshot taken before the first sheet with now\",\"expected\":\"Identical availability, materials, movement register and MRP runs\",\"severity\":\"Critical\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "sections compared: availability, materials, movements, mrp; changed: none"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-2630c9f04f296c1542ff",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "I-02 No sheet action wrote a stock movement row or a SAP reference",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"I-02\",\"module\":\"Isolation\",\"scenario\":\"No sheet action wrote a stock movement row or a SAP reference\",\"steps\":\"Count movements for the work order; search for Sheet/Batch/Distillation in movement types\",\"expected\":\"Only Transfer / Consumption movements from section D\",\"severity\":\"Critical\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "movement types: Consumption, Issue, Transfer; count 6"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1028,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:43.129Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"I-02\",\"module\":\"Isolation\",\"scenario\":\"No sheet action wrote a stock movement row or a SAP reference\",\"steps\":\"Count movements for the work order; search for Sheet/Batch/Distillation in movement types\",\"expected\":\"Only Transfer / Consumption movements from section D\",\"severity\":\"Critical\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "movement types: Consumption, Issue, Transfer; count 6"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-35c0e7ce4bff855c7b41",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "G-51 Finish the work order and receive finished goods (portal only)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"G-51\",\"module\":\"Work Order\",\"scenario\":\"Finish the work order and receive finished goods (portal only)\",\"steps\":\"POST finish; receive the last operation report\",\"expected\":\"Status Completed; one receipt of 2; no duplicate on repeat\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "finish -> HTTP 200 "
+                },
+                {
+                  "type": "actual",
+                  "description": "receipts 1, total qty 2"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1051,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:44.168Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"G-51\",\"module\":\"Work Order\",\"scenario\":\"Finish the work order and receive finished goods (portal only)\",\"steps\":\"POST finish; receive the last operation report\",\"expected\":\"Status Completed; one receipt of 2; no duplicate on repeat\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "finish -> HTTP 200 "
+                    },
+                    {
+                      "type": "actual",
+                      "description": "receipts 1, total qty 2"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-ecbb06c55c8c0f05979a",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "G-54 Record a quality inspection against the work order; repeat is stored once",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"G-54\",\"module\":\"Quality\",\"scenario\":\"Record a quality inspection against the work order; repeat is stored once\",\"steps\":\"Create a TEST_ template, POST an inspection with a request key twice\",\"expected\":\"Inspection saved as Passed; the repeat does not create a second\",\"severity\":\"Medium\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "first -> HTTP 200 ; repeat -> HTTP 200; inspections listed 1: Passed"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1030,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:45.229Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"G-54\",\"module\":\"Quality\",\"scenario\":\"Record a quality inspection against the work order; repeat is stored once\",\"steps\":\"Create a TEST_ template, POST an inspection with a request key twice\",\"expected\":\"Inspection saved as Passed; the repeat does not create a second\",\"severity\":\"Medium\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "first -> HTTP 200 ; repeat -> HTTP 200; inspections listed 1: Passed"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-5c133251e3bd7b4369cc",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "G-55 Request closure review and close the work order; closed order refuses activity",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"G-55\",\"module\":\"Closure\",\"scenario\":\"Request closure review and close the work order; closed order refuses activity\",\"steps\":\"Open Closure Review, add remarks, confirm close\",\"expected\":\"Status Closed; later consumption refused with 409\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "closure state: Ready"
+                },
+                {
+                  "type": "actual",
+                  "description": "final status Closed"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2168,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:46.271Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"G-55\",\"module\":\"Closure\",\"scenario\":\"Request closure review and close the work order; closed order refuses activity\",\"steps\":\"Open Closure Review, add remarks, confirm close\",\"expected\":\"Status Closed; later consumption refused with 409\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "closure state: Ready"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "final status Closed"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-6c88ac25d34747845ebc",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "G-56 Batch genealogy links the raw-material batches to this work order and its output",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"G-56\",\"module\":\"Batch Genealogy\",\"scenario\":\"Batch genealogy links the raw-material batches to this work order and its output\",\"steps\":\"Forward trace of RES-A\",\"expected\":\"Trace mentions the work order number\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "trace text mentions WO-000002: true; length 437"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1815,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:48.452Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"G-56\",\"module\":\"Batch Genealogy\",\"scenario\":\"Batch genealogy links the raw-material batches to this work order and its output\",\"steps\":\"Forward trace of RES-A\",\"expected\":\"Trace mentions the work order number\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "trace text mentions WO-000002: true; length 437"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-fa480a74cff67346c967",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "G-57 Work order Audit History lists status changes; sheet history lists each action with user and time",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"G-57\",\"module\":\"Audit\",\"scenario\":\"Work order Audit History lists status changes; sheet history lists each action with user and time\",\"steps\":\"GET work order history and each sheet history\",\"expected\":\"Entries for create/release/finish/close; sheet create/save/submit/approve/revise\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "WO history 14: Status, Inspection, Receipt, Production, Consumption, Material transfer, JobCards, ManufacturingSettings, Created; batch 7: approve, submit, Saved, Created; distillation 9: approve, submit, Saved, Created"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 985,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:50.277Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"G-57\",\"module\":\"Audit\",\"scenario\":\"Work order Audit History lists status changes; sheet history lists each action with user and time\",\"steps\":\"GET work order history and each sheet history\",\"expected\":\"Entries for create/release/finish/close; sheet create/save/submit/approve/revise\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "WO history 14: Status, Inspection, Receipt, Production, Consumption, Material transfer, JobCards, ManufacturingSettings, Created; batch 7: approve, submit, Saved, Created; distillation 9: approve, submit, Saved, Created"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-101eca6dfb480c2a36e3",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "H-01 Deleting a work order that has sheets is refused",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"H-01\",\"module\":\"Negative\",\"scenario\":\"Deleting a work order that has sheets is refused\",\"steps\":\"DELETE the work order\",\"expected\":\"409 \\\"kept as a production record\\\"; order still exists\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "DELETE -> HTTP 409 {\"success\":false,\"data\":null,\"message\":\"Only an unchanged draft work order without job cards can be deleted.\",\"errors\":[]}"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 945,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:51.273Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"H-01\",\"module\":\"Negative\",\"scenario\":\"Deleting a work order that has sheets is refused\",\"steps\":\"DELETE the work order\",\"expected\":\"409 \\\"kept as a production record\\\"; order still exists\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "DELETE -> HTTP 409 {\"success\":false,\"data\":null,\"message\":\"Only an unchanged draft work order without job cards can be deleted.\",\"errors\":[]}"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-fefbae87e379abe52262",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "H-02 CLOSED work order: new sheets, edit, submit, approve, revise, cancel are all refused with a clear message; viewing and history stay open (approved rule D-01)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"H-02\",\"module\":\"Negative\",\"scenario\":\"CLOSED work order: new sheets, edit, submit, approve, revise, cancel are all refused with a clear message; viewing and history stay open (approved rule D-01)\",\"steps\":\"As Planner, try each change on the closed work order; read every sheet and its history\",\"expected\":\"409 naming Closed and \\\"kept as a record\\\" for every change; 200 for viewing and history; counts unchanged; work order not reopened\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "Closed: blocked -> create distillation=409, create batch=409, save distillation=409, submit distillation=409, cancel distillation=409, approve distillation=409, revise distillation=409, save batch=409, submit batch=409, cancel batch=409; viewing, list and history -> 200 for 5 sheets; sheet counts unchanged (3 distillation, 2 batch); work order still Closed"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1941,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:52.229Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"H-02\",\"module\":\"Negative\",\"scenario\":\"CLOSED work order: new sheets, edit, submit, approve, revise, cancel are all refused with a clear message; viewing and history stay open (approved rule D-01)\",\"steps\":\"As Planner, try each change on the closed work order; read every sheet and its history\",\"expected\":\"409 naming Closed and \\\"kept as a record\\\" for every change; 200 for viewing and history; counts unchanged; work order not reopened\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "Closed: blocked -> create distillation=409, create batch=409, save distillation=409, submit distillation=409, cancel distillation=409, approve distillation=409, revise distillation=409, save batch=409, submit batch=409, cancel batch=409; viewing, list and history -> 200 for 5 sheets; sheet counts unchanged (3 distillation, 2 batch); work order still Closed"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-b5506803014e84c7fcf6",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "H-12 CANCELLED work order (tested separately): the same restrictions apply",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"H-12\",\"module\":\"Negative\",\"scenario\":\"CANCELLED work order (tested separately): the same restrictions apply\",\"steps\":\"Create a work order with a draft sheet of each kind, cancel the work order, repeat the change attempts\",\"expected\":\"409 naming Cancelled for every change; viewing and history stay open\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "Cancelled: blocked -> create distillation=409, create batch=409, save distillation=409, submit distillation=409, cancel distillation=409, approve distillation=409, revise distillation=409, save batch=409, submit batch=409, cancel batch=409; viewing, list and history -> 200 for 2 sheets; sheet counts unchanged (1 distillation, 1 batch); work order still Cancelled"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1962,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:54.184Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"H-12\",\"module\":\"Negative\",\"scenario\":\"CANCELLED work order (tested separately): the same restrictions apply\",\"steps\":\"Create a work order with a draft sheet of each kind, cancel the work order, repeat the change attempts\",\"expected\":\"409 naming Cancelled for every change; viewing and history stay open\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "Cancelled: blocked -> create distillation=409, create batch=409, save distillation=409, submit distillation=409, cancel distillation=409, approve distillation=409, revise distillation=409, save batch=409, submit batch=409, cancel batch=409; viewing, list and history -> 200 for 2 sheets; sheet counts unchanged (1 distillation, 1 batch); work order still Cancelled"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-3778c69bbf64902286fb",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "H-03 Negative, zero, blank, huge and non-numeric values in sheet fields",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"H-03\",\"module\":\"Negative\",\"scenario\":\"Negative, zero, blank, huge and non-numeric values in sheet fields\",\"steps\":\"Save sheets with quantity -1, 0, null, 1e15, and text in numeric fields\",\"expected\":\"Negative/non-numeric/huge refused with 400; zero and blank accepted\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "negative=400, zero=200, blank=200, 1e15=400, text=400, batchQty-4=400, end-before-start=400, badDate=400"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2717,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:56.156Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"H-03\",\"module\":\"Negative\",\"scenario\":\"Negative, zero, blank, huge and non-numeric values in sheet fields\",\"steps\":\"Save sheets with quantity -1, 0, null, 1e15, and text in numeric fields\",\"expected\":\"Negative/non-numeric/huge refused with 400; zero and blank accepted\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "negative=400, zero=200, blank=200, 1e15=400, text=400, batchQty-4=400, end-before-start=400, badDate=400"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-185df3b64b3ca0eb2985",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "H-04 Missing safety checks block Batch Sheet submission",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"H-04\",\"module\":\"Negative\",\"scenario\":\"Missing safety checks block Batch Sheet submission\",\"steps\":\"New batch sheet, check nothing, Submit\",\"expected\":\"4xx listing the unchecked safety lines\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "submit with no checks -> HTTP 409 {\"success\":false,\"data\":null,\"message\":\"The sheet is not complete.\",\"errors\":[\"Batch number is required.\",\"2 safety instructions are not yet checked or marked not applicable.\"]}"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1020,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:58.883Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"H-04\",\"module\":\"Negative\",\"scenario\":\"Missing safety checks block Batch Sheet submission\",\"steps\":\"New batch sheet, check nothing, Submit\",\"expected\":\"4xx listing the unchecked safety lines\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "submit with no checks -> HTTP 409 {\"success\":false,\"data\":null,\"message\":\"The sheet is not complete.\",\"errors\":[\"Batch number is required.\",\"2 safety instructions are not yet checked or marked not applicable.\"]}"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-26188d491b09f4f4d80d",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "H-11 Self-approval is refused even for a user who HAS the Approve right (both sheets); another approver succeeds",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"H-11\",\"module\":\"Negative\",\"scenario\":\"Self-approval is refused even for a user who HAS the Approve right (both sheets); another approver succeeds\",\"steps\":\"ProductionManager (has Approve) submits and tries to approve own sheet; Administrator approves\",\"expected\":\"403 \\\"cannot approve it\\\" for the submitter; Approved for the other user; approver name recorded\",\"severity\":\"Critical\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "distillation self-approve 403 \"{\"success\":false,\"data\":null,\"message\":\"The person who submitted a sheet cannot approve it\" ; batch self-approve 403 \"{\"success\":false,\"data\":null,\"message\":\"The person who submitted a sheet cannot approve it\" ; other approver: distillation Approved, batch Approved; approvedBy administrator-user / administrator-user"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2228,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:05:59.916Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"H-11\",\"module\":\"Negative\",\"scenario\":\"Self-approval is refused even for a user who HAS the Approve right (both sheets); another approver succeeds\",\"steps\":\"ProductionManager (has Approve) submits and tries to approve own sheet; Administrator approves\",\"expected\":\"403 \\\"cannot approve it\\\" for the submitter; Approved for the other user; approver name recorded\",\"severity\":\"Critical\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "distillation self-approve 403 \"{\"success\":false,\"data\":null,\"message\":\"The person who submitted a sheet cannot approve it\" ; batch self-approve 403 \"{\"success\":false,\"data\":null,\"message\":\"The person who submitted a sheet cannot approve it\" ; other approver: distillation Approved, batch Approved; approvedBy administrator-user / administrator-user"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-199dbec017ff6fdfed0d",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "H-10 Submitting a blank distillation sheet lists every missing mandatory field",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"H-10\",\"module\":\"Negative\",\"scenario\":\"Submitting a blank distillation sheet lists every missing mandatory field\",\"steps\":\"Create a sheet, submit immediately\",\"expected\":\"409 naming batch number, distilled by and a reading (the date defaults to today)\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "HTTP 409 {\"success\":false,\"data\":null,\"message\":\"The sheet is not complete.\",\"errors\":[\"Batch number is required.\",\"Distilled by is required.\",\"At least one distillation reading is required.\"]}"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1035,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:06:02.155Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"H-10\",\"module\":\"Negative\",\"scenario\":\"Submitting a blank distillation sheet lists every missing mandatory field\",\"steps\":\"Create a sheet, submit immediately\",\"expected\":\"409 naming batch number, distilled by and a reading (the date defaults to today)\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "HTTP 409 {\"success\":false,\"data\":null,\"message\":\"The sheet is not complete.\",\"errors\":[\"Batch number is required.\",\"Distilled by is required.\",\"At least one distillation reading is required.\"]}"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-a2b0d13f65c46d09561b",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "H-05 Duplicate submission / double click: same clientKey twice, submit twice",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"H-05\",\"module\":\"Negative\",\"scenario\":\"Duplicate submission / double click: same clientKey twice, submit twice\",\"steps\":\"POST create twice with one key; POST submit twice\",\"expected\":\"One sheet; second submit refused/idempotent, no second row\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "same-key creates -> ids 8/8, distinct rows 1; parallel submits -> 409/200: {\"success\":false,\"data\":null,\"message\":\"This sheet was changed by someone else. Reload it and try again.\",\"errors\":[]} // {\"success\":true,\"data\":{\"id\":8,\"workOrderId\":4,\"sheetNo\":4,\"revisionNo\":0,\"number\":\"DS-000004-4\",\"clientKey\":\"TEST_7TUI369\",\"batchNo\":\"TEST_DB5\",\"batchQty\":1.00"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1159,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:06:03.201Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"H-05\",\"module\":\"Negative\",\"scenario\":\"Duplicate submission / double click: same clientKey twice, submit twice\",\"steps\":\"POST create twice with one key; POST submit twice\",\"expected\":\"One sheet; second submit refused/idempotent, no second row\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "same-key creates -> ids 8/8, distinct rows 1; parallel submits -> 409/200: {\"success\":false,\"data\":null,\"message\":\"This sheet was changed by someone else. Reload it and try again.\",\"errors\":[]} // {\"success\":true,\"data\":{\"id\":8,\"workOrderId\":4,\"sheetNo\":4,\"revisionNo\":0,\"number\":\"DS-000004-4\",\"clientKey\":\"TEST_7TUI369\",\"batchNo\":\"TEST_DB5\",\"batchQty\":1.00"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-28b02feca0d64ef47f41",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "H-06 Concurrent editing by two users: stale version is refused, nothing silently overwritten",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"H-06\",\"module\":\"Negative\",\"scenario\":\"Concurrent editing by two users: stale version is refused, nothing silently overwritten\",\"steps\":\"Two sessions load the same draft; both save\",\"expected\":\"First save wins; second gets 409\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "first save 200, second (stale) 409; stored: User one"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1187,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:06:04.370Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"H-06\",\"module\":\"Negative\",\"scenario\":\"Concurrent editing by two users: stale version is refused, nothing silently overwritten\",\"steps\":\"Two sessions load the same draft; both save\",\"expected\":\"First save wins; second gets 409\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "first save 200, second (stale) 409; stored: User one"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-3870c5f31d40960933bd",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "H-07 Work order that does not need distillation: sheets are optional and nothing forces them",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"H-07\",\"module\":\"Negative\",\"scenario\":\"Work order that does not need distillation: sheets are optional and nothing forces them\",\"steps\":\"Finish a direct-mode order with no sheets\",\"expected\":\"Order can proceed without sheets (sheet tabs are optional)\",\"severity\":\"Low\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "release without any sheet -> HTTP 200. REQUIREMENT UNCLEAR: there is no \"requires distillation\" flag on an item, so the Distillation tab is offered on every work order."
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1030,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:06:05.568Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"H-07\",\"module\":\"Negative\",\"scenario\":\"Work order that does not need distillation: sheets are optional and nothing forces them\",\"steps\":\"Finish a direct-mode order with no sheets\",\"expected\":\"Order can proceed without sheets (sheet tabs are optional)\",\"severity\":\"Low\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "release without any sheet -> HTTP 200. REQUIREMENT UNCLEAR: there is no \"requires distillation\" flag on an item, so the Distillation tab is offered on every work order."
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-73a48aebf9d75b4a0ed6",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "H-08 Unauthorised API access: no token, read-only role writes, cross-company/other-order sheet ids",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"H-08\",\"module\":\"Negative\",\"scenario\":\"Unauthorised API access: no token, read-only role writes, cross-company/other-order sheet ids\",\"steps\":\"POST without a token; viewer POST; GET a sheet via the wrong work order\",\"expected\":\"401/403/403/404\",\"severity\":\"Critical\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "no token=401, viewer create=403, sheet via wrong work order=404"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1079,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:06:06.611Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"H-08\",\"module\":\"Negative\",\"scenario\":\"Unauthorised API access: no token, read-only role writes, cross-company/other-order sheet ids\",\"steps\":\"POST without a token; viewer POST; GET a sheet via the wrong work order\",\"expected\":\"401/403/403/404\",\"severity\":\"Critical\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "no token=401, viewer create=403, sheet via wrong work order=404"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-2583975331b61318370d",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "H-09 Refreshing the browser during draft entry: unsaved typing is flagged; saved draft survives",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"H-09\",\"module\":\"Negative\",\"scenario\":\"Refreshing the browser during draft entry: unsaved typing is flagged; saved draft survives\",\"steps\":\"Type into the form, reload, reopen\",\"expected\":\"Saved values survive; unsaved typing is lost or warned (documented)\",\"severity\":\"Low\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "sheets on this order 5; unsaved indicator shown: true; after reload the field holds \"User one\" (an unsaved draft is discarded without a browser warning)"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1900,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:06:07.702Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"H-09\",\"module\":\"Negative\",\"scenario\":\"Refreshing the browser during draft entry: unsaved typing is flagged; saved draft survives\",\"steps\":\"Type into the form, reload, reopen\",\"expected\":\"Saved values survive; unsaved typing is lost or warned (documented)\",\"severity\":\"Low\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "sheets on this order 5; unsaved indicator shown: true; after reload the field holds \"User one\" (an unsaved draft is discarded without a browser warning)"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-280113024b7cea17da90",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "J-01 Every work order tab opens without an error",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"J-01\",\"module\":\"Regression\",\"scenario\":\"Every work order tab opens without an error\",\"steps\":\"Click each tab of the work order detail\",\"expected\":\"No error banner, no console error, 14 tabs\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "14 tabs; failing: none"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6450,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:06:09.612Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"J-01\",\"module\":\"Regression\",\"scenario\":\"Every work order tab opens without an error\",\"steps\":\"Click each tab of the work order detail\",\"expected\":\"No error banner, no console error, 14 tabs\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "14 tabs; failing: none"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-2ffb8533288bfbc2c2cc",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "J-02 Navigation, search, filters and pagination on lists (work orders, job cards, items, MRP runs)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"J-02\",\"module\":\"Regression\",\"scenario\":\"Navigation, search, filters and pagination on lists (work orders, job cards, items, MRP runs)\",\"steps\":\"Open each list; search; check pagination controls\",\"expected\":\"Lists load; search narrows; no error\",\"severity\":\"Medium\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "lists failing: none; work orders total 4; search \"WO-000002\" -> 1"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 9701,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:06:16.072Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"J-02\",\"module\":\"Regression\",\"scenario\":\"Navigation, search, filters and pagination on lists (work orders, job cards, items, MRP runs)\",\"steps\":\"Open each list; search; check pagination controls\",\"expected\":\"Lists load; search narrows; no error\",\"severity\":\"Medium\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "lists failing: none; work orders total 4; search \"WO-000002\" -> 1"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-44f1b9b9ac69f0dece4f",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "J-03 Role-based access: viewer sees no edit actions; operator cannot approve sheets or release",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"J-03\",\"module\":\"Regression\",\"scenario\":\"Role-based access: viewer sees no edit actions; operator cannot approve sheets or release\",\"steps\":\"Sign in as MrpViewer and Operator, open the work order\",\"expected\":\"No New sheet / Release buttons for viewer\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "viewer sees New-sheet buttons: 0, Approve buttons: 0"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1487,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:06:25.785Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"J-03\",\"module\":\"Regression\",\"scenario\":\"Role-based access: viewer sees no edit actions; operator cannot approve sheets or release\",\"steps\":\"Sign in as MrpViewer and Operator, open the work order\",\"expected\":\"No New sheet / Release buttons for viewer\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "viewer sees New-sheet buttons: 0, Approve buttons: 0"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-09a697439810634b551e",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "R-01 CLOSED work order in the browser: sheets can be viewed, printed and their history read; every editing control is gone and the reason is shown",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"R-01\",\"module\":\"D-01 UI\",\"scenario\":\"CLOSED work order in the browser: sheets can be viewed, printed and their history read; every editing control is gone and the reason is shown\",\"steps\":\"Open the work order, both sheet tabs; look for buttons and fields; open History; print preview\",\"expected\":\"Reason message shown; no New/Save draft/Submit/Approve/Revise/Cancel sheet; fields disabled; Print and History work\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "Closed: both tabs show the reason, no editing control or enabled field, Print and History available (Distillation Sheet, Batch Sheet)"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2558,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:06:27.285Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"R-01\",\"module\":\"D-01 UI\",\"scenario\":\"CLOSED work order in the browser: sheets can be viewed, printed and their history read; every editing control is gone and the reason is shown\",\"steps\":\"Open the work order, both sheet tabs; look for buttons and fields; open History; print preview\",\"expected\":\"Reason message shown; no New/Save draft/Submit/Approve/Revise/Cancel sheet; fields disabled; Print and History work\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "Closed: both tabs show the reason, no editing control or enabled field, Print and History available (Distillation Sheet, Batch Sheet)"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-82722e4bbd542499b3a1",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "R-02 CANCELLED work order in the browser: sheets can be viewed, printed and their history read; every editing control is gone and the reason is shown",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"R-02\",\"module\":\"D-01 UI\",\"scenario\":\"CANCELLED work order in the browser: sheets can be viewed, printed and their history read; every editing control is gone and the reason is shown\",\"steps\":\"Open the work order, both sheet tabs; look for buttons and fields; open History; print preview\",\"expected\":\"Reason message shown; no New/Save draft/Submit/Approve/Revise/Cancel sheet; fields disabled; Print and History work\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "Cancelled: both tabs show the reason, no editing control or enabled field, Print and History available (Distillation Sheet, Batch Sheet)"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2861,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:06:29.857Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"R-02\",\"module\":\"D-01 UI\",\"scenario\":\"CANCELLED work order in the browser: sheets can be viewed, printed and their history read; every editing control is gone and the reason is shown\",\"steps\":\"Open the work order, both sheet tabs; look for buttons and fields; open History; print preview\",\"expected\":\"Reason message shown; no New/Save draft/Submit/Approve/Revise/Cancel sheet; fields disabled; Print and History work\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "Cancelled: both tabs show the reason, no editing control or enabled field, Print and History available (Distillation Sheet, Batch Sheet)"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-cda79303fbd63f963364",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "R-03 System timestamps are shown in the plant zone (IST) with a label, whatever the browser zone; stored values unchanged",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"R-03\",\"module\":\"D-02\",\"scenario\":\"System timestamps are shown in the plant zone (IST) with a label, whatever the browser zone; stored values unchanged\",\"steps\":\"Open the approved sheet in a browser set to America/New_York; compare history, print header/signature, a stock movement and the work order audit tab with the UTC values from the API\",\"expected\":\"All show the same IST time with the IST label; API still returns the unlabelled UTC value\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "sheet history 17 Dec 2026 12:36 IST: ok; print approved/checked/zone: ok; movement register shows its stored date 17-Dec-2026 unshifted: false; work order audit tab shows 17 Dec 2026 12:36 IST: true; browser zone was America/New_York"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 5375,
+                  "error": {
+                    "message": "Error: stock movement register\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m",
+                    "stack": "Error: stock movement register\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n    at C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\tests\\zz-manufacturing-audit.spec.ts:769:46\n    at C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\tests\\zz-manufacturing-audit.spec.ts:26:11",
+                    "location": {
+                      "file": "C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\tests\\zz-manufacturing-audit.spec.ts",
+                      "column": 46,
+                      "line": 769
+                    },
+                    "snippet": " \u001b[90m 767 |\u001b[39m     \u001b[36mconst\u001b[39m auditText \u001b[33m=\u001b[39m (\u001b[36mawait\u001b[39m p\u001b[33m.\u001b[39mlocator(\u001b[32m'main'\u001b[39m)\u001b[33m.\u001b[39minnerText())\u001b[33m;\u001b[39m \u001b[36mconst\u001b[39m auditOk \u001b[33m=\u001b[39m auditText\u001b[33m.\u001b[39mincludes(istText(woFirst\u001b[33m.\u001b[39mchangedAt \u001b[33m??\u001b[39m woFirst\u001b[33m.\u001b[39mat))\u001b[33m;\u001b[39m\n \u001b[90m 768 |\u001b[39m     note(\u001b[32m`sheet history ${istText(approve.changedAt)}: ok; print approved/checked/zone: ok; movement register shows its stored date ${shownDate} unshifted: ${regOk}; work order audit tab shows ${istText(woFirst.changedAt ?? woFirst.at)}: ${auditOk}; browser zone was America/New_York`\u001b[39m)\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 769 |\u001b[39m     expect(regOk\u001b[33m,\u001b[39m \u001b[32m'stock movement register'\u001b[39m)\u001b[33m.\u001b[39mtoBe(\u001b[36mtrue\u001b[39m)\u001b[33m;\u001b[39m expect(auditOk\u001b[33m,\u001b[39m \u001b[32m'work order audit history'\u001b[39m)\u001b[33m.\u001b[39mtoBe(\u001b[36mtrue\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                                              \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 770 |\u001b[39m   } \u001b[36mfinally\u001b[39m { \u001b[36mawait\u001b[39m ctx\u001b[33m.\u001b[39mclose()\u001b[33m;\u001b[39m }\n \u001b[90m 771 |\u001b[39m })\u001b[33m;\u001b[39m\n \u001b[90m 772 |\u001b[39m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\tests\\zz-manufacturing-audit.spec.ts",
+                        "column": 46,
+                        "line": 769
+                      },
+                      "message": "Error: stock movement register\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\n  767 |     const auditText = (await p.locator('main').innerText()); const auditOk = auditText.includes(istText(woFirst.changedAt ?? woFirst.at));\n  768 |     note(`sheet history ${istText(approve.changedAt)}: ok; print approved/checked/zone: ok; movement register shows its stored date ${shownDate} unshifted: ${regOk}; work order audit tab shows ${istText(woFirst.changedAt ?? woFirst.at)}: ${auditOk}; browser zone was America/New_York`);\n> 769 |     expect(regOk, 'stock movement register').toBe(true); expect(auditOk, 'work order audit history').toBe(true);\n      |                                              ^\n  770 |   } finally { await ctx.close(); }\n  771 | });\n  772 |\n    at C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\tests\\zz-manufacturing-audit.spec.ts:769:46\n    at C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\tests\\zz-manufacturing-audit.spec.ts:26:11"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:06:32.730Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"R-03\",\"module\":\"D-02\",\"scenario\":\"System timestamps are shown in the plant zone (IST) with a label, whatever the browser zone; stored values unchanged\",\"steps\":\"Open the approved sheet in a browser set to America/New_York; compare history, print header/signature, a stock movement and the work order audit tab with the UTC values from the API\",\"expected\":\"All show the same IST time with the IST label; API still returns the unlabelled UTC value\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "sheet history 17 Dec 2026 12:36 IST: ok; print approved/checked/zone: ok; movement register shows its stored date 17-Dec-2026 unshifted: false; work order audit tab shows 17 Dec 2026 12:36 IST: true; browser zone was America/New_York"
+                    }
+                  ],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\test-results\\zz-manufacturing-audit-R-0-be174-one-stored-values-unchanged\\test-failed-1.png"
+                    },
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\test-results\\zz-manufacturing-audit-R-0-be174-one-stored-values-unchanged\\test-failed-2.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\test-results\\zz-manufacturing-audit-R-0-be174-one-stored-values-unchanged\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\test-results\\zz-manufacturing-audit-R-0-be174-one-stored-values-unchanged\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\tests\\zz-manufacturing-audit.spec.ts",
+                    "column": 46,
+                    "line": 769
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-124f09d132e90737cd0c",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "R-04 Unsaved changes: refresh, work order tab change, Back button and in-app links all warn; Save clears the warning; Save draft still works",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"R-04\",\"module\":\"D-03\",\"scenario\":\"Unsaved changes: refresh, work order tab change, Back button and in-app links all warn; Save clears the warning; Save draft still works\",\"steps\":\"Type into a draft sheet, try each way of leaving, dismiss then accept; save and leave\",\"expected\":\"A warning for each (browser prompt or confirm); stay keeps the typing; accept leaves; no warning after saving\",\"severity\":\"High\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "prompts: beforeunload:stay, confirm:stay, confirm:stay, beforeunload:stay, confirm:leave"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 10365,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:06:39.928Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"R-04\",\"module\":\"D-03\",\"scenario\":\"Unsaved changes: refresh, work order tab change, Back button and in-app links all warn; Save clears the warning; Save draft still works\",\"steps\":\"Type into a draft sheet, try each way of leaving, dismiss then accept; save and leave\",\"expected\":\"A warning for each (browser prompt or confirm); stay keeps the typing; accept leaves; no warning after saving\",\"severity\":\"High\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "prompts: beforeunload:stay, confirm:stay, confirm:stay, beforeunload:stay, confirm:leave"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-5bfa866ea6c0bf91da83",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "R-05 Expected validation rejections keep their status and a readable message and carry no stack trace (log levels are proven by the backend tests)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"R-05\",\"module\":\"D-04\",\"scenario\":\"Expected validation rejections keep their status and a readable message and carry no stack trace (log levels are proven by the backend tests)\",\"steps\":\"Send a bad value (400), a missing sheet (404) and an unauthorised call (403); read the responses\",\"expected\":\"400 / 404 / 403 with the message; no stack frames or exception type names in the response\",\"severity\":\"Medium\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "400: {\"Success\":false,\"Data\":null,\"Message\":\"Batch quantity must be more than zero.\",\"Errors\":[]} | 404: {\"Success\":false,\"Data\":null,\"Message\":\"Distillation sheet not found.\",\"Errors\": | viewer create 403"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1370,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:06:50.727Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"R-05\",\"module\":\"D-04\",\"scenario\":\"Expected validation rejections keep their status and a readable message and carry no stack trace (log levels are proven by the backend tests)\",\"steps\":\"Send a bad value (400), a missing sheet (404) and an unauthorised call (403); read the responses\",\"expected\":\"400 / 404 / 403 with the message; no stack frames or exception type names in the response\",\"severity\":\"Medium\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "400: {\"Success\":false,\"Data\":null,\"Message\":\"Batch quantity must be more than zero.\",\"Errors\":[]} | 404: {\"Success\":false,\"Data\":null,\"Message\":\"Distillation sheet not found.\",\"Errors\": | viewer create 403"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-c53d2b565c4c63e2f81b",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "R-06 Printed sheets: A4, nothing clipped or hidden, dates and times on one line, long text wraps, every row present, signature block on the last page",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"R-06\",\"module\":\"D-05\",\"scenario\":\"Printed sheets: A4, nothing clipped or hidden, dates and times on one line, long text wraps, every row present, signature block on the last page\",\"steps\":\"Fill a distillation sheet with 25 readings, 12 fractions, a 1,500-character remark and a long vessel name; measure the print layout; save the PDF; measure the approved sheets too\",\"expected\":\"No overflow; date/time cells single line; all rows and the full remark present; PDF has several pages; signatures present\",\"severity\":\"Medium\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "PDF pages 3; print width 794px; readings 25/25; problems: none"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 4049,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:06:52.112Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"R-06\",\"module\":\"D-05\",\"scenario\":\"Printed sheets: A4, nothing clipped or hidden, dates and times on one line, long text wraps, every row present, signature block on the last page\",\"steps\":\"Fill a distillation sheet with 25 readings, 12 fractions, a 1,500-character remark and a long vessel name; measure the print layout; save the PDF; measure the approved sheets too\",\"expected\":\"No overflow; date/time cells single line; all rows and the full remark present; PDF has several pages; signatures present\",\"severity\":\"Medium\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "PDF pages 3; print width 794px; readings 25/25; problems: none"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-819417563c7cafa8c6a8",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "R-07 Edit Item Planning (lead time, MOQ, supplier) through the screen, save, refresh and see the saved values",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"R-07\",\"module\":\"Item Planning\",\"scenario\":\"Edit Item Planning (lead time, MOQ, supplier) through the screen, save, refresh and see the saved values\",\"steps\":\"Edit DEMO-DRUM: lead time 9, minimum order quantity 25, supplier from the chooser; Save; reload; read the row and the API\",\"expected\":\"Values persist after reload and are returned by the API\",\"severity\":\"Medium\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "after reload the row shows 9 / 25 / V2; API: lead time 9, minimum order 25, supplier (see keys: itemCode,itemName,uom,sapMethod,sapMinOrderQty,sapOrderMultiple,configured,method,planningEnabled,defaultBomRef,defaultWarehouse,leadTimeDays,safetyStock,minOrderQty,orderMultiple,maxOrderQty,processLossPercent,preferredSupplier,updatedBy,updatedAt,version,effectiveMethod)"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1855,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:06:56.172Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"R-07\",\"module\":\"Item Planning\",\"scenario\":\"Edit Item Planning (lead time, MOQ, supplier) through the screen, save, refresh and see the saved values\",\"steps\":\"Edit DEMO-DRUM: lead time 9, minimum order quantity 25, supplier from the chooser; Save; reload; read the row and the API\",\"expected\":\"Values persist after reload and are returned by the API\",\"severity\":\"Medium\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "after reload the row shows 9 / 25 / V2; API: lead time 9, minimum order 25, supplier (see keys: itemCode,itemName,uom,sapMethod,sapMinOrderQty,sapOrderMultiple,configured,method,planningEnabled,defaultBomRef,defaultWarehouse,leadTimeDays,safetyStock,minOrderQty,orderMultiple,maxOrderQty,processLossPercent,preferredSupplier,updatedBy,updatedAt,version,effectiveMethod)"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-0c4209a04bcca7ebd195",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "K-01 Migration 042 is idempotent and its rollback script exists",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"K-01\",\"module\":\"Technical\",\"scenario\":\"Migration 042 is idempotent and its rollback script exists\",\"steps\":\"Check both files are present\",\"expected\":\"Both exist\",\"severity\":\"Low\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "migration + rollback present: true; idempotency was exercised by the backend tests, which run it twice"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 195,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:06:58.040Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"K-01\",\"module\":\"Technical\",\"scenario\":\"Migration 042 is idempotent and its rollback script exists\",\"steps\":\"Check both files are present\",\"expected\":\"Both exist\",\"severity\":\"Low\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "migration + rollback present: true; idempotency was exercised by the backend tests, which run it twice"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-2f35875b2b1a7c9edfab",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        },
+        {
+          "title": "K-02 Clean-up: the TEST_ master records are deactivated and the test BOM retired so later specs see no leftovers",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [
+                {
+                  "type": "meta",
+                  "description": "{\"id\":\"K-02\",\"module\":\"Technical\",\"scenario\":\"Clean-up: the TEST_ master records are deactivated and the test BOM retired so later specs see no leftovers\",\"steps\":\"PUT status Inactive on every TEST_ master row; retire the TRADE BOM\",\"expected\":\"All TEST_ rows Inactive (records are kept, not deleted)\",\"severity\":\"Low\"}"
+                },
+                {
+                  "type": "actual",
+                  "description": "12 TEST_ master rows deactivated; test work orders, sheets and the test BOM are kept as the evidence of this run"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1110,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:06:58.248Z",
+                  "annotations": [
+                    {
+                      "type": "meta",
+                      "description": "{\"id\":\"K-02\",\"module\":\"Technical\",\"scenario\":\"Clean-up: the TEST_ master records are deactivated and the test BOM retired so later specs see no leftovers\",\"steps\":\"PUT status Inactive on every TEST_ master row; retire the TRADE BOM\",\"expected\":\"All TEST_ rows Inactive (records are kept, not deleted)\",\"severity\":\"Low\"}"
+                    },
+                    {
+                      "type": "actual",
+                      "description": "12 TEST_ master rows deactivated; test work orders, sheets and the test BOM are kept as the evidence of this run"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "e5883e08920d1b75779c-a395af03567e2fef61f3",
+          "file": "zz-manufacturing-audit.spec.ts",
+          "line": 17,
+          "column": 3
+        }
+      ]
+    },
+    {
+      "title": "zz-manufacturing-ui-workflow.spec.ts",
+      "file": "zz-manufacturing-ui-workflow.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "UI-WF: the full manufacturing flow by clicks, with the sheets typed in by one user and approved by another",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 420000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 23226,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  locator('[data-balance=\"Difference\"]')\nExpected: \u001b[32m\"0\"\u001b[39m\nReceived: \u001b[31m\"18\"\u001b[39m\nTimeout:  10000ms\n\nCall log:\n\u001b[2m  - Expect \"toHaveText\" locator('[data-balance=\"Difference\"]') with timeout 10000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-balance=\"Difference\"]')\u001b[22m\n\u001b[2m    23 × locator resolved to <dd data-balance=\"Difference\" class=\"tabular-nums font-medium\">18</dd>\u001b[22m\n\u001b[2m       - unexpected value \"18\"\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  locator('[data-balance=\"Difference\"]')\nExpected: \u001b[32m\"0\"\u001b[39m\nReceived: \u001b[31m\"18\"\u001b[39m\nTimeout:  10000ms\n\nCall log:\n\u001b[2m  - Expect \"toHaveText\" locator('[data-balance=\"Difference\"]') with timeout 10000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-balance=\"Difference\"]')\u001b[22m\n\u001b[2m    23 × locator resolved to <dd data-balance=\"Difference\" class=\"tabular-nums font-medium\">18</dd>\u001b[22m\n\u001b[2m       - unexpected value \"18\"\u001b[22m\n\n    at C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\tests\\zz-manufacturing-ui-workflow.spec.ts:127:61",
+                    "location": {
+                      "file": "C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\tests\\zz-manufacturing-ui-workflow.spec.ts",
+                      "column": 61,
+                      "line": 127
+                    },
+                    "snippet": " \u001b[90m 125 |\u001b[39m   \u001b[36mawait\u001b[39m page\u001b[33m.\u001b[39mgetByLabel(\u001b[32m'Material balance row 1 Quantity'\u001b[39m)\u001b[33m.\u001b[39mfill(\u001b[32m'10'\u001b[39m)\u001b[33m;\u001b[39m \u001b[36mawait\u001b[39m page\u001b[33m.\u001b[39mgetByLabel(\u001b[32m'Material balance row 2 Quantity'\u001b[39m)\u001b[33m.\u001b[39mfill(\u001b[32m'9'\u001b[39m)\u001b[33m;\u001b[39m \u001b[36mawait\u001b[39m page\u001b[33m.\u001b[39mgetByLabel(\u001b[32m'Material balance row 3 Quantity'\u001b[39m)\u001b[33m.\u001b[39mfill(\u001b[32m'1'\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m 126 |\u001b[39m   console\u001b[33m.\u001b[39mlog(\u001b[32m'BALANCE'\u001b[39m\u001b[33m,\u001b[39m \u001b[33mJSON\u001b[39m\u001b[33m.\u001b[39mstringify(\u001b[36mawait\u001b[39m page\u001b[33m.\u001b[39mlocator(\u001b[32m'main'\u001b[39m)\u001b[33m.\u001b[39mevaluate((m) \u001b[33m=>\u001b[39m [\u001b[33m...\u001b[39mm\u001b[33m.\u001b[39mquerySelectorAll(\u001b[32m'[aria-label^=\"Material balance row\"]'\u001b[39m)]\u001b[33m.\u001b[39mmap((e) \u001b[33m=>\u001b[39m \u001b[32m`${e.getAttribute('aria-label')}=${(e as HTMLInputElement).value}`\u001b[39m)))\u001b[33m,\u001b[39m \u001b[32m'|'\u001b[39m\u001b[33m,\u001b[39m (\u001b[36mawait\u001b[39m page\u001b[33m.\u001b[39mlocator(\u001b[32m'[aria-label=\"Material balance totals\"]'\u001b[39m)\u001b[33m.\u001b[39minnerText())\u001b[33m.\u001b[39mreplace(\u001b[35m/\\s+/g\u001b[39m\u001b[33m,\u001b[39m \u001b[32m' '\u001b[39m))\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 127 |\u001b[39m   \u001b[36mawait\u001b[39m expect(page\u001b[33m.\u001b[39mlocator(\u001b[32m'[data-balance=\"Difference\"]'\u001b[39m))\u001b[33m.\u001b[39mtoHaveText(\u001b[32m'0'\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                                                             \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 128 |\u001b[39m   \u001b[36mawait\u001b[39m page\u001b[33m.\u001b[39mgetByRole(\u001b[32m'button'\u001b[39m\u001b[33m,\u001b[39m { name\u001b[33m:\u001b[39m \u001b[32m'Save draft'\u001b[39m })\u001b[33m.\u001b[39mclick()\u001b[33m;\u001b[39m \u001b[36mawait\u001b[39m expect(page\u001b[33m.\u001b[39mgetByText(\u001b[32m'Draft saved'\u001b[39m))\u001b[33m.\u001b[39mtoBeVisible()\u001b[33m;\u001b[39m\n \u001b[90m 129 |\u001b[39m   page\u001b[33m.\u001b[39monce(\u001b[32m'dialog'\u001b[39m\u001b[33m,\u001b[39m (x) \u001b[33m=>\u001b[39m x\u001b[33m.\u001b[39maccept())\u001b[33m;\u001b[39m \u001b[36mawait\u001b[39m page\u001b[33m.\u001b[39mgetByRole(\u001b[32m'button'\u001b[39m\u001b[33m,\u001b[39m { name\u001b[33m:\u001b[39m \u001b[32m'Submit'\u001b[39m\u001b[33m,\u001b[39m exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m })\u001b[33m.\u001b[39mclick()\u001b[33m;\u001b[39m\n \u001b[90m 130 |\u001b[39m   \u001b[36mawait\u001b[39m expect(page\u001b[33m.\u001b[39mgetByText(\u001b[32m'Submitted'\u001b[39m\u001b[33m,\u001b[39m { exact\u001b[33m:\u001b[39m \u001b[36mtrue\u001b[39m })\u001b[33m.\u001b[39mfirst())\u001b[33m.\u001b[39mtoBeVisible()\u001b[33m;\u001b[39m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\tests\\zz-manufacturing-ui-workflow.spec.ts",
+                        "column": 61,
+                        "line": 127
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  locator('[data-balance=\"Difference\"]')\nExpected: \u001b[32m\"0\"\u001b[39m\nReceived: \u001b[31m\"18\"\u001b[39m\nTimeout:  10000ms\n\nCall log:\n\u001b[2m  - Expect \"toHaveText\" locator('[data-balance=\"Difference\"]') with timeout 10000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-balance=\"Difference\"]')\u001b[22m\n\u001b[2m    23 × locator resolved to <dd data-balance=\"Difference\" class=\"tabular-nums font-medium\">18</dd>\u001b[22m\n\u001b[2m       - unexpected value \"18\"\u001b[22m\n\n\n  125 |   await page.getByLabel('Material balance row 1 Quantity').fill('10'); await page.getByLabel('Material balance row 2 Quantity').fill('9'); await page.getByLabel('Material balance row 3 Quantity').fill('1');\n  126 |   console.log('BALANCE', JSON.stringify(await page.locator('main').evaluate((m) => [...m.querySelectorAll('[aria-label^=\"Material balance row\"]')].map((e) => `${e.getAttribute('aria-label')}=${(e as HTMLInputElement).value}`))), '|', (await page.locator('[aria-label=\"Material balance totals\"]').innerText()).replace(/\\s+/g, ' '));\n> 127 |   await expect(page.locator('[data-balance=\"Difference\"]')).toHaveText('0');\n      |                                                             ^\n  128 |   await page.getByRole('button', { name: 'Save draft' }).click(); await expect(page.getByText('Draft saved')).toBeVisible();\n  129 |   page.once('dialog', (x) => x.accept()); await page.getByRole('button', { name: 'Submit', exact: true }).click();\n  130 |   await expect(page.getByText('Submitted', { exact: true }).first()).toBeVisible();\n    at C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\tests\\zz-manufacturing-ui-workflow.spec.ts:127:61"
+                    }
+                  ],
+                  "stdout": [
+                    {
+                      "text": "BALANCE [\"Material balance row 1 Category=TEST_ Input\",\"Material balance row 1 Counts as=Input\",\"Material balance row 1 Quantity=10\",\"Material balance row 1 UOM=Kg\",\"Material balance row 1 Remarks=\",\"Material balance row 2 Category=TEST_ Charge 7V1VI85\",\"Material balance row 2 Counts as=Input\",\"Material balance row 2 Quantity=9\",\"Material balance row 2 UOM=Kg\",\"Material balance row 2 Remarks=\",\"Material balance row 3 Category=TEST_ Fraction I\",\"Material balance row 3 Counts as=Output\",\"Material balance row 3 Quantity=1\",\"Material balance row 3 UOM=Kg\",\"Material balance row 3 Remarks=\",\"Material balance row 4 Category=TEST_ Pure 7V1VI85\",\"Material balance row 4 Counts as=Output\",\"Material balance row 4 Quantity=\",\"Material balance row 4 UOM=Kg\",\"Material balance row 4 Remarks=\",\"Material balance row 5 Category=TEST_ Residue\",\"Material balance row 5 Counts as=Residue\",\"Material balance row 5 Quantity=\",\"Material balance row 5 UOM=Kg\",\"Material balance row 5 Remarks=\",\"Material balance row 6 Category=TEST_ Residue 7V1VI85\",\"Material balance row 6 Counts as=Residue\",\"Material balance row 6 Quantity=\",\"Material balance row 6 UOM=Kg\",\"Material balance row 6 Remarks=\",\"Material balance row 7 Category=TEST_ Vapour loss\",\"Material balance row 7 Counts as=VapourLoss\",\"Material balance row 7 Quantity=\",\"Material balance row 7 UOM=Kg\",\"Material balance row 7 Remarks=\"] | TOTAL INPUT 19 TOTAL OUTPUT 1 RESIDUE 0 VAPOUR LOSS 0 OTHER LOSS 0 DIFFERENCE 18 DIFFERENCE % 94.737 %\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T07:06:59.381Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\test-results\\zz-manufacturing-ui-workfl-604f9-ser-and-approved-by-another\\test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\test-results\\zz-manufacturing-ui-workfl-604f9-ser-and-approved-by-another\\error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\test-results\\zz-manufacturing-ui-workfl-604f9-ser-and-approved-by-another\\trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "C:\\AquilaSapb1Dashboard_masters\\SAPB1WebPortal\\e2e\\tests\\zz-manufacturing-ui-workflow.spec.ts",
+                    "column": 61,
+                    "line": 127
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "0891eafa610987c05def-9db34b6c43134e907b31",
+          "file": "zz-manufacturing-ui-workflow.spec.ts",
+          "line": 43,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-17T07:04:49.035Z",
+    "duration": 155412.562,
+    "expected": 61,
+    "skipped": 0,
+    "unexpected": 2,
+    "flaky": 0
+  }
+}

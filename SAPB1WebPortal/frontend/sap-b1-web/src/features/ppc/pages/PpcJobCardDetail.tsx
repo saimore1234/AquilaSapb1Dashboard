@@ -6,6 +6,7 @@ import { useToast } from '../../../context/ToastContext';
 import { usePermissions } from '../../../permissions/usePermissions';
 import { errorText } from '../api';
 import { day, Field, Note, PageHeader, qty, useLoad } from '../shared';
+import { stampUtc } from '../../../utils/appTime';
 import { execution, type SequenceStep } from '../execution/api';
 import { ConnectionList } from '../execution/WorkOrderTabs';
 import { Breadcrumbs, CostSummary, type CostRow } from '../kit/document';
@@ -25,7 +26,8 @@ const clock = (ms: number) => {
   return [Math.floor(t / 3600), Math.floor((t % 3600) / 60), t % 60].map((n) => String(n).padStart(2, '0')).join(':');
 };
 const at = (v: string) => new Date(v).getTime();
-const stamp = (v: string | null | undefined) => (v ? new Date(v).toLocaleString() : '—');
+const stamp = (v: string | null | undefined) => (v ? new Date(v).toLocaleString() : '—');   // scheduled times are plant times already
+const stampSys = (v: string | null | undefined) => (v ? stampUtc(v) : '—');   // started / completed / time logs are system (UTC) timestamps
 const same = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
 /** One neighbouring operation in the sequence panel: its state and its job cards (each opens). */
@@ -174,8 +176,8 @@ export default function PpcJobCardDetail() {
             <Field label="Workstation"><span>{c.workstationName ?? '—'}</span></Field>
             <Field label="Planned start"><span>{stamp(c.plannedStart)}</span></Field>
             <Field label="Planned end"><span>{stamp(c.plannedEnd)}</span></Field>
-            <Field label="Started"><span>{stamp(c.startedAt)}</span></Field>
-            <Field label="Completed"><span>{stamp(c.completedAt)}</span></Field>
+            <Field label="Started"><span>{stampSys(c.startedAt)}</span></Field>
+            <Field label="Completed"><span>{stampSys(c.completedAt)}</span></Field>
             <Field label="Expected time"><span>{step ? `${qty.format(step.plannedMinutes)} min` : '—'}</span></Field>
             <Field label="Actual time"><span data-field="actual">{clock(worked)}</span></Field>
             <Field label="Downtime"><span>{qty.format(c.downtimeMinutes ?? 0)} min</span></Field>
@@ -207,7 +209,7 @@ export default function PpcJobCardDetail() {
             <tbody>
               {all.map((l) => (
                 <tr key={l.id} className="border-b border-border" data-log={l.kind}>
-                  <td className="px-3 py-1.5">{l.kind}</td><td className="px-3">{stamp(l.startedAt)}</td><td className="px-3">{l.endedAt ? stamp(l.endedAt) : 'running'}</td>
+                  <td className="px-3 py-1.5">{l.kind}</td><td className="px-3">{stampSys(l.startedAt)}</td><td className="px-3">{l.endedAt ? stampSys(l.endedAt) : 'running'}</td>
                   <td className="px-3 tabular-nums">{qty.format(((l.endedAt ? at(l.endedAt) : now) - at(l.startedAt)) / 60000)}</td><td className="px-3">{l.operatorName ?? '—'}</td><td className="px-3">{l.reason ?? '—'}</td>
                 </tr>
               ))}

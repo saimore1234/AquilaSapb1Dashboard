@@ -24,8 +24,11 @@ import { WorkOrderOverview } from '../execution/WorkOrderOverview';
 import { JobCardMaterialSummary, JobCardModeGuard, MaterialModeBadge, jobCardMode } from '../execution/JobCardMaterialMode';
 import { CardConsumptionDialog, FinishDialog } from '../execution/WorkOrderFinish';
 import { ClosureHistoryDialog, ClosureReviewDialog, ReopenDialog } from '../execution/WorkOrderClosure';
+import DistillationSheetTab from '../sheets/DistillationSheet';
+import BatchSheetTab from '../sheets/BatchSheet';
+import { confirmLeaveSheet } from '../sheets/unsaved';
 
-const TABS = ['Overview', 'BOM Components', 'Operations & Routing', 'Job Cards', 'Material Transfer', 'Material Consumption', 'Production Entries', 'Quality Inspection', 'Scrap & Rework', 'Costing', 'Connections', 'Audit History'] as const;
+const TABS = ['Overview', 'BOM Components', 'Operations & Routing', 'Job Cards', 'Material Transfer', 'Material Consumption', 'Production Entries', 'Quality Inspection', 'Scrap & Rework', 'Costing', 'Connections', 'Distillation Sheet', 'Batch Sheet', 'Audit History'] as const;
 type Tab = (typeof TABS)[number];
 
 const ACTIONS: Record<string, [string, string][]> = {
@@ -340,10 +343,12 @@ export default function PpcWorkOrderDetail() {
       </Section>
 
       <div role="tablist" aria-label="Work order tabs" className="panel p-1 flex flex-wrap gap-1" data-tabs="work-order">
-        {TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} type="button" onClick={() => setTab(t)} className={`rounded-lg px-3 py-1.5 text-sm ${tab === t ? 'bg-brand-600 text-white' : 'text-ink-primary hover:bg-surface-tertiary'}`}>{t}</button>)}
+        {TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} type="button" onClick={() => { if (t !== tab && !confirmLeaveSheet()) return; setTab(t); }} className={`rounded-lg px-3 py-1.5 text-sm ${tab === t ? 'bg-brand-600 text-white' : 'text-ink-primary hover:bg-surface-tertiary'}`}>{t}</button>)}
       </div>
 
       {tab === 'Overview' && <WorkOrderOverview order={current} onOpen={setTab} />}
+      {tab === 'Distillation Sheet' && <DistillationSheetTab key={current.id} order={current} />}
+      {tab === 'Batch Sheet' && <BatchSheetTab key={current.id} order={current} />}
       {tab === 'Overview' && <Readiness order={current} />}
       {tab === 'Overview' && <ManufacturingSettings order={current} canEdit={canEdit} onSaved={setOrder} />}
       {tab === 'BOM Components' && <div className="card"><BomComponents order={current} canEdit={canEdit} canApprove={canApprove} onChanged={setOrder} /></div>}

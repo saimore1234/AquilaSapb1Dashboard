@@ -36,6 +36,12 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapsed }:
     if (active) setExpandedGroup(active.key);
   }, [location.pathname]);
 
+  // Only a page selection should dismiss the menu. Group headings stay open for browsing.
+  function finishNavigation() {
+    onClose();
+    if (isDesktop && !isCollapsed) onToggleCollapsed();
+  }
+
   const linkBase =
     'flex items-center gap-3 px-3 py-2.5 text-sm rounded-lg transition-colors mx-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400';
 
@@ -44,8 +50,9 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapsed }:
       {open && <div className="fixed inset-0 bg-slate-950/40 z-20 lg:hidden" onClick={onClose} aria-hidden="true" />}
 
       <aside
-        className={`fixed z-30 lg:static top-0 left-0 h-full bg-brand-950 text-white flex flex-col transition-[width,transform] duration-200 ease-out shrink-0
-          ${open ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0
+        onKeyDown={(e) => { if (e.key === 'Escape') finishNavigation(); }}
+        className={`fixed z-30 lg:static top-0 left-0 h-full bg-brand-950 text-white flex flex-col transition-[width,transform] duration-200 ease-out shrink-0 motion-reduce:transition-none
+          ${open ? 'translate-x-0' : '-translate-x-full invisible lg:visible'} lg:translate-x-0
           ${collapsed ? 'lg:w-[76px]' : 'lg:w-64'} w-64`}
       >
         <div className={`lg:hidden h-14 flex items-center border-b border-white/10 shrink-0 ${isCollapsed ? 'justify-center px-0' : 'px-5'}`}>
@@ -53,7 +60,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapsed }:
           {!isCollapsed && <span className="ml-2.5 font-semibold text-[15px] truncate">Business Hub</span>}
         </div>
 
-        <nav className="flex-1 overflow-y-auto py-3 no-scrollbar">
+        <nav aria-label="Sidebar" className="flex-1 overflow-y-auto py-3 no-scrollbar">
           {navItems.map((item) => {
             const Icon = item.icon;
 
@@ -63,7 +70,12 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapsed }:
               return (
                 <div key={item.key} className="mb-0.5">
                   <button
-                    onClick={() => setExpandedGroup(isExpanded ? null : item.key)}
+                    aria-expanded={isExpanded}
+                    aria-label={item.label}
+                    onClick={() => {
+                      if (isCollapsed) onToggleCollapsed();
+                      setExpandedGroup(isExpanded ? null : item.key);
+                    }}
                     className={`${linkBase} w-[calc(100%-1rem)] justify-between ${
                       isGroupActive ? 'bg-white/10 text-white font-medium' : 'text-white/75 hover:bg-white/5 hover:text-white'
                     }`}
@@ -77,7 +89,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapsed }:
                       <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
                     )}
                   </button>
-                  {isExpanded && <NavTree item={item} onNavigate={onClose} />}
+                  {isExpanded && <NavTree item={item} onNavigate={finishNavigation} />}
                 </div>
               );
             }
@@ -87,7 +99,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapsed }:
                 <NavLink
                   key={item.key}
                   to={item.to!}
-                  onClick={onClose}
+                  onClick={finishNavigation}
                   title={isCollapsed ? `${item.label} — coming soon` : undefined}
                   className={({ isActive }) =>
                     `${linkBase} justify-between ${
@@ -113,7 +125,7 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapsed }:
                 key={item.key}
                 to={item.to!}
                 end={item.end}
-                onClick={onClose}
+                onClick={finishNavigation}
                 title={isCollapsed ? item.label : undefined}
                 className={({ isActive }) =>
                   `${linkBase} ${isActive ? 'bg-white/10 text-white font-medium' : 'text-white/75 hover:bg-white/5 hover:text-white'}`
@@ -128,6 +140,8 @@ export default function Sidebar({ open, onClose, collapsed, onToggleCollapsed }:
 
         <div className="border-t border-white/10 p-2 hidden lg:block">
           <button
+            aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             onClick={onToggleCollapsed}
             className="w-full flex items-center gap-3 px-3 py-2.5 text-sm text-white/60 hover:text-white hover:bg-white/5 rounded-lg transition-colors"
           >

@@ -10,6 +10,7 @@ import {
   FileBarChart,
   ShieldCheck,
   CalendarRange,
+  Wrench,
   type LucideIcon
 } from 'lucide-react';
 
@@ -182,6 +183,12 @@ export const shellModules: ShellModule[] = [
           { label: 'Shift Master', to: '/ppc/shifts' },
           { label: 'Production Calendar', to: '/ppc/calendar' },
           { label: 'Operator Assignment', to: '/ppc/operators' },
+          { label: 'Batch Safety Instructions', to: '/ppc/batch-safety-instructions' },
+          { label: 'Batch Parameters', to: '/ppc/batch-parameters' },
+          { label: 'Batch Process Instructions', to: '/ppc/batch-process-steps' },
+          { label: 'Batch Material Categories', to: '/ppc/batch-material-categories' },
+          { label: 'Distillation Output Categories', to: '/ppc/distillation-categories' },
+          { label: 'Distillation Vessels', to: '/ppc/distillation-vessels' },
           { label: 'Manufacturing Settings', to: '/ppc/manufacturing-settings' }
         ]
       },
@@ -246,6 +253,54 @@ export const shellModules: ShellModule[] = [
         links: [
           { label: 'Manufacturing Reports', to: '/ppc/reports' },
           { label: 'System Status', to: '/ppc/system-status' }
+        ]
+      }
+    ]
+  },
+  {
+    key: 'service',
+    label: 'Service',
+    icon: Wrench,
+    to: '/service',
+    match: ['/service'],
+    sections: [
+      {
+        title: 'Overview',
+        links: [
+          { label: 'Control Tower', to: '/service' },
+          { label: 'Tickets', to: '/service/tickets' },
+          { label: 'Technician Assignment Board', to: '/service/assignment' },
+          { label: 'Maintenance Calendar', to: '/service/calendar' }
+        ]
+      },
+      {
+        title: 'Operations',
+        links: [
+          { label: 'Service Calls', to: '/service/calls' },
+          { label: 'Work Orders', to: '/service/work-orders' },
+          { label: 'Preventive Maintenance', to: '/service/preventive' },
+          { label: 'Corrective Maintenance', to: '/service/corrective' },
+          { label: 'Breakdowns', to: '/service/breakdowns' },
+          { label: 'Installation & Warranty', to: '/service/installation' },
+          { label: 'Spare Parts Requests', to: '/service/spares' },
+          { label: 'Pending Customer OTP', to: '/service/pending-otp' }
+        ]
+      },
+      {
+        title: 'Contracts and customers',
+        links: [
+          { label: 'AMC Maintenance Schedule', to: '/service/amc' },
+          { label: 'Equipment 360°', to: '/service/equipment' },
+          { label: 'Customer 360°', to: '/service/customers' },
+          { label: 'Technicians', to: '/service/technicians' }
+        ]
+      },
+      {
+        title: 'Quality and reporting',
+        links: [
+          { label: 'SLA & Escalations', to: '/service/sla' },
+          { label: 'Customer Feedback', to: '/service/feedback' },
+          { label: 'Reports & Analytics', to: '/service/reports' }
         ]
       }
     ]

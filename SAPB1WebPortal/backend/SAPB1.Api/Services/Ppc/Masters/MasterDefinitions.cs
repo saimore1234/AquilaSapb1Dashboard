@@ -84,6 +84,39 @@ public static class Masters
         },
         OnOff, new[] { "Name", "Remarks" }, Array.Empty<(string, string, string)>());
 
+    // ---- batch sheet / distillation sheet masters: what a sheet loads when it is made. Changing one never rewrites a saved sheet (a sheet keeps a snapshot).
+    private static readonly string[] Kinds = { "Input", "Output", "Residue", "VapourLoss", "OtherLoss" };
+    private static MasterField Seq() => new("SequenceNo", FieldKind.Int, MaxValue: 100_000);
+    private static MasterField[] AppliesTo() => new[] { new MasterField("ApplicableItemCode", FieldKind.Text, Max: 50), new MasterField("ApplicableItemGroup", FieldKind.Text, Max: 50) };
+
+    public static readonly MasterDefinition BatchSafetyInstructions = new("batch-safety-instructions", "Batch safety instruction", "PpcBatchSafetyInstructions",
+        new[] { Code(), new MasterField("Description", FieldKind.Text, true, 500), Seq() }
+            .Concat(AppliesTo()).Append(new MasterField("RevisionNo", FieldKind.Int, MaxValue: 10_000)).ToArray(),
+        OnOff, new[] { "Code", "Description", "ApplicableItemCode", "ApplicableItemGroup" }, Array.Empty<(string, string, string)>());
+
+    public static readonly MasterDefinition BatchParameters = new("batch-parameters", "Batch parameter", "PpcBatchParameters",
+        new[] { Code(), Name(), new MasterField("Uom", FieldKind.Text, Max: 20), new MasterField("NormValue", FieldKind.Number), new MasterField("MinValue", FieldKind.Number), new MasterField("MaxValue", FieldKind.Number), Seq() }
+            .Concat(AppliesTo()).ToArray(),
+        OnOff, new[] { "Code", "Name", "ApplicableItemCode", "ApplicableItemGroup" }, Array.Empty<(string, string, string)>());
+
+    public static readonly MasterDefinition BatchProcessSteps = new("batch-process-steps", "Batch process step", "PpcBatchProcessSteps",
+        new[] { Code(), new MasterField("Description", FieldKind.Text, true, 500), Seq(), new MasterField("StdQty", FieldKind.Number), new MasterField("Uom", FieldKind.Text, Max: 20),
+                new MasterField("QtyBasis", FieldKind.Choice, Choices: new[] { "PerBatch", "PerUnit" }), new MasterField("StdTemperature", FieldKind.Number), new MasterField("StdDurationMinutes", FieldKind.Number) }
+            .Concat(AppliesTo()).ToArray(),
+        OnOff, new[] { "Code", "Description", "ApplicableItemCode", "ApplicableItemGroup" }, Array.Empty<(string, string, string)>());
+
+    public static readonly MasterDefinition BatchMaterialCategories = new("batch-material-categories", "Batch material category", "PpcBatchMaterialCategories",
+        new[] { Code(), Name(), new MasterField("Kind", FieldKind.Choice, true, Choices: Kinds), Seq() },
+        OnOff, new[] { "Code", "Name" }, Array.Empty<(string, string, string)>());
+
+    public static readonly MasterDefinition DistillationCategories = new("distillation-categories", "Distillation output category", "PpcDistillationCategories",
+        new[] { Code(), Name(), new MasterField("Kind", FieldKind.Choice, true, Choices: Kinds), Seq() },
+        OnOff, new[] { "Code", "Name" }, Array.Empty<(string, string, string)>());
+
+    public static readonly MasterDefinition DistillationVessels = new("distillation-vessels", "Distillation vessel", "PpcDistillationVessels",
+        new[] { Code(), Name(), new MasterField("Capacity", FieldKind.Number), new MasterField("CapacityUom", FieldKind.Text, Max: 20), new MasterField("Location", FieldKind.Text) },
+        OnOff, new[] { "Code", "Name", "Location" }, Array.Empty<(string, string, string)>());
+
     public static readonly IReadOnlyDictionary<string, MasterDefinition> All =
-        new[] { Departments, Shifts, Workstations, Operations, Operators, Calendar }.ToDictionary(d => d.Key, StringComparer.OrdinalIgnoreCase);
+        new[] { Departments, Shifts, Workstations, Operations, Operators, Calendar, BatchSafetyInstructions, BatchParameters, BatchProcessSteps, BatchMaterialCategories, DistillationCategories, DistillationVessels }.ToDictionary(d => d.Key, StringComparer.OrdinalIgnoreCase);
 }

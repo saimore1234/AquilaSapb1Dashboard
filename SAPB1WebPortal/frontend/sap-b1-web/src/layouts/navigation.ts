@@ -11,6 +11,7 @@ import {
   FileBarChart,
   ShieldCheck,
   CalendarRange,
+  Wrench,
   type LucideIcon
 } from 'lucide-react';
 
@@ -148,6 +149,12 @@ export const navItems: NavItem[] = [
       { to: '/ppc/shifts', label: 'Shift Master', group: 'Masters' },
       { to: '/ppc/calendar', label: 'Production Calendar', group: 'Masters' },
       { to: '/ppc/operators', label: 'Operator Assignment', group: 'Masters' },
+      { to: '/ppc/batch-safety-instructions', label: 'Batch Safety Instructions', group: 'Masters' },
+      { to: '/ppc/batch-parameters', label: 'Batch Parameters', group: 'Masters' },
+      { to: '/ppc/batch-process-steps', label: 'Batch Process Instructions', group: 'Masters' },
+      { to: '/ppc/batch-material-categories', label: 'Batch Material Categories', group: 'Masters' },
+      { to: '/ppc/distillation-categories', label: 'Distillation Output Categories', group: 'Masters' },
+      { to: '/ppc/distillation-vessels', label: 'Distillation Vessels', group: 'Masters' },
       { to: '/ppc/manufacturing-settings', label: 'Manufacturing Settings', group: 'Masters' },
       { to: '/ppc/mrp', label: 'Material Initiate', group: 'MRP' },
       { to: '/ppc/mrp-workspace', label: 'MRP Dashboard', group: 'MRP' },
@@ -192,6 +199,35 @@ export const navItems: NavItem[] = [
     planned: [
       { group: 'Masters', label: 'Workstation Group' },
       { group: 'Subcontracting', label: 'Subcontracting Orders' }
+    ]
+  },
+  {
+    key: 'service',
+    label: 'Service',
+    icon: Wrench,
+    available: true,
+    permissionModule: 'Service',
+    // The AMC planner and service calls use the portal service API.
+    children: [
+      { to: '/service', label: 'Control Tower', end: true, key: 'dashboard', group: 'Overview' },
+      { to: '/service/tickets', label: 'Tickets', group: 'Overview' },
+      { to: '/service/assignment', label: 'Technician Assignment Board', group: 'Overview' },
+      { to: '/service/calendar', label: 'Maintenance Calendar', group: 'Overview' },
+      { to: '/service/calls', label: 'Service Calls', group: 'Operations' },
+      { to: '/service/work-orders', label: 'Work Orders', group: 'Operations' },
+      { to: '/service/preventive', label: 'Preventive Maintenance', group: 'Operations' },
+      { to: '/service/corrective', label: 'Corrective Maintenance', group: 'Operations' },
+      { to: '/service/breakdowns', label: 'Breakdowns', group: 'Operations' },
+      { to: '/service/installation', label: 'Installation & Warranty', group: 'Operations' },
+      { to: '/service/spares', label: 'Spare Parts Requests', group: 'Operations' },
+      { to: '/service/pending-otp', label: 'Pending Customer OTP', group: 'Operations' },
+      { to: '/service/amc', label: 'AMC Maintenance Schedule', group: 'Contracts and customers' },
+      { to: '/service/equipment', label: 'Equipment 360°', group: 'Contracts and customers' },
+      { to: '/service/customers', label: 'Customer 360°', group: 'Contracts and customers' },
+      { to: '/service/technicians', label: 'Technicians', group: 'Contracts and customers' },
+      { to: '/service/sla', label: 'SLA & Escalations', group: 'Quality and reporting' },
+      { to: '/service/feedback', label: 'Customer Feedback', group: 'Quality and reporting' },
+      { to: '/service/reports', label: 'Reports & Analytics', group: 'Quality and reporting' }
     ]
   },
   {

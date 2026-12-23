@@ -1,0 +1,31 @@
+.field-flow { font-size: 14px; overflow-wrap: anywhere; }
+.field-flow fieldset { min-inline-size: 0; }
+.field-flow .btn-primary, .field-flow .btn-secondary { min-height: 36px; }
+.field-flow small { display:block; color:rgb(var(--text-secondary)); font-size:12px; margin-top:3px; }
+.field-flow summary { cursor:pointer; font-size:13px; font-weight:600; color:var(--svc-accent); }
+.field-grid, .field-columns, .field-asset, .field-row { display:grid; gap:14px; align-items:center; }
+.field-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); align-items:end; }
+.field-columns { grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr); align-items:start; }
+.field-flow label:not(.flex) { display:grid; gap:5px; color:rgb(var(--text-secondary)); font-size:12px; font-weight:500; min-width:0; }
+.field-flow .ctl { width:100%; min-width:0; font-size:14px; }
+.field-title, .field-log, .field-error { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; }
+.field-row, .field-asset { grid-template-columns:1.1fr 1.4fr 1.3fr minmax(120px,auto); }
+.field-row { padding:15px; border-top:1px solid rgb(var(--border)); }
+a.field-row:hover { background:var(--svc-hover); }
+.field-tag { padding:5px 10px; font-weight:600; border-radius:8px; background:var(--svc-hover); color:var(--svc-accent); font-size:12px; justify-self:start; }
+.field-tag:is([data-state="Awaiting OTP"],[data-state="Follow-up"],[data-state="Pending"]) { background:#fff1dc; color:#91430b; }
+.field-tag:is([data-state="Serviced"],[data-state="Closed"]) { background:#ccf6e8; color:#065f46; }
+.field-log { padding:9px 0; border-top:1px solid rgb(var(--border)); margin-top:9px; font-size:13px; }
+.field-box,.field-bubble { padding:16px; background:rgb(var(--surface-secondary)); border-radius:10px; border:1px solid rgb(var(--border)); }
+.field-bubble { border-left:4px solid #089a79; }
+.field-error { position:sticky; top:0; z-index:5; border-radius:9px; padding:12px; background:#ffe4e6; color:#881337; }
+.field-error button { font-size:20px; }
+@media(max-width:1000px) {
+ .field-columns { grid-template-columns:minmax(0,1fr); }
+ .field-asset,.field-row { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media print {
+ body:has(.field-flow) :is(nav,aside,header,button,.svc-preview,.field-error,summary) {display:none!important}
+ body:has(.field-flow) :is(main,.h-screen,.overflow-hidden) {height:auto!important; overflow:visible!important}
+ .field-flow section {break-inside:avoid}
+}

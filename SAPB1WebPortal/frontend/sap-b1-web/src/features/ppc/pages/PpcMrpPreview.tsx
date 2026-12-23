@@ -6,6 +6,7 @@ import { useToast } from '../../../context/ToastContext';
 import { usePermissions } from '../../../permissions/usePermissions';
 import { errorText, ppc, type BomNode } from '../api';
 import { day, Note, PageHeader, qty, useLoad } from '../shared';
+import { stampUtc } from '../../../utils/appTime';
 import { mrp, mrpWord, type MrpPreview, type MrpRequirement, type MrpStatus } from '../mrp/api';
 import { MrpStatusPill } from './PpcMrpWorkspace';
 import { DecisionTable } from '../mrp/DecisionTable';
@@ -125,8 +126,8 @@ export default function PpcMrpPreview() {
           <div className="text-sm">
             <div className="flex items-center gap-2 font-semibold text-ink-primary"><ShieldCheck className="h-4 w-4" /> MRP decision · version {version.versionNo} <span data-version-status><MrpStatusPill status={version.status} /></span></div>
             <div className="text-ink-secondary" data-calculation-basis={version.calculationBasis ?? 'default'}>Calculation basis: <b>{basisLabel(version.calculationBasis)}</b></div>
-            <div className="text-ink-secondary">{version.reason} · calculated {new Date(version.calculatedAt).toLocaleString()} by {version.calculatedBy}{version.sapReadAt ? ` · SAP read ${new Date(version.sapReadAt).toLocaleString()}` : ''}</div>
-            {version.decidedBy && <div className="text-ink-secondary" data-decision>{mrpWord(version.wasApproved ? 'Approved' : version.status)} by {version.decidedBy} ({version.decidedRole}) on {new Date(version.decidedAt!).toLocaleString()}{version.decisionComment ? `: ${version.decisionComment}` : ''}</div>}
+            <div className="text-ink-secondary">{version.reason} · calculated {stampUtc(version.calculatedAt)} by {version.calculatedBy}{version.sapReadAt ? ` · SAP read ${stampUtc(version.sapReadAt)}` : ''}</div>
+            {version.decidedBy && <div className="text-ink-secondary" data-decision>{mrpWord(version.wasApproved ? 'Approved' : version.status)} by {version.decidedBy} ({version.decidedRole}) on {stampUtc(version.decidedAt!)}{version.decisionComment ? `: ${version.decisionComment}` : ''}</div>}
           </div>
           <div className="flex flex-wrap gap-2">
             {current && canEdit && doc.status !== 'Cancelled' && <button className="btn-secondary" disabled={busy} onClick={() => { setRecalcBasis(version.calculationBasis ?? null); setRecalcReason('Recalculated by the planner'); setRecalcOpen((o) => !o); }}>Recalculate</button>}
@@ -324,7 +325,7 @@ export default function PpcMrpPreview() {
           <table className="sheet" data-table="versions"><thead><tr><th>Version</th><th>Status</th><th>Why</th><th>Basis</th><th>Calculated</th><th>Decision</th><th /></tr></thead>
             <tbody>{p.versions.map((v) => <tr key={v.versionNo} className="border-b border-border"><td className="px-3 py-1.5">v{v.versionNo}</td><td className="px-3"><MrpStatusPill status={v.status} />{v.wasApproved && v.status !== 'Approved' && <span className="text-xs text-ink-tertiary"> (was approved)</span>}</td><td className="px-3 text-xs">{v.reason}</td>
               <td className="px-3 text-xs" data-basis={v.calculationBasis ?? 'default'}>{basisLabel(v.calculationBasis)}</td>
-              <td className="px-3 text-xs">{new Date(v.calculatedAt).toLocaleString()} · {v.calculatedBy}</td><td className="px-3 text-xs">{v.decidedBy ? `${v.decidedBy} (${v.decidedRole})${v.decisionComment ? `: ${v.decisionComment}` : ''}` : '—'}</td>
+              <td className="px-3 text-xs">{stampUtc(v.calculatedAt)} · {v.calculatedBy}</td><td className="px-3 text-xs">{v.decidedBy ? `${v.decidedBy} (${v.decidedRole})${v.decisionComment ? `: ${v.decisionComment}` : ''}` : '—'}</td>
               <td className="px-3">{v.versionNo !== version.versionNo && <button className="btn-ghost !py-1" onClick={() => setCompareFrom(v.versionNo)}>Compare with v{version.versionNo}</button>}</td></tr>)}</tbody></table>
           {compareFrom && compare.data && (
             <table className="sheet" data-table="compare"><thead><tr><th>Item</th><th>Action</th><th>v{compareFrom}</th><th>v{version.versionNo}</th><th>Change</th></tr></thead>
@@ -336,7 +337,7 @@ export default function PpcMrpPreview() {
       {tab === 'Audit History' && (
         <div className="card p-0 overflow-x-auto">{history.loading ? <LoadingState /> : (
           <table className="sheet" data-table="mrp-history"><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Detail</th></tr></thead>
-            <tbody>{(history.data ?? []).map((h, i) => <tr key={i} className="border-b border-border"><td className="px-3 py-1.5">{new Date(h.changedAt).toLocaleString()}</td><td className="px-3">{h.changedBy}</td><td className="px-3">{h.action}</td><td className="px-3 text-xs">{h.detail}</td></tr>)}</tbody></table>)}</div>
+            <tbody>{(history.data ?? []).map((h, i) => <tr key={i} className="border-b border-border"><td className="px-3 py-1.5">{stampUtc(h.changedAt)}</td><td className="px-3">{h.changedBy}</td><td className="px-3">{h.action}</td><td className="px-3 text-xs">{h.detail}</td></tr>)}</tbody></table>)}</div>
       )}
       {!current && <Note>This is an older version, kept as it was. Only the current version can be edited or decided.</Note>}
     </div>

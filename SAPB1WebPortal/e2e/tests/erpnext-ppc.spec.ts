@@ -36,7 +36,7 @@ test('manufacturing settings, process loss and the document pages of a work orde
   // ---- a draft is configured on its Overview tab: method A with BOM backflush
   const draft = await workOrder(a, { mode: 'Direct', quantity: 2, release: false });
   await page.goto(`/ppc/work-orders/${draft.id}`);
-  await expect(page.locator('[data-tabs="work-order"] [role="tab"]')).toHaveCount(12);
+  await expect(page.locator('[data-tabs="work-order"] [role="tab"]')).toHaveCount(14);   // 12 + Distillation Sheet and Batch Sheet
   const settings = page.locator('[data-section="manufacturing-settings"]');
   await expect(settings).toHaveAttribute('data-method', 'A');
   await page.getByRole('button', { name: 'Configure' }).click();

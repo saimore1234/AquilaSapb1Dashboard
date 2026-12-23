@@ -95,6 +95,7 @@ public sealed class PpcApi : IDisposable
             s.AddSingleton<SAPB1.Api.Services.Ppc.Mrp.IMrpApproverDirectory>(new Directory());
             s.AddScoped<ICompanyConnectionFactory>(_ => new TempSap(this));
             s.AddScoped<IPortalConnectionFactory>(_ => new TempPortal(this));
+            s.AddSingleton<SAPB1.Api.Services.Field.ITestMailbox>(Phones);
             s.AddScoped(sp => Fake.Of<ISalesScope>((_, _) => sp.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>().HttpContext?.User.IsInRole("Sales") == true
                 ? new SalesScopeInfo(true, new[] { 45 }, true) : SalesScopeInfo.Unrestricted));
             s.AddScoped(_ => Fake.Of<ISecurityService>((m, _) => m.Name == "AuditAsync" ? Task.CompletedTask : throw new NotSupportedException(m.Name)));
@@ -139,6 +140,7 @@ public sealed class PpcApi : IDisposable
         "ProductionManager" => new RoleAccess(false, new[] { "PPC.View", "PPC.Create", "PPC.Edit", "PPC.Delete", "PPC.Approve", "PPC.Operate" }, new[] { Deny("mrp-runs", "Approve") }),
         "Administrator" => new RoleAccess(true),
         "Planner" => new RoleAccess(false, new[] { "PPC.View", "PPC.Create", "PPC.Edit", "PPC.Delete" }),
+        "Operator" when EnableMrpWorker => new RoleAccess(false, new[] { "PPC.View", "PPC.Operate", "Service.View", "Service.Edit" }),
         "Operator" => new RoleAccess(false, new[] { "PPC.View", "PPC.Operate" }),
         // may decide MRP (Approve on the MRP page comes with the module's Approve)
         "MrpApprover" => new RoleAccess(false, new[] { "PPC.View", "PPC.Create", "PPC.Edit", "PPC.Approve" }),
@@ -170,7 +172,8 @@ public sealed class PpcApi : IDisposable
 
     private sealed class TempPortal(PpcApi api) : IPortalConnectionFactory
     {
-        public IDbConnection CreateConnection() => new ScopedDbConnection(new SqlConnection(api._sql), api.Portal);
+        public IDbConnection CreateConnection() => new ScopedDbConnection(new SqlConnection(api._sql), sql =>
+            api.serviceCatalog==null ? api.Portal(sql) : api.Portal(sql.Replace("dbo.Svc","["+api.serviceCatalog+"].[dbo].Svc")));
     }
 
     private sealed class QuietAudit : IAuditLogService { public Task LogAsync(string companyCode, int? serverConfigurationId, string action, bool success, string? detail, CancellationToken ct = default) => Task.CompletedTask; }
@@ -185,6 +188,51 @@ public sealed class PpcApi : IDisposable
 
     public static string Migration([System.Runtime.CompilerServices.CallerFilePath] string thisFile = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(thisFile)!, "..", "SAPB1.Api", "db", "015_Ppc.sql"));
+
+    public sealed class DemoPhones : SAPB1.Api.Services.Field.ITestMailbox
+    {
+        public ConcurrentQueue<SAPB1.Api.Services.Field.ServiceMessage> Inbox { get; } = new();
+        public void Receive(SAPB1.Api.Services.Field.ServiceMessage message) => Inbox.Enqueue(message);
+    }
+    public DemoPhones Phones { get; } = new();
+
+    private string? serviceCatalog;
+    public void InitServiceDemo()
+    {
+        var folder=Path.GetDirectoryName(Migration())!;
+        var geography=File.ReadAllText(Path.Combine(folder,"045_ServiceGeography.sql"));
+        var storage=Environment.GetEnvironmentVariable("LOCAL_SERVICE_MODE");
+        if(storage is "Workspace" or "Training")
+        {
+            // Only named LocalDB catalogs. Never point a demo login at the configured portal.
+            var cs=new SqlConnectionStringBuilder(_sql);
+            if(!cs.DataSource.Equals(@"(localdb)\MSSQLLocalDB",StringComparison.OrdinalIgnoreCase) || !cs.IntegratedSecurity)
+                throw new InvalidOperationException("Persistent demos require Windows LocalDB.");
+            var catalog="AquilaService"+storage;
+            using var local=new SqlConnection(_sql);
+            local.Open();
+            local.ChangeDatabase("master");
+            if(local.ExecuteScalar<int?>("SELECT DB_ID(@catalog)",new {catalog})==null)
+                local.Execute("CREATE DATABASE ["+catalog+"]");
+            local.ChangeDatabase(catalog);
+            local.Execute(File.ReadAllText(Path.Combine(folder,"043_Service.sql")).Split("-- PORTAL PERMISSIONS")[0]);
+            local.Execute(File.ReadAllText(Path.Combine(folder,"044_ServiceCustomers.sql")));
+            local.Execute(geography);
+            _holder.Execute(Portal("INSERT dbo.Users VALUES ('administrator-user','Demo engineer',1)"));
+            serviceCatalog=catalog;
+            return;
+        }
+        var ddl=File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "043_Service.sql")).Split("-- PORTAL PERMISSIONS")[0];
+        _holder.Execute(Portal(ddl));
+        _holder.Execute(Portal(@"
+          INSERT dbo.Users VALUES ('administrator-user','Demo engineer',1);
+          INSERT dbo.SvcAssets(Company,Customer,Mobile,OrderNo,Site,Code,Address,SubLocation,Serial,Item,Model,ItemGroup,AssetType,Capacity,Description,Coverage,Starts,Ends,CreatedBy)
+          SELECT 'AOPL','Sample Housing Society','+12025550101','SO-1001','Nerul','NER',flat,'Block A',serial,item,model,'Water purifiers','RO','12 L','Water purifier','AMC',
+            '20260101','20351231','demo' FROM (VALUES ('Flat 305','RO-001','001','Live Pure AG'),('Flat 306','RO-102','102','ZERO B'),('Flat 305','RO-103','103','Elite RO')) d(flat,serial,item,model);"));
+        var customers=File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "044_ServiceCustomers.sql"));
+        _holder.Execute(Portal(customers));
+        _holder.Execute(Portal(geography));
+    }
 
     private void Seed()
     {
@@ -269,6 +317,9 @@ public sealed class PpcApi : IDisposable
         var basisScript = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "041_PpcMrpCalculationBasis.sql"));
         _holder.Execute(Portal(basisScript));
         _holder.Execute(Portal(basisScript));
+        var sheetsScript = File.ReadAllText(Path.Combine(Path.GetDirectoryName(Migration())!, "042_PpcBatchAndDistillationSheets.sql"));
+        _holder.Execute(Portal(sheetsScript));
+        _holder.Execute(Portal(sheetsScript));
         _holder.Execute(Portal(@"CREATE TABLE dbo.Users (Username NVARCHAR(100), DisplayName NVARCHAR(200), IsActive BIT);
             INSERT INTO dbo.Users VALUES ('ravi', 'Ravi', 1), ('meena', 'Meena', 1), ('gone', 'Left', 0), ('operator-user', 'Operator', 1);"));
 
@@ -356,7 +407,7 @@ public sealed class PpcApi : IDisposable
     }
 
     /// <summary>Empties work orders, job cards and reports.</summary>
-    public void ClearExecution() => _holder.Execute(Portal("DELETE FROM dbo.PpcBatchGenealogy; DELETE FROM dbo.PpcQualityInspectionBatches; DELETE FROM dbo.PpcBatchQualityEvents; DELETE FROM dbo.PpcWorkOrderClosures; DELETE FROM dbo.PpcWorkOrderClosureRequests; DELETE FROM dbo.PpcManufacturingSettings; DELETE FROM dbo.PpcSemiFinishedMoves; DELETE FROM dbo.PpcWorkOrderAmendments; DELETE FROM dbo.PpcOperationAllocations; DELETE FROM dbo.PpcJobCardMaterialRequestLines; DELETE FROM dbo.PpcJobCardMaterialRequests; DELETE FROM dbo.PpcMaterialTransfers; DELETE FROM dbo.PpcScheduleRevisions; DELETE FROM dbo.PpcReworkOrders; DELETE FROM dbo.PpcScrapEntries; DELETE FROM dbo.PpcQualityResults; DELETE FROM dbo.PpcQualityInspections; DELETE FROM dbo.PpcQualityTemplateParams; DELETE FROM dbo.PpcQualityTemplates; DELETE FROM dbo.PpcJobCardTimeLogs; DELETE FROM dbo.PpcFinishedGoodsReceipts; DELETE FROM dbo.PpcMaterialMovements; DELETE FROM dbo.PpcProductionReports; DELETE FROM dbo.PpcJobCards; DELETE FROM dbo.PpcWorkOrderOperations; DELETE FROM dbo.PpcWorkOrderMaterials; DELETE FROM dbo.PpcWorkOrders; DELETE FROM dbo.PpcBomOperations; DELETE FROM dbo.PpcBomItems; DELETE FROM dbo.PpcBoms;"));
+    public void ClearExecution() => _holder.Execute(Portal("DELETE FROM dbo.PpcBatchSheets; DELETE FROM dbo.PpcDistillationSheets; DELETE FROM dbo.PpcBatchGenealogy; DELETE FROM dbo.PpcQualityInspectionBatches; DELETE FROM dbo.PpcBatchQualityEvents; DELETE FROM dbo.PpcWorkOrderClosures; DELETE FROM dbo.PpcWorkOrderClosureRequests; DELETE FROM dbo.PpcManufacturingSettings; DELETE FROM dbo.PpcSemiFinishedMoves; DELETE FROM dbo.PpcWorkOrderAmendments; DELETE FROM dbo.PpcOperationAllocations; DELETE FROM dbo.PpcJobCardMaterialRequestLines; DELETE FROM dbo.PpcJobCardMaterialRequests; DELETE FROM dbo.PpcMaterialTransfers; DELETE FROM dbo.PpcScheduleRevisions; DELETE FROM dbo.PpcReworkOrders; DELETE FROM dbo.PpcScrapEntries; DELETE FROM dbo.PpcQualityResults; DELETE FROM dbo.PpcQualityInspections; DELETE FROM dbo.PpcQualityTemplateParams; DELETE FROM dbo.PpcQualityTemplates; DELETE FROM dbo.PpcJobCardTimeLogs; DELETE FROM dbo.PpcFinishedGoodsReceipts; DELETE FROM dbo.PpcMaterialMovements; DELETE FROM dbo.PpcProductionReports; DELETE FROM dbo.PpcJobCards; DELETE FROM dbo.PpcWorkOrderOperations; DELETE FROM dbo.PpcWorkOrderMaterials; DELETE FROM dbo.PpcWorkOrders; DELETE FROM dbo.PpcBomOperations; DELETE FROM dbo.PpcBomItems; DELETE FROM dbo.PpcBoms;"));
 
     /// <summary>Empties the sales-order MRP tables (and the plans, proposals and work orders handed over from them).</summary>
     public void ClearMrp() => _holder.Execute(Portal("DELETE FROM dbo.PpcPurchaseHistory; DELETE FROM dbo.PpcPurchaseOrderLines; DELETE FROM dbo.PpcPurchaseOrders; DELETE FROM dbo.PpcPurchaseRequestLines; DELETE FROM dbo.PpcPurchaseRequests; DELETE FROM dbo.PpcPurchaseSettings; DELETE FROM dbo.PpcItemSuppliers; DELETE FROM dbo.PpcMrpDecisionAudit; DELETE FROM dbo.PpcMrpItemDecisions; DELETE FROM dbo.PpcMrpSyncRuns; DELETE FROM dbo.PpcOperationAllocations; DELETE FROM dbo.PpcScheduleRevisions; DELETE FROM dbo.PpcMrpNotifications; DELETE FROM dbo.PpcMrpRevisionRequests; DELETE FROM dbo.PpcMrpSalesEvents; DELETE FROM dbo.PpcMrpExceptions; DELETE FROM dbo.PpcMrpRequirements; DELETE FROM dbo.PpcMrpVersions; DELETE FROM dbo.PpcMrpDocs; DELETE FROM dbo.PpcItemPlanning;"));

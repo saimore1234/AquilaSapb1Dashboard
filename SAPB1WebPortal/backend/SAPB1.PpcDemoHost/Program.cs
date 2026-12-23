@@ -46,6 +46,15 @@ if (demo)
     Environment.SetEnvironmentVariable("Mrp__Sync__IntervalSeconds", "10");
     Environment.SetEnvironmentVariable("Mrp__Sync__Companies", "AOPL");
     made = new PpcApi();
+    made.InitServiceDemo();
+    if (args.Contains("--check-openapi"))
+    {
+        var generator = (Swashbuckle.AspNetCore.Swagger.ISwaggerProvider)made.Factory.Services.GetService(typeof(Swashbuckle.AspNetCore.Swagger.ISwaggerProvider))!;
+        var document = generator.GetSwagger("v1");
+        Console.WriteLine($"OpenAPI verified: {document.Paths.Count} paths; service route={document.Paths.ContainsKey("/api/service")}");
+        made.Dispose();
+        return;
+    }
     Seed(made);
     made.AddExplorerColumns();
     await SamplePlan(made.Client());
@@ -131,6 +140,14 @@ async Task Serve(HttpListenerContext context)
             mode = demo ? "demo" : "sap", database = real?.Database, login = real?.Login, readOnly = !demo && connectionError is null, lastRead = real?.LastRead, error = connectionError
         });
         else if (demo && signedIn && request.HttpMethod == "POST" && path.StartsWith("/demo/sales-orders", StringComparison.Ordinal)) await DemoSalesOrder(request, response, path);
+        else if (demo && signedIn && path=="/demo/service-inbox" && request.HttpMethod=="GET")
+        {
+            response.Headers["Cache-Control"]="no-store";
+            var audience = request.QueryString["to"]=="Technician" ? "Technician" : "Customer";
+            await Json(response,200,made!.Phones.Inbox.Reverse().Where(x=>x.Recipient==audience && x.Company=="AOPL")
+                .Take(60).Select(x=>new { channel=x.Channel, text=x.Text, visitId=x.VisitId, recipient=x.Recipient }));
+        }
+        else if (demo && signedIn && path.StartsWith("/api/service", StringComparison.Ordinal)) await Forward(request,response);
         else if (path == "/api/auth/me") await Json(response, 200, new { success = true, data = Me(request) });
         else if (path.StartsWith("/api/ppc/", StringComparison.Ordinal) || path.StartsWith("/api/purchase/portal/", StringComparison.Ordinal)
             || path.StartsWith("/api/admin/series", StringComparison.Ordinal) || path.StartsWith("/api/series/", StringComparison.Ordinal)) await Forward(request, response);   // portal purchase documents from approved MRP buy quantities

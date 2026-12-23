@@ -332,6 +332,11 @@ powershell -ExecutionPolicy Bypass -File .\Start-PpcDemo.ps1    # planning previ
 
 ## 18. Latest development status
 
+**Customer 360° (uncommitted).** Service → Customer 360°, AMC and Service Calls share portal-only customer/site data. Apply 044_ServiceCustomers.sql after 043_Service.sql to the portal DB only after release approval. Existing service assets supply the initial sites. See FieldServiceCustomers.cs, Customers.tsx and e2e/tests/customer360.spec.ts. Eight Service tests, TypeScript and both builds passed in the local demo. No production changes or real messages.
+
+**Service workflow (17 Dec 2026, uncommitted).** See [Field service demo](SAPB1WebPortal/FIELD_SERVICE_DEMO.md). The Service AMC planner and Service Calls now use the portal API (FieldServiceController and ServiceDelivery), additive migration 043_Service.sql, existing portal users and Service permissions. Other dashboard and calendar previews still use separate sample records. Demo host and test fixture use isolated temporary records and simulated phones. API and frontend builds, type checking, seven Service browser tests and additional role, validation and OTP checks passed. No production migration, deployment or real messaging test. Next step is sender onboarding and verification with an authorized test phone.
+
+
 - **Last completed (1 December 2026):** release 2 core — over-planning protection, saved MRP runs and proposals with approval, plan reject / cancel / close, BOM export and comparison. Tested; release package built and rehearsed; **not yet installed**.
 - **Live now:** base planning module, Sales by Item change, business partner export. A production plan has been created on live.
 - **Branch:** `feature/ppc-mrp-module`; see `git log -1`.
@@ -364,3 +369,6 @@ When starting a new Claude conversation:
 Whenever significant development is completed, update this file in the same piece of work: completed functionality, modified files, new APIs, architectural and database changes, important decisions, tests performed and their results, known issues, remaining work, latest commit if any, and the immediate next step.
 
 Rewrite the sections affected; do not append a conversation log. Keep it short enough to read in one sitting. Move long detail into `docs/` and link it. Change the "Last verified" date only for facts you actually re-checked. Updating the file does not authorize committing it.
+
+### Portal Service Test (Visual Studio, local development)
+Select Portal Service Test on SAPB1.Api (HTTPS 7010). Run the frontend with VITE_API_BASE_URL=/api. Use normal company login and Service permissions. Only Service records use AquilaServicePortalTest on MSSQLLocalDB. Other modules and authentication still use configured systems. Do not use other modules for test writes. Background jobs and schema bootstrap are disabled in this profile. For a single company an empty Service database starts with TEST - Pune Heights, order TEST-1001 and three visits. Use Service Calls, assign yourself and use Demo inbox with Service.Assign permission for simulated messages. Inbox clears on restart. Normal SAPB1.Api profile still requires migrations 043-045 in the portal database.

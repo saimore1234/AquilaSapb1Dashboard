@@ -1046,6 +1046,9 @@ public partial class ExecutionService
         var order = await LoadAsync(db, tx, company, id);
         if (order.Version != version || order.Status != "Draft" || order.JobCards.Count > 0 || order.Reports.Count > 0)
             throw new PpcConflictException("Only an unchanged draft work order without job cards can be deleted.");
+        // Distillation and batch sheets are production records: a work order that has any is kept (cancel it instead)
+        if (await db.ExecuteScalarAsync<int>("IF OBJECT_ID('dbo.PpcBatchSheets', 'U') IS NULL SELECT 0 ELSE SELECT (SELECT COUNT(*) FROM dbo.PpcBatchSheets WHERE WorkOrderId = @id) + (SELECT COUNT(*) FROM dbo.PpcDistillationSheets WHERE WorkOrderId = @id)", new { id }, tx) > 0)
+            throw new PpcConflictException("This work order has a Distillation Sheet or Batch Sheet, which is kept as a production record. Cancel the work order instead of deleting it.");
         await db.ExecuteAsync("DELETE FROM dbo.PpcWorkOrderMaterials WHERE WorkOrderId = @id; DELETE FROM dbo.PpcWorkOrderOperations WHERE WorkOrderId = @id; DELETE FROM dbo.PpcWorkOrders WHERE Id = @id;", new { id }, tx);
         await MasterDb.LogAsync(db, tx, company, "workorders", id, "Deleted", order.Number, user);
         return true;

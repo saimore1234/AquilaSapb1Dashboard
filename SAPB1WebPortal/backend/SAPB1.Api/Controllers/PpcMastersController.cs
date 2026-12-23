@@ -32,6 +32,12 @@ public abstract class PpcMasterControllerBase : ControllerBase
 [Route("api/ppc/operations")]
 [Route("api/ppc/operators")]
 [Route("api/ppc/calendar")]
+[Route("api/ppc/batch-safety-instructions")]
+[Route("api/ppc/batch-parameters")]
+[Route("api/ppc/batch-process-steps")]
+[Route("api/ppc/batch-material-categories")]
+[Route("api/ppc/distillation-categories")]
+[Route("api/ppc/distillation-vessels")]
 public class PpcMastersController : PpcMasterControllerBase
 {
     private readonly MasterStore _store;

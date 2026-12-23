@@ -4,6 +4,7 @@ import { ErrorState, LoadingState } from '../../../components/StateViews';
 import { useToast } from '../../../context/ToastContext';
 import { errorText } from '../api';
 import { day, qty, useLoad } from '../shared';
+import { stampUtc } from '../../../utils/appTime';
 import { execution, type WorkOrder, type WorkOrderConnection } from './api';
 import ItemPicker from '../bom/ItemPicker';
 import { CalculationSteps } from '../kit/CalculationSteps';
@@ -86,7 +87,7 @@ export function BomComponents({ order, canEdit, canApprove, onChanged }: { order
       {(amendments.data ?? []).length > 0 && (
         <div className="overflow-x-auto"><h3 className="text-sm font-semibold text-ink-primary mb-1">Amendments</h3>
           <table className="sheet" data-table="amendments"><thead><tr><th>When</th><th>Who</th><th>Material</th><th>From</th><th>To</th><th>Work order was</th><th>Reason</th></tr></thead>
-            <tbody>{amendments.data!.map((a, i) => <tr key={i} className="border-b border-border"><td className="px-3 py-1.5">{new Date(a.changedAt).toLocaleString()}</td><td className="px-3">{a.changedBy}</td><td className="px-3">{a.itemCode}</td>
+            <tbody>{amendments.data!.map((a, i) => <tr key={i} className="border-b border-border"><td className="px-3 py-1.5">{stampUtc(a.changedAt)}</td><td className="px-3">{a.changedBy}</td><td className="px-3">{a.itemCode}</td>
               <td className="px-3 tabular-nums">{a.fromQty == null ? 'added' : qty.format(a.fromQty)}</td><td className="px-3 tabular-nums">{a.toQty === 0 ? 'removed' : qty.format(a.toQty)}</td><td className="px-3">{a.workOrderStatus}</td><td className="px-3">{a.reason ?? '—'}</td></tr>)}</tbody></table></div>
       )}
     </div>
